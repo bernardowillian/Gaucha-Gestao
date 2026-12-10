@@ -21,9 +21,9 @@
 - [Visão da arquitetura](architecture/OVERVIEW.md) · [ADRs](decisions/) · [Mapa técnico de implementação](architecture/IMPLEMENTATION_MAP.md) · [Contratos de API](architecture/API_CONTRACTS.md)
 - [Autorização](architecture/AUTHORIZATION.md) · [Segurança](architecture/SECURITY.md) · [Design GG-05B](architecture/GG05B_IDENTITY_DESIGN.md)
 - [Core e governança de acesso](modules/core/ACCESS_GOVERNANCE_READ_V1.md) · [Qualidade e Planos de Ação](modules/audit/OPERATOR_GUIDE_V1.md) · [Delegação e execução](modules/audit/DELEGACAO_PLANOS_ACAO.md) · [Checklist e evidências](modules/audit/CHECKLIST_EVIDENCE_V1.md) · [Fotos nos relatórios](modules/audit/REPORT_EVIDENCE_EXPORT.md)
-- [Curva ABC](modules/abc/OPERATOR_GUIDE_V1.md) · [Homologação D13](https://github.com/The-Vonky/Gaucha-Gestao/issues/86)
+- [Curva ABC](modules/abc/OPERATOR_GUIDE_V1.md) · [Homologação D13](https://github.com/bernardowillian/Gaucha-Gestao/issues/86)
 - [Vendas — operações](modules/sales/VEN02_OPERATIONS.md) · [Lançamentos](modules/sales/VEN04A_OPERATIONS_UI.md) · [Análises](modules/sales/VEN03_ANALYTICS.md) · [Dashboard](modules/sales/VEN04B_DASHBOARD_UI.md) · [Excel](modules/sales/VEN05A_EXCEL_EXPORT.md) · [Impressão/PDF e aceite VEN-05B](modules/sales/VEN05B_PRINT_PDF.md#aceite-e-validação)
-- [Agendamento — AG-D5-C](modules/room-booking/D5C_ADMIN_MODES.md) · [Experiência](modules/room-booking/EXPERIENCE_V1.md) · [Matriz de aceite](modules/room-booking/ACCEPTANCE_V1.md) · [Homologação AG-05](https://github.com/The-Vonky/Gaucha-Gestao/issues/84)
+- [Agendamento — AG-D5-C](modules/room-booking/D5C_ADMIN_MODES.md) · [Experiência](modules/room-booking/EXPERIENCE_V1.md) · [Matriz de aceite](modules/room-booking/ACCEPTANCE_V1.md) · [Homologação AG-05](https://github.com/bernardowillian/Gaucha-Gestao/issues/84)
 - [Comunicados](modules/announcements/ADMINISTRATION_V1.md) · [Relatos e sugestões](modules/feedback/FEEDBACK_V1.md)
 
 ### Referências complementares
@@ -49,6 +49,7 @@ Quando um contrato incluir uma fotografia anterior, confira o [Registro de Decis
 
 | Assunto | Fonte principal |
 | --- | --- |
+| Titularidade e acesso ao repositório | [REP-01](planning/DECISION_REGISTER.md#rep-01--titularidade-e-visibilidade-do-repositório) |
 | Governança dos agentes | [AGENTS.md](../AGENTS.md) |
 | Apresentação e início rápido | [README](../README.md) |
 | Navegação | Este portal |

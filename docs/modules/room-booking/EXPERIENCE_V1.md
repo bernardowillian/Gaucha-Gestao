@@ -265,6 +265,6 @@ Execute a experiência exclusivamente no DEV pessoal, sem operações concorrent
 
 Os roteiros `room-booking-browser.mjs` (AG-03) e `room-booking-d5b-browser.mjs` mantêm o recorte histórico documentado em [AG-02/03](../../history/modules/room-booking/AG02_AG03_LOCAL.md). Foram escritos para o runtime anterior e para a interface com **Novo pedido** como botão. A negativa de fila para administrador no roteiro D5-B descreve a política revogada. Use a experiência integrada acima para a regressão das operações e dos modos vigentes.
 
-A largura de 320 px é emulada pelo Chromium. O ensaio real comprova persistência entre requisições e depois de recarregar a página. O aceite AG-05 continua na [Issue #84](https://github.com/The-Vonky/Gaucha-Gestao/issues/84).
+A largura de 320 px é emulada pelo Chromium. O ensaio real comprova persistência entre requisições e depois de recarregar a página. O aceite AG-05 continua na [Issue #84](https://github.com/bernardowillian/Gaucha-Gestao/issues/84).
 
 Em 25/11/2026, os três roteiros de navegador passaram no notebook. O ensaio real confirmou a remoção dos registros, identidades, sessões, auditoria e objetos sintéticos, com restauração da configuração de foto. As nove suítes de Salas e Comunicados passaram com 74 testes, incluindo as negativas em banco em memória. O ledger local já continha GG-08/GG-09, GG-05B, AG-D5-C e a projeção de reservas do banner.

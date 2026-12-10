@@ -193,13 +193,13 @@ Responsabilidades atuais (BACKUP_RECOVERY, 01/10): o responsável do projeto acu
 
 ## 11. Referências e premissas
 
-1. <https://github.com/The-Vonky/Gaucha-Gestao>
+1. <https://github.com/bernardowillian/Gaucha-Gestao>
 
-2. <https://github.com/The-Vonky/Gaucha-Gestao/blob/main/docs/architecture/OVERVIEW.md>
+2. <https://github.com/bernardowillian/Gaucha-Gestao/blob/main/docs/architecture/OVERVIEW.md>
 
-3. <https://github.com/The-Vonky/Gaucha-Gestao/blob/main/docs/modules/audit/QUALITY_ACCEPTANCE_V1.md>
+3. <https://github.com/bernardowillian/Gaucha-Gestao/blob/main/docs/modules/audit/QUALITY_ACCEPTANCE_V1.md>
 
-4. <https://github.com/The-Vonky/Gaucha-Gestao/blob/main/docs/history/development/core-v2/CORE_V2_CONSOLIDATION_READINESS.md>
+4. <https://github.com/bernardowillian/Gaucha-Gestao/blob/main/docs/history/development/core-v2/CORE_V2_CONSOLIDATION_READINESS.md>
 
 5. <https://github.com/The-Vonky/Gaucha-Gestao/commit/aee20eca3824e4f482b26d1e19f2a0615526432f>
 
@@ -209,11 +209,11 @@ Responsabilidades atuais (BACKUP_RECOVERY, 01/10): o responsável do projeto acu
 
 8. <https://registro.br/dominio>
 
-9. <https://github.com/The-Vonky/Gaucha-Gestao/blob/main/docs/decisions/ADR-004-platform-stack.md>
+9. <https://github.com/bernardowillian/Gaucha-Gestao/blob/main/docs/decisions/ADR-004-platform-stack.md>
 
-10. <https://github.com/The-Vonky/Gaucha-Gestao/blob/main/docs/decisions/ADR-006-infra-v1-reused-hardware.md>
+10. <https://github.com/bernardowillian/Gaucha-Gestao/blob/main/docs/decisions/ADR-006-infra-v1-reused-hardware.md>
 
-11. <https://github.com/The-Vonky/Gaucha-Gestao/blob/main/docs/architecture/BACKUP_RECOVERY.md>
+11. <https://github.com/bernardowillian/Gaucha-Gestao/blob/main/docs/architecture/BACKUP_RECOVERY.md>
 
 12. <https://github.com/The-Vonky/Gaucha-Gestao/commit/ac2f5482979135ef51acb6b901d0f4effef35395>
 

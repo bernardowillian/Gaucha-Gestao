@@ -205,7 +205,7 @@ Fontes: [MODULE_ROADMAP](../migration/MODULE_ROADMAP.md), [mapa de implementaç�
 | Evidências | arquivo não aceito, upload parcial, objeto não confirmado, cross-unit, download negado | tests/integration/audit-evidence.mjs; tests/integration/evidence.mjs |
 | Planos | status/transição indevida, escopo errado, conflito e evidência inválida | tests/action-plans-*.test.ts; tests/integration/action-plans.mjs |
 | Relatórios | escopo indevido, strings maliciosas em XLSX, impressão mobile | tests/audit-reporting-*.test.*; tests/integration/reporting.mjs |
-| Curva ABC | XLSX bloqueado, acesso indevido, conflito, original divergente, checagem registrada | tests/abc-*.test.*; tests/integration/abc.mjs; [D13/#86](https://github.com/The-Vonky/Gaucha-Gestao/issues/86) |
+| Curva ABC | XLSX bloqueado, acesso indevido, conflito, original divergente, checagem registrada | tests/abc-*.test.*; tests/integration/abc.mjs; [D13/#86](https://github.com/bernardowillian/Gaucha-Gestao/issues/86) |
 | Vendas | escopo de unidade, criação/edição negadas, recorte de agregados e exportação | tests/sales-*.test.* e job sales-integration |
 | Salas | escopo e gestão indevida, conflito de reserva, foto aposentada negada | [PR #134](https://github.com/The-Vonky/Gaucha-Gestao/pull/134) e [aceite](../modules/room-booking/ACCEPTANCE_V1.md) |
 | Comunicados e Relatos | publicação/consulta indevida, anexo sem reserva, usuário inativo ou sem admissão | tests/integration/announcements-security.mjs e gg05b-identity.mjs |

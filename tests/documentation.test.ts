@@ -88,7 +88,8 @@ describe("validação documental", () => {
       "",
       "[contrato]: contrato.md#compatibilidade",
       "",
-      '<https://github.com/The-Vonky/Gaucha-Gestao/blob/main/docs/contrato.md#compatibilidade>',
+      '<https://github.com/bernardowillian/Gaucha-Gestao/blob/main/docs/contrato.md#compatibilidade>',
+      "[Raw vigente](https://raw.githubusercontent.com/bernardowillian/Gaucha-Gestao/refs/heads/main/docs/contrato.md)",
       `[Por SHA](https://github.com/The-Vonky/Gaucha-Gestao/blob/${old}/docs/antigo.md#origem)`,
       "[Externo](https://example.invalid/arquivo)",
       "[Outra branch](https://github.com/The-Vonky/Gaucha-Gestao/blob/codex/doc-04/docs/antigo.md)",
@@ -116,7 +117,7 @@ describe("validação documental", () => {
       "[Separador](..%5CREADME.md)",
       "[Codificação](abc%ZZ.md)",
       '[HTML](teste.html#ausente)',
-      '<a href="https://github.com/The-Vonky/Gaucha-Gestao/blob/main/docs/ausente.md?token=segredo">main</a>',
+      '<a href="https://github.com/bernardowillian/Gaucha-Gestao/blob/main/docs/ausente.md?token=segredo">main</a>',
     ].join("\n"));
     write("docs/teste.html", '<a id="vigente"></a>');
     const { errors } = await validate();
