@@ -35,4 +35,10 @@ Para inspecionar a saúde local após o ensaio, mantenha o processo abaixo em pr
 
 A FK da prova para `core.units` também integra a inspeção de dependências da limpeza de fixtures de Vendas. A rotina mantém o bloqueio quando houver vínculo com Satisfação.
 
+## Evidência local de 11/12/2026
+
+O ensaio do código `e44556b3fbc5845a6abf3d039ea295749cf77c99` passou em Ubuntu, no Compose pessoal com PostgreSQL 17.6 e Identity estrito, com 60 entradas no ledger. Manager e Viewer leram os mesmos bytes privados da unidade autorizada. Foram negados acesso cruzado, acesso público, operações diretas indevidas e novas leituras após revogação. Entre duas escritas concorrentes, uma registrou a autoria verificada no banco e a outra recebeu conflito. As esperas transacionais também foram controladas para confirmar bloqueio após revogar um grant e após mudar a geração. Ao fim, a verificação encontrou zero registros e zero objetos da prova.
+
+As regressões locais de GG-05B, GG-11, VEN-05B, AP-02 e AP-03 passaram. A validação de documentação conferiu 55 diagramas e zero erros ou avisos. O build web reportou o aviso de chunk acima de 500 kB. O percurso humano permanece pendente. A prova de JWT expirado usa a configuração descartável da CI.
+
 Arquitetura, privilégios e escopo de execução estão no [contrato SAT-02](CONTRACT.md). A PR registra o SHA ensaiado, os resultados de CI, as limitações e o estado da homologação humana.
