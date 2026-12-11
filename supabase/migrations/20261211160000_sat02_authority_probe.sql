@@ -4,7 +4,32 @@ create schema satisfaction;
 revoke all on schema satisfaction from public, anon, authenticated;
 
 -- Papel de execução das funções da prova. Não é o papel do usuário nem um login.
-create role satisfaction_probe_executor nologin noinherit nobypassrls;
+-- Roles são compartilhados entre os bancos do cluster. A CI instala o schema
+-- também em bancos descartáveis do mesmo PostgreSQL.
+do $$
+declare executor_oid oid;
+begin
+  if not exists (select 1 from pg_roles where rolname = 'satisfaction_probe_executor') then
+    begin
+      create role satisfaction_probe_executor nologin noinherit nobypassrls;
+    exception when duplicate_object or unique_violation then
+      -- Outra instalação no cluster pode ter acabado de criar o papel.
+      null;
+    end;
+  end if;
+  select oid into executor_oid from pg_roles
+  where rolname = 'satisfaction_probe_executor'
+    and not (rolcanlogin or rolinherit or rolbypassrls or rolsuper or rolcreaterole or rolcreatedb or rolreplication);
+  if executor_oid is null or exists (
+    select 1 from pg_auth_members
+    where member = executor_oid or (
+      roleid = executor_oid and (member <> 'postgres'::regrole or inherit_option or set_option or not admin_option)
+    )
+  ) then
+    raise exception 'Papel de execução SAT-02 com privilégios ou membros inesperados';
+  end if;
+end;
+$$;
 grant satisfaction_probe_executor to postgres with inherit false, set true;
 grant usage on schema satisfaction, private to satisfaction_probe_executor;
 grant execute on function private.has_unit_permission(text, uuid), private.identity_enabled()

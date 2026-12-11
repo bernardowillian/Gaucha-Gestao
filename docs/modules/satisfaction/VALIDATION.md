@@ -41,4 +41,6 @@ O ensaio do código `e44556b3fbc5845a6abf3d039ea295749cf77c99` passou em Ubuntu,
 
 As regressões locais de GG-05B, GG-11, VEN-05B, AP-02 e AP-03 passaram. A validação de documentação conferiu 55 diagramas e zero erros ou avisos. O build web reportou o aviso de chunk acima de 500 kB. O percurso humano permanece pendente. A prova de JWT expirado usa a configuração descartável da CI.
 
+A CI identificou dois requisitos de compatibilidade. O smoke de infraestrutura passou a verificar também o bucket SAT-02. A migration candidata passou a reconhecer um papel de execução seguro que já exista no cluster quando os testes instalam o schema em outro banco. A guarda foi verificada no PostgreSQL do DEV e o ledger local das duas migrations permaneceu aplicado.
+
 Arquitetura, privilégios e escopo de execução estão no [contrato SAT-02](CONTRACT.md). A PR registra o SHA ensaiado, os resultados de CI, as limitações e o estado da homologação humana.
