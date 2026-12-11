@@ -2,8 +2,9 @@ import { posix } from "node:path";
 import { foldPath, historicTree } from "./inventory.mjs";
 import { html, markdown, parseDocument } from "./documents.mjs";
 
-const repositoryUrl = /^(?:https?:)?\/\/github\.com\/The-Vonky\/Gaucha-Gestao\/(blob|tree|raw)\/([^/?#]+)(?:\/([^?#]*))?(?=[?#]|$)/i;
-const rawUrl = /^(?:https?:)?\/\/raw\.githubusercontent\.com\/The-Vonky\/Gaucha-Gestao\/(?:refs\/heads\/)?([^/?#]+)(?:\/([^?#]*))?(?=[?#]|$)/i;
+// O proprietário anterior continua válido para conferir referências históricas.
+const repositoryUrl = /^(?:https?:)?\/\/github\.com\/(?:bernardowillian|The-Vonky)\/Gaucha-Gestao\/(blob|tree|raw)\/([^/?#]+)(?:\/([^?#]*))?(?=[?#]|$)/i;
+const rawUrl = /^(?:https?:)?\/\/raw\.githubusercontent\.com\/(?:bernardowillian|The-Vonky)\/Gaucha-Gestao\/(?:refs\/heads\/)?([^/?#]+)(?:\/([^?#]*))?(?=[?#]|$)/i;
 const shaPattern = /^[0-9a-f]{7,40}$/i;
 
 export function resolvePath(base, path) {

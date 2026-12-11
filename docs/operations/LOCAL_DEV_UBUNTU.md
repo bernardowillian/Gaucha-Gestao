@@ -21,12 +21,14 @@ Confirme que o contexto aponta para o Engine local esperado. Se o daemon não re
 
 ## Instalação e retomada
 
-Na primeira instalação, abra o diretório de projetos e clone o repositório:
+Na primeira instalação, autentique o Git com uma conta autorizada a ler o repositório privado e clone-o no diretório de projetos:
 
 ```bash
-git clone https://github.com/The-Vonky/Gaucha-Gestao.git
+git clone https://github.com/bernardowillian/Gaucha-Gestao.git
 cd Gaucha-Gestao
 ```
+
+Em um checkout existente, [atualize o remoto no próprio checkout](../planning/DECISION_REGISTER.md#rep-01--titularidade-e-visibilidade-do-repositório).
 
 Execute o [procedimento compartilhado](DOCKER_LOCAL_STANDARDIZATION.md#instalação-inicial-em-máquina-nova) em Bash na raiz do checkout. Ele cobre dependências, arquivo privado, migrations e configuração do Vite. Para uma instalação incompleta, consulte a [retomada com `install --no-recreate`](DOCKER_LOCAL_STANDARDIZATION.md#retomada-de-instalação-interrompida). Para acrescentar Identity, siga o [runbook GG-05B](GG_05B_IDENTIDADE_DEV.md).
 

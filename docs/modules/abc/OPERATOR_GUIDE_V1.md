@@ -1,6 +1,6 @@
 # Guia do operador — Curva ABC v1
 
-**AS-IS:** módulo integrado à `main` pela [PR #69](https://github.com/The-Vonky/Gaucha-Gestao/pull/69), 20/10/2026. **Não homologado em produção.** Usar somente ambiente autorizado e dados aprovados. Referências: [brief](../../briefs/ABC_DOMAIN_V1.md), [autorização](../../architecture/AUTHORIZATION.md) e [homologação D13/#86](https://github.com/The-Vonky/Gaucha-Gestao/issues/86).
+**AS-IS:** módulo integrado à `main` pela [PR #69](https://github.com/The-Vonky/Gaucha-Gestao/pull/69), 20/10/2026. **Não homologado em produção.** Usar somente ambiente autorizado e dados aprovados. Referências: [brief](../../briefs/ABC_DOMAIN_V1.md), [autorização](../../architecture/AUTHORIZATION.md) e [homologação D13/#86](https://github.com/bernardowillian/Gaucha-Gestao/issues/86).
 
 ## Quem pode acessar
 
@@ -68,12 +68,12 @@ Os nove relatórios de teste listados pelo operador em 21/10/2026 apresentam com
 
 O contrato integrado limita a aceitação **exclusivamente** a `xl/theme/theme1.xml`, com Content-Type e relacionamento interno do workbook canônicos. O tema é tratado como **inerte**: não altera produto, período, quantidade, valor nem classe. O XLSX original e seu SHA-256 são preservados, e a versão do parser passa a `erp-curva-realizado-v2`.
 
-Continuam bloqueados macros, fórmulas, imagens, vínculos externos, `calcChain`, outras partes, caminhos inseguros, conteúdo excessivo e relações inválidas. A homologação [D13/#86](https://github.com/The-Vonky/Gaucha-Gestao/issues/86) ainda requer amostras aprovadas e confronto de somatórios, competência e unidade.
+Continuam bloqueados macros, fórmulas, imagens, vínculos externos, `calcChain`, outras partes, caminhos inseguros, conteúdo excessivo e relações inválidas. A homologação [D13/#86](https://github.com/bernardowillian/Gaucha-Gestao/issues/86) ainda requer amostras aprovadas e confronto de somatórios, competência e unidade.
 
 ## Integridade — não confundir prévia com garantia do servidor
 
 A `confirm_source_upload` verifica **existência, tamanho e MIME** do Storage; **não recalcula o SHA-256 dos bytes no servidor**. A `publish_revision` revalida o payload e o `content_hash`, mas não prova que ele corresponde aos bytes do XLSX. O browser faz a conferência posterior; um publicador autorizado poderia enviar linhas falsas coerentes. Algumas regras do parser (ex.: período fechado) não estão repetidas identicamente no SQL.
 
-O teste `tests/integration/abc.mjs` cobre Auth, RLS, Storage e concorrência com **bytes sintéticos**, não uma importação completa de XLSX legítimo. Antes de uso real, validar as quatro amostras ERP (234/234/234/206 produtos) apenas em ambiente aprovado; registrar evidência **sem anexar dados reais ao GitHub público**. A [Issue #70](https://github.com/The-Vonky/Gaucha-Gestao/issues/70) encerrou o acompanhamento anterior. A homologação D13 e as lacunas da matriz de equivalência seguem como evidências próprias.
+O teste `tests/integration/abc.mjs` cobre Auth, RLS, Storage e concorrência com **bytes sintéticos**, não uma importação completa de XLSX legítimo. Antes de uso real, validar as quatro amostras ERP (234/234/234/206 produtos) apenas em ambiente aprovado; registrar evidência **sem anexar dados reais no repositório, em issues ou em PRs**. A [Issue #70](https://github.com/The-Vonky/Gaucha-Gestao/issues/70) encerrou o acompanhamento anterior. A homologação D13 e as lacunas da matriz de equivalência seguem como evidências próprias.
 
 **Fora do escopo atual:** exportação em planilha (D5), correção manual (D4), categorias comerciais (D3), comparação entre unidades (D6), fechamento administrativo e migração de histórico do standalone ([matriz](MATRIZ_EQUIVALENCIA_LEGADO.md)). Toda evolução requer brief e testes novos. Produção permanece **NO-GO**.

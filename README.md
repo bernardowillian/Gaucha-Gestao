@@ -4,6 +4,8 @@ Plataforma interna da Gaúcha Alimentação para reunir sistemas corporativos co
 
 [Ambiente local](#primeiros-passos-ambiente-local) · [O que já existe](#o-que-já-existe) · [Arquitetura](#arquitetura-como-as-peças-conversam) · [O que falta para produção](#o-que-falta-para-produção) · [Portal documental](docs/README.md)
 
+O [repositório oficial](https://github.com/bernardowillian/Gaucha-Gestao) é privado. O acesso pelo Git e pelo GitHub exige autenticação com permissão no projeto. A transferência de titularidade está registrada na [REP-01](docs/planning/DECISION_REGISTER.md#rep-01--titularidade-e-visibilidade-do-repositório).
+
 ## Arquitetura: como as peças conversam
 
 A plataforma é um monólito modular. O **Core** mantém identidade, perfis, unidades, setores, permissões e auditoria sistêmica. Cada módulo mantém seus dados e regras de negócio. As integrações usam contratos explícitos. PostgreSQL aplica autorização por RLS, grants e RPCs.

@@ -6,12 +6,14 @@ Use Windows com WSL2, uma distribuição Linux, Docker Desktop com backend WSL2 
 
 Abra Docker Desktop, aguarde o Engine e use o terminal Bash da distribuição. Confira `docker context show`, `docker version`, `docker compose version` e `docker compose ls --all`. O destino deve ser o Engine local do Docker Desktop. Clone o repositório no filesystem Linux da distribuição, por exemplo em `~/projetos`. Use Bash para npm, scripts Python e Compose. O provisionador usa permissões e locking POSIX.
 
-Na primeira instalação, abra o diretório de projetos e clone o repositório:
+Na primeira instalação, autentique o Git com uma conta autorizada a ler o repositório privado e clone-o no diretório de projetos:
 
 ```bash
-git clone https://github.com/The-Vonky/Gaucha-Gestao.git
+git clone https://github.com/bernardowillian/Gaucha-Gestao.git
 cd Gaucha-Gestao
 ```
+
+Em um checkout existente, [atualize o remoto no próprio checkout](../planning/DECISION_REGISTER.md#rep-01--titularidade-e-visibilidade-do-repositório).
 
 Siga o [procedimento compartilhado de instalação](DOCKER_LOCAL_STANDARDIZATION.md#instalação-inicial-em-máquina-nova) para `npm ci`, arquivos privados, migrations e configuração do frontend. Para instalação interrompida, siga a [retomada](DOCKER_LOCAL_STANDARDIZATION.md#retomada-de-instalação-interrompida). Para Identity, use o [runbook GG-05B](GG_05B_IDENTIDADE_DEV.md) na mesma distribuição.
 

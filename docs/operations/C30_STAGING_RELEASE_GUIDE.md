@@ -12,6 +12,8 @@
 4. Janela autorizada, pessoa responsável, comunicação aos testadores, plano de rollback de frontend e **forward-fix** explícito para migrations não reversíveis.
 5. Verificar montagens, cinco contêineres, espaço livre, saúde SMART e acesso SSH de recuperação. Não depender de iniciar Docker sobre HDD desmontado.
 
+Quando uma release autorizada exigir acesso da C30 ao GitHub, validar antes da janela o endereço oficial e uma credencial dedicada, de leitura e restrita ao repositório privado. Uma deploy key SSH somente leitura é uma opção sujeita a aprovação específica. Registrar a verificação autenticada do remoto e do SHA candidato sem expor a credencial. Ver [REP-01](../planning/DECISION_REGISTER.md#rep-01--titularidade-e-visibilidade-do-repositório).
+
 ## Sequência proposta (não executar indiscriminadamente)
 
 1. Preparar **checkout/release separados**, sem `git reset --hard`, `git clean`, `git pull` direto sobre alterações locais ou exclusão da release antiga.

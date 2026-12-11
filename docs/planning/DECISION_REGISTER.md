@@ -11,6 +11,21 @@
 
 > **Adendo de evidência, 22/10/2026:** o STAGING persistente foi instalado na C30 (projeto `gaucha-staging`) e testado por SSH, incluindo HTTPS apenas em loopback. Isso responde **onde o STAGING está operando** para a entrada D06, mas **não** encerra a aprovação formal de isolamento, aceite físico D07, continuidade D02–D04 ou GO D09. Uma URL pública temporária via ngrok é **plano de testes**, não implementação/decisão de produção; ver [AS-BUILT](../history/operations/C30_STAGING_AS_BUILT_20261022.md), [acesso externo](../history/operations/STAGING_PUBLIC_ACCESS_PLAN.md) e [lacunas de backup](../operations/C30_BACKUP_GAPS.md).
 
+## REP-01 — Titularidade e visibilidade do repositório
+
+Em **10/12/2026**, o mantenedor transferiu o repositório de `The-Vonky/Gaucha-Gestao` para [`bernardowillian/Gaucha-Gestao`](https://github.com/bernardowillian/Gaucha-Gestao) e alterou a visibilidade para **privado**. O GitHub manteve o ID `1385699528`, a branch padrão `main` e a baseline `19c94cee8f344ecd4233d87709be933dbfc2277b`. Links de evidências datadas e referências ao endereço anterior registram o contexto de origem. O acesso às referências no GitHub exige permissão no repositório atual.
+
+Em checkouts existentes, confira `git status`, `git remote -v` e uma eventual `remote.origin.pushurl` explícita. Para um `origin` HTTPS, use:
+
+```bash
+git remote set-url origin https://github.com/bernardowillian/Gaucha-Gestao.git
+git fetch origin
+```
+
+Em checkouts SSH, preserve o protocolo e use `git@github.com:bernardowillian/Gaucha-Gestao.git`. Se houver URL explícita de push do repositório anterior, atualize-a também, preservando o protocolo de escrita.
+
+Em 10/12/2026 o GitHub confirmou Actions habilitado, token padrão de leitura e execução de workflows para PRs de forks privados desabilitada. As APIs de proteção de branch e rulesets retornaram HTTP 403 com exigência de plano compatível. A revisão da `main` permanece sob responsabilidade do mantenedor. A cota e o consumo de Actions devem ser conferidos no painel de faturamento da conta. O acesso da C30 é uma etapa futura, regida pelo [guia de release](../operations/C30_STAGING_RELEASE_GUIDE.md#pré-condições).
+
 ## Planos de Ação
 
 - **AP-01 — decisão integrada e homologada em 27/11/2026.** A [PR #139](https://github.com/The-Vonky/Gaucha-Gestao/pull/139) foi integrada em `1e894d4`. Quality e Platform Administrator podem excluir definitivamente planos no escopo autorizado, com prévia, confirmação, trilha, remoção de objetos pelo Storage e retomada quando necessária. A auditoria e os cadastros são preservados. [Contrato AP-01](../modules/audit/EXCLUSAO_DEFINITIVA.md#ap-01--exclusão-definitiva-de-planos-de-ação).
@@ -47,7 +62,7 @@
 | D10 | Qualidade v1 em aparelhos Android/iOS e ambientes válidos | [P1–P9 / O1–O8](../modules/audit/QUALITY_ACCEPTANCE_V1.md) com evidência e sign-off | Proibido classificar v1 como homologada |
 | D11 | Categoria/ownership real do legado chamado Registros ISO/Propostas ISO | Inventário funcional e dono da informação; [MODULE_ROADMAP](../migration/MODULE_ROADMAP.md) | Implementação de migração ISO bloqueada |
 | D12 | Cópia/recuperação de objetos em R2 e política de headers/links | Design testado em staging/infra real | Não assumir que R2, CDN ou signed URL resolvem backup e proteção |
-| D13 | Curva ABC (matriz D1): aceitar tema OOXML canônico | PR #81 integrada. Homologar amostras ERP/Excel na [#86](https://github.com/The-Vonky/Gaucha-Gestao/issues/86) | Tema permitido no formato canônico. Demais partes extras seguem barradas pelo parser |
+| D13 | Curva ABC (matriz D1): aceitar tema OOXML canônico | PR #81 integrada. Homologar amostras ERP/Excel na [#86](https://github.com/bernardowillian/Gaucha-Gestao/issues/86) | Tema permitido no formato canônico. Demais partes extras seguem barradas pelo parser |
 | D14 | Curva ABC (D2): suporte a `.xls` | Recomendação: **não aprovar** (sem leitor seguro no navegador) | `.xls` recusado com mensagem própria |
 | D15 | Curva ABC (D3): cadastro de categorias comerciais e associação por código ERP, permissão `abc.category.manage` | Brief com modelo, RLS, auditoria e "Não classificado" explícito | Área Categorias mostra só classes A/B/C; nenhuma inferência por prefixo |
 | D16 | Curva ABC (D4): ajuste manual auditável de itens | Brief; manter revisão imutável (tabela de ajustes, `abc.report.adjust`) | Correção somente por nova revisão (reexportação) |
@@ -93,7 +108,7 @@
 - [Issue #51](https://github.com/The-Vonky/Gaucha-Gestao/issues/51) relata **ensaio sintético a frio v2 com restore funcional PASS parcial em 19/10**, com [relatório técnico](../history/operations/02_RESTORE_DRILL.md) preparado na [PR #62](https://github.com/The-Vonky/Gaucha-Gestao/pull/62); a issue consta encerrada no GitHub. DR-08 permanece parcial no relatório. Trata-se de laboratório, não demonstra backups on-line, WAL/PITR, destino off-site ou restauração de PROD.
 - [Issue #52](https://github.com/The-Vonky/Gaucha-Gestao/issues/52) informa que ERP de Contratos foi levado para outro computador e que funcionamento foi relatado, **sem** garantia de restauração independente da instância antiga; preservar tudo até autorização de descarte. A inspeção do HD HPE e da C30 ainda está sujeita ao gate.
 - [PR #66](https://github.com/The-Vonky/Gaucha-Gestao/pull/66) **foi integrada à main** em `eaffb4f`.
-- [PR #69](https://github.com/The-Vonky/Gaucha-Gestao/pull/69) **foi integrada à main** em `fed0e0f`; Curva ABC v1 está em código, mas importação das amostras ERP, validações de confiança e homologação aplicável seguem os critérios do módulo. A [Issue #70](https://github.com/The-Vonky/Gaucha-Gestao/issues/70) está encerrada e [D13/#86](https://github.com/The-Vonky/Gaucha-Gestao/issues/86) segue aberta.
+- [PR #69](https://github.com/The-Vonky/Gaucha-Gestao/pull/69) **foi integrada à main** em `fed0e0f`; Curva ABC v1 está em código, mas importação das amostras ERP, validações de confiança e homologação aplicável seguem os critérios do módulo. A [Issue #70](https://github.com/The-Vonky/Gaucha-Gestao/issues/70) está encerrada e [D13/#86](https://github.com/bernardowillian/Gaucha-Gestao/issues/86) segue aberta.
 - [PR #72](https://github.com/The-Vonky/Gaucha-Gestao/pull/72) foi integrada como documentação de Agendamento de Salas (AG-00) em `6373992`, naquele recorte. A fundação e as operações foram posteriormente integradas na PR #88. AG-D5-C é vigente e o aceite AG-05 continua próprio.
 - [Issue #68](https://github.com/The-Vonky/Gaucha-Gestao/issues/68) está encerrada e registra um recorte histórico de DEV compartilhado com duas contas independentes. Qualquer reuso requer confirmar instância, versão e critérios de acesso. Não é STAGING nem PROD.
 - O histórico original dos documentos de Core v2 é anterior à [PR #38](https://github.com/The-Vonky/Gaucha-Gestao/pull/38) que integrou a onda 2. O [contrato Core v2](../architecture/CORE_FOUNDATION_V2.md) mantém o recorte antigo identificado e registra a integração posterior.

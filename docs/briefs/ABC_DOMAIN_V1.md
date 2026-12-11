@@ -15,7 +15,7 @@ Do repositório de origem se aproveitam somente as regras de negócio e os casos
 - contrato de importação: `intranet/docs/06-IMPORTACAO.md`;
 - casos do leitor e do parser: `intranet/backend/tests/unit/test_xlsx.py`, `test_import_parser.py`, `test_abc.py`.
 
-O repositório de origem é privado; copiar para cá somente regras e casos sintéticos. Nenhuma planilha, valor ou nome real de produto entra neste repositório, que é público.
+O repositório de origem é privado; copiar para cá somente regras e casos sintéticos. Nenhuma planilha, valor ou nome real de produto entra no repositório da Gaúcha Gestão.
 
 ## Objective
 
