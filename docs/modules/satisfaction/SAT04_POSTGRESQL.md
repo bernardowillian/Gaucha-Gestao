@@ -11,7 +11,7 @@ Desenho e candidata para dados sintéticos no DEV pessoal e na CI. As decisões 
 | ImportBatch | `batches`. UUID, pesquisa, sequência por pesquisa, estado de processamento, total esperado, indicador de vazio, versão e instantes de recebimento, criação e finalização. Complementos entram no mesmo lote. |
 | SourceDocument e DocumentFingerprint | `documents` e `document_fingerprints`. UUID, pertencimento, nome, tamanho, recebimento, estado de custódia e referência futura ao objeto. Reserva global SHA-256 separada do PDF e do hash do raster. |
 | ImportPage | `pages`. Chave física documento/página, lote, pesquisa, estado de leitura, classificação, detecção de comentário, motivo, hash do raster e estado/versão de recuperação. |
-| Survey | `forms`. UUID e pesquisa. As três referências de origem digitalizada são obrigatórias em conjunto. O formulário manual possui somente a pesquisa. |
+| Survey | `forms`. UUID, pesquisa, criação e `created_by` com FK para `core.profiles`. O formulário manual registra o autor corporativo. As três referências de origem digitalizada são obrigatórias em conjunto e a autoria de criação humana fica vazia. |
 | SurveyIndicator, SurveyAnswer e catálogo | `indicators`, `vote_option`, `answers`. Código/ordem, estado e opção final. A FK e a chave primária combinada com verificação diferida garantem os oito campos. |
 | PageAttempt, AnswerReading, ReadingArchive | `page_attempts` e `answer_readings`. Tentativas versionam algoritmo, data e evidências. Leituras registram opção automática, sugestão, marcas, regra e detalhes por tentativa. O vínculo obriga origem digitalizada e conserva leituras anteriores. |
 | ReviewDecision | `answer_revisions`. Estado e opção anteriores e novos, versão, autor, instante e justificativa. A atualização da resposta e a revisão pertencem à mesma transação. Quando a revisão reabre a conferência do lote, a trilha guarda o instante da finalização anterior. |
@@ -27,6 +27,7 @@ erDiagram
     CORE_UNITS ||--o{ RESEARCHES : unidade
     RESEARCHES ||--o{ BATCHES : agrupa
     RESEARCHES ||--o{ FORMS : recebe
+    CORE_PROFILES o|--o{ FORMS : autoria
     RESEARCHES ||--o{ RESEARCH_EVENTS : registra
     BATCHES ||--o{ DOCUMENTS : agrupa
     DOCUMENTS ||--o| DOCUMENT_FINGERPRINTS : reserva
@@ -65,6 +66,12 @@ erDiagram
 
 Escopos global ou de unidade. A atribuição exclusivamente setorial não cobre pesquisas gerais. A autorização usa o recurso persistido e exige finalidade `application`, credencial corrente, perfil ativo e grant vigente. A escrita revalida após esperas e fixa a autoria em `auth.uid()`. O executor das RPCs tem RLS e privilégios de coluna. O catálogo de permissões do Platform Administrator permanece com a composição vigente.
 
+### Autoria da criação manual
+
+A SAT-04-R01 registra `forms.created_by` na mesma transação que grava o formulário e as oito respostas. O valor padrão vem de `auth.uid()` após a admissão da sessão, a RLS exige o mesmo titular e a RPC recebe apenas pesquisa, respostas e comentário opcional. O executor insere somente `research_id` e não tem `INSERT` ou `UPDATE` em `created_by`. O detalhe autorizado retorna o UUID de criação. A FK mantém a referência quando o perfil fica inativo. Revisões de votos e comentários mantêm autores próprios.
+
+Para origem digitalizada, `created_by` é nulo. A integração futura do worker define sua própria proveniência. Um escritor técnico com contexto de usuário deve informar nulo explicitamente ao inserir uma origem digitalizada. Na transferência legada, formulários históricos com autoria desconhecida exigem um contrato de proveniência próprio na SAT-07. A restrição rejeita registros manuais sem autor e a migration acrescenta a coluna antes do default, sem preencher autoria retroativamente.
+
 ## Evolução e continuidade
 
 1. A SAT-02 permanece executável enquanto a fronteira substituta passa por validação e aceite. Retirada futura por migration incremental, com inventário de grants, funções, tabelas, objetos, consumidores e trilhas e plano de restauração.
@@ -81,7 +88,7 @@ Falhas de migration exigem interromper a aplicação, verificar o ledger e corri
 | RPC | Entrada e retorno |
 | --- | --- |
 | `sat04_researches`, `sat04_forms` | Filtros por UUID e competência e cursor UUID exclusivo em `p_after`. Até 100 itens. Formulários incluem o estado de publicação. |
-| `sat04_form`, `sat04_research_history` | Formulário, votos e históricos autorizados. A trilha de pesquisa tem paginação por deslocamento. IDs ausentes e fora de escopo produzem a mesma resposta. |
+| `sat04_form`, `sat04_research_history` | Formulário, UUID do autor da criação manual, votos e históricos autorizados. A trilha de pesquisa tem paginação por deslocamento. IDs ausentes e fora de escopo produzem a mesma resposta. |
 | `sat04_save_research` | Nome e competência. Unidade na criação, UUID e versão na edição. Retorna UUID estável. |
 | `sat04_set_research_state` | UUID, versão, decisão de concluir/reabrir e confirmação. Retorna a versão corrente. |
 | `sat04_create_manual` | Pesquisa, opções por código e comentário inicial opcional. O comentário inicial exige a capacidade de comentar. Retorna UUID do formulário. |
@@ -91,7 +98,7 @@ Falhas de migration exigem interromper a aplicação, verificar o ledger e corri
 
 Inicialize a sessão de homologação com o DEV pessoal em Identity estrito. A demonstração usa RPC/REST diretamente em `http://127.0.0.1:54321` com o JWT individual. O FastAPI da SAT-02 permanece disponível por seu procedimento próprio. A SPA continua acessível em `http://127.0.0.1:5173`.
 
-Na raiz do checkout, execute com um Python do ambiente fixado de Satisfação. A suíte cria duas unidades e contas temporárias com escopos distintos, executa criação, oito votos, agregações, correções, comentários, negações do Viewer, conclusão/reabertura, concorrência e recuperação sintética. Ao final verifica a remoção pela identidade dos registros criados.
+Na raiz do checkout, execute com um Python do ambiente fixado de Satisfação. A suíte cria duas unidades e contas temporárias com escopos distintos, executa criação com e sem comentário, verifica autor inicial e autor da revisão, oito votos, agregações, correções, comentários, negações do Viewer, conclusão/reabertura, concorrência e recuperação sintética. Ao final verifica a remoção pela identidade dos registros criados.
 
 ```bash
 SAT04_PYTHON=/caminho/absoluto/do/venv/bin/python \

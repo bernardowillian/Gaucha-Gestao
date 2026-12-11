@@ -43,10 +43,11 @@ function authFixture(path, method, payload) {
   `], JSON.stringify({ path, method, payload })));
 }
 
-function http(path, token, json, method = "POST") {
+function http(path, token, json, method = "POST", extraHeaders = {}) {
   return fetch(gateway + path, {
     method, redirect: "error", signal: AbortSignal.timeout(12_000),
     headers: {
+      ...extraHeaders,
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(json === undefined ? {} : { "Content-Type": "application/json" }),
     },
@@ -232,6 +233,8 @@ try {
       or has_any_column_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
       or has_any_column_privilege('service_role',c.oid,'SELECT,INSERT,UPDATE,REFERENCES')))
     and not has_any_column_privilege('satisfaction_domain_executor','satisfaction.document_fingerprints','SELECT,INSERT,UPDATE,REFERENCES')
+    and not has_column_privilege('satisfaction_domain_executor','satisfaction.forms','created_by','INSERT,UPDATE')
+    and not has_schema_privilege('satisfaction_domain_executor','auth','USAGE')
     and not has_column_privilege('satisfaction_domain_executor','satisfaction.answer_revisions','actor_id','INSERT')
     and not has_table_privilege('satisfaction_domain_executor','satisfaction.answer_revisions','UPDATE,DELETE')
     and not has_schema_privilege('authenticated','satisfaction','USAGE')
@@ -309,12 +312,33 @@ try {
 
   await expect(manual(a, researchA, { pratos_dia: "inválido" }), 400);
   await expect(manual(a, researchA, {}, "x".repeat(8001)), 400);
-  assert.equal(sql(`select count(*) from satisfaction.forms where research_id='${researchA}'`), "0");
-  expectSqlFailure(`insert into satisfaction.forms(research_id) values ('${researchA}');
+  assert.equal(sql(`select
+    not exists (select from satisfaction.forms where research_id='${researchA}')
+    and not exists (select from satisfaction.answers where research_id='${researchA}')
+    and not exists (select from satisfaction.comment_revisions where research_id='${researchA}')
+    and not exists (select from satisfaction.answer_revisions where research_id='${researchA}')`), "t");
+  expectSqlFailure(`insert into satisfaction.forms(research_id) values ('${researchA}')`, "23514");
+  expectSqlFailure(`insert into satisfaction.forms(research_id,created_by) values ('${researchA}','${a.id}');
     set constraints all immediate`, "23514");
 
   const formA = await expect(manual(a, researchA, { pratos_dia: "satisfeito", apresentacao: "razoavel" }, "Texto inicial"), 200);
-  const formB = await expect(manual(admin, researchB, { pratos_dia: "insatisfeito" }), 200);
+  phase = "autoria da criação manual";
+  await expect(rpc("create_manual", admin, {
+    p_research: researchB, p_answers: {}, p_created_by: global.id,
+  }), 400, 404);
+  assert.equal(sql(`select count(*) from satisfaction.forms where research_id='${researchB}'`), "0");
+  const formB = await expect(http("/rest/v1/rpc/sat04_create_manual", admin.token, {
+    p_research: researchB, p_answers: { pratos_dia: "muito_insatisfeito" },
+  }, "POST", { "X-Actor-Id": global.id }), 200);
+  const originalB = await expect(rpc("form", mixed, { p_form: formB }), 200);
+  assert.deepEqual(originalB.answers.map(({ indicator }) => indicator), codes);
+  assert.equal(originalB.created_by, admin.id);
+  assert.deepEqual(originalB.comment_history, []);
+  assert.deepEqual(originalB.answer_history, []);
+  assert.equal(sql(`select count(*) from satisfaction.forms f
+    join satisfaction.answers a on a.form_id=f.id
+    where f.id='${formB}' and f.created_by='${admin.id}'`), "8");
+  await expect(manual(a, researchB), 403);
   await expect(manual(viewerA, researchA), 403);
   await expect(vote(viewerA, formA, 1, "blank"), 403);
   await expect(comment(viewerA, formA, 1, "transcribed", "negação"), 403);
@@ -323,6 +347,7 @@ try {
   let form = await expect(rpc("form", viewerA, { p_form: formA }), 200);
   assert.deepEqual(form.answers.map(({ indicator }) => indicator), codes);
   assert.deepEqual(form.answer_readings, []);
+  assert.equal(form.created_by, a.id);
   assert.equal(form.comment_history[0].actor_id, a.id);
   await expect(rpc("review_answer", a, {
     p_form: formA, p_indicator: codes[0], p_version: 1, p_state: "blank", actor_id: global.id,
@@ -333,6 +358,13 @@ try {
   expectSqlFailure(`insert into satisfaction.answers(form_id,research_id,indicator,state)
     values ('${formA}','${researchA}','pratos_dia','blank')`, "23505");
   expectSqlFailure(`delete from satisfaction.researches where id='${researchA}'`, "23503");
+
+  await expect(vote(global, formB, 1, "valid", "insatisfeito"), 200);
+  sql(`update core.profiles set active=false where id='${admin.id}'`);
+  const revisedB = await expect(rpc("form", mixed, { p_form: formB }), 200);
+  assert.equal(revisedB.created_by, admin.id);
+  assert.equal(revisedB.answer_history[0].actor_id, global.id);
+  assert.equal(revisedB.answers[0].final_option, "insatisfeito");
 
   phase = "correções, conclusão, unidade inativa e revogação";
   await expect(close(a, researchA, 2), 200).then((v) => assert.equal(v, 3));
@@ -345,6 +377,7 @@ try {
   await expect(comment(mixed, formA, 1, "transcribed", "Texto revisado"), 200);
   assert.equal(await expect(comment(mixed, formA, 2, "transcribed", "Texto revisado"), 200), 2);
   form = await expect(rpc("form", viewerA, { p_form: formA }), 200);
+  assert.equal(form.created_by, a.id);
   assert.equal(form.answer_history[0].actor_id, corrections[0].ok ? a.id : mixed.id);
   assert.equal(form.body, "Texto revisado");
   assert.equal(form.first_transcribed_at, form.comment_history[0].decided_at);
@@ -440,6 +473,7 @@ try {
     values ('${recognized}','pratos_dia','${doc}',1,2,'blank');
     commit;`);
   form = await expect(rpc("form", viewerA, { p_form: recognized }), 200);
+  assert.equal(form.created_by, null);
   assert.equal(form.answers[0].final_option, "insatisfeito");
   assert.deepEqual(form.answer_readings.map(({ automatic_option }) => automatic_option), ["razoavel", null]);
   assert.equal(form.comment_state, "dismissed");
@@ -546,6 +580,11 @@ try {
   const dashboardBeforeArchive = await expect(rpc("dashboard", viewerA, { p_research: researchA }), 200);
   sql(`update satisfaction.documents set custody_state='archived' where id='${doc}'`);
   assert.deepEqual(await expect(rpc("dashboard", viewerA, { p_research: researchA }), 200), dashboardBeforeArchive);
+  phase = "conclusão com lote esvaziado";
+  sql(`insert into satisfaction.batches(research_id,status,is_empty) values ('${empty}','failed',true)`);
+  await expect(close(global, empty, 1), 409);
+  await expect(close(global, empty, 1, true), 200).then((version) => assert.equal(version, 2));
+  console.log("PASS SAT-04 R01: autoria manual, revisão de outro titular, perfil inativo e lote esvaziado.");
   console.log("PASS SAT-04: Auth, escopos, privilégios, integridade, autoria, concorrência e publicação.");
 } catch (error) {
   console.error(`SAT-04 falhou em ${phase}.`);

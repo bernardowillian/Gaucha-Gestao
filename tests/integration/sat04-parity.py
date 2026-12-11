@@ -99,6 +99,7 @@ def legacy_snapshot(backend):
 def seed_and_query_legacy(backend):
     from alembic import command
     from alembic.config import Config
+    from app.campaigns import CloseCampaign, close_campaign
     from app.catalog import INDICATORS
     from app.comments import (
         dashboard_comment_columns,
@@ -106,6 +107,7 @@ def seed_and_query_legacy(backend):
         record_comment,
     )
     from app.db import database_url, make_engine
+    from app.import_management import recalculate_batch
     from app.imports import Decision, Finalization, decide, finalize_batch
     from app.models import (
         AnswerReading,
@@ -126,6 +128,7 @@ def seed_and_query_legacy(backend):
         published_survey,
         survey_scope,
     )
+    from fastapi import HTTPException
     from sqlalchemy import select
     from sqlalchemy.orm import Session
 
@@ -379,6 +382,27 @@ def seed_and_query_legacy(backend):
                     )
                 )
                 == old.id
+            )
+            emptied_batch = batch(empty, 1, "completed")
+            recalculate_batch(db, emptied_batch)
+            assert emptied_batch.is_empty and emptied_batch.status == "failed"
+            empty_id = empty.id
+            db.commit()
+            try:
+                close_campaign(db, empty_id, CloseCampaign())
+            except HTTPException as error:
+                assert error.status_code == 409
+                assert error.detail["imports"] == 0
+                assert error.detail["incomplete"] == 1
+            else:
+                raise AssertionError("O lote esvaziado deve exigir confirmação")
+            db.rollback()
+            assert (
+                close_campaign(db, empty_id, CloseCampaign(confirm=True))["status"]
+                == "closed"
+            )
+            print(
+                "PASS SAT-04 R01: lote esvaziado no legado exige a mesma confirmação."
             )
             return output
     finally:
