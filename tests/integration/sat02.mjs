@@ -8,8 +8,9 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const project = process.argv[2];
 const python = process.env.SAT02_PYTHON;
-const ci = process.env.CI === "true" && process.env.GITHUB_ACTIONS === "true";
-assert.ok(project === "gaucha-gestao-local" || (ci && /^gg-identity-ci-\d+-\d+$/.test(project ?? "")));
+const ci = process.env.CI === "true" && process.env.GITHUB_ACTIONS === "true"
+  && /^gg-identity-ci-\d+-\d+$/.test(project ?? "");
+assert.ok(project === "gaucha-gestao-local" || ci);
 assert.ok(python?.startsWith("/"), "Indique o Python do venv isolado em SAT02_PYTHON.");
 
 const gateway = "http://127.0.0.1:54321";
@@ -155,13 +156,15 @@ function expiredCiFixture(token) {
   const credentials = readFileSync(join(process.env.RUNNER_TEMP, "gg-identity-ci.env"), "utf8");
   const signingKey = credentials.match(/^JWT_SECRET=([^\r\n]+)$/m)?.[1];
   assert.ok(signingKey, "Chave descartável da CI indisponível");
-  const [header, payload] = token.split(".");
+  const [header, payload, signature] = token.split(".");
+  const sign = (body) => createHmac("sha256", signingKey).update(body).digest("base64url");
+  assert.ok(sign(`${header}.${payload}`) === signature, "Assinatura da fixture CI não confere");
   const claims = JSON.parse(Buffer.from(payload, "base64url"));
   const now = Math.floor(Date.now() / 1000);
   claims.iat = now - 7200;
   claims.exp = now - 3600;
   const body = `${header}.${Buffer.from(JSON.stringify(claims)).toString("base64url")}`;
-  return `${body}.${createHmac("sha256", signingKey).update(body).digest("base64url")}`;
+  return `${body}.${sign(body)}`;
 }
 
 async function stopServer() {
@@ -274,7 +277,10 @@ try {
   status(await http(api, resources), 401);
   const [h, p, s] = a.token.split(".");
   status(await http(api, resources, [h, p, (s[0] === "a" ? "b" : "a") + s.slice(1)].join(".")), 401);
-  if (ci) status(await http(api, resources, expiredCiFixture(a.token)), 401);
+  if (ci) {
+    status(await http(api, resources, expiredCiFixture(a.token)), 401);
+    console.log("PASS SAT-02: JWT assinado e expirado rejeitado na CI descartável.");
+  }
   for (const denied of [temporary, unadmitted]) {
     status(await get(denied, 0), 403);
     status(await rpc("read", denied, { p_id: records[0] }), 403);
