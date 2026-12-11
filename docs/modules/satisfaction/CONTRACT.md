@@ -1,6 +1,6 @@
 # Pesquisa de Satisfação — contrato de integração
 
-O mantenedor aprovou a SAT-01 e homologou a SAT-02 em 11/12/2026. A prova foi integrada pela [PR #145](https://github.com/bernardowillian/Gaucha-Gestao/pull/145) para dados sintéticos no DEV pessoal e na CI descartável. As decisões de produto constam no [Registro de Decisões](../../planning/DECISION_REGISTER.md#pesquisa-de-satisfação--decisões-da-sat-01). A [candidata SAT-03](SAT03_INCORPORATION.md) incorpora um recorte testável do legado. **PROD NO-GO.**
+O mantenedor aprovou a SAT-01 e homologou a SAT-02 em 11/12/2026. A prova foi integrada pela [PR #145](https://github.com/bernardowillian/Gaucha-Gestao/pull/145) para dados sintéticos no DEV pessoal e na CI descartável. As decisões de produto constam no [Registro de Decisões](../../planning/DECISION_REGISTER.md#pesquisa-de-satisfação--decisões-da-sat-01). A [SAT-03](SAT03_INCORPORATION.md) foi aprovada e integrada pela [PR #146](https://github.com/bernardowillian/Gaucha-Gestao/pull/146). A [candidata SAT-04](SAT04_POSTGRESQL.md) implementa a fundação PostgreSQL para validação sintética. **PROD NO-GO.**
 
 ## Arquitetura aprovada e desenho por etapa
 
@@ -8,7 +8,7 @@ Pesquisa de Satisfação fica em **Qualidade** na SPA da Gaúcha Gestão. Reutil
 
 - `apps/web/src/modules/satisfaction/` contém as funções testáveis de apresentação da SAT-03. A integração com Elo, navegação e jornadas pertence à SAT-06. A prova SAT-02 usa API local.
 - [`apps/satisfaction/`](../../../apps/satisfaction/) contém a API de prova e o pacote de domínio exercitado de forma isolada. O FastAPI opera com RPC/REST e JWT do titular. Um worker especializado, com autorização técnica para os jobs reservados e seus objetos, exige desenho e aceite próprio.
-- [`supabase/migrations/`](../../../supabase/migrations/) é o ledger PostgreSQL. Manter as revisões Alembic 0001–0013 como referência da distribuição legada. Adaptar o modelo de destino, travas, restrições compostas, sequências e UTC em migrations futuras.
+- [`supabase/migrations/`](../../../supabase/migrations/) é o ledger PostgreSQL. Manter as revisões Alembic 0001–0013 como referência da distribuição legada. A SAT-04 adapta o modelo, os locks, as FKs compostas, a numeração de lote e os instantes UTC.
 - Frontend e API poderão usar a mesma origem corporativa. O worker interno processará PDFs fora das transações de reserva e gravação. A proposta inicial usa PostgreSQL para estado e reserva da fila, com retentativa, idempotência e proteção contra conclusão de tentativa vencida. A expansão depende de carga medida.
 
 ## Alternativas de autorização
@@ -83,8 +83,8 @@ A análise SAT-01 inventariou 68 operações do legado. O mapa abaixo aponta os 
 | Etapa | Dependência e aceite esperado |
 | --- | --- |
 | SAT-02 — fronteira | Integrada, homologada e aprovada. Matriz sintética Auth/PostgreSQL/Storage no DEV e na CI. |
-| SAT-03 — incorporação controlada | Paridade sintética, proveniência, CI e auditoria Python, com os gates de revisão e aceite do mantenedor. |
-| SAT-04 — fundação do domínio PostgreSQL | Contrato de pesquisa, lotes, documentos, páginas, formulários, votos, comentários e histórico, com [critérios de aceite](SAT03_INCORPORATION.md#critérios-para-sat-04). |
+| SAT-03 — incorporação controlada | Aprovada e integrada, com paridade sintética, proveniência, CI e auditoria Python. |
+| SAT-04 — fundação do domínio PostgreSQL | Contrato de pesquisa, lotes, documentos, páginas, formulários, votos, comentários e histórico, em [candidata para homologação sintética](SAT04_POSTGRESQL.md), com [critérios de aceite](SAT03_INCORPORATION.md#critérios-para-sat-04). |
 | SAT-05 — PDFs, fila e processamento OMR | Limites efetivos confirmados, fila retomável, complementação, paridade OMR sintética e preservação das decisões humanas. |
 | SAT-06 — frontend nativo e jornadas operacionais | Navegação Qualidade, Elo, filtros, revisão, comentários, recuperação e acessibilidade com aceite de operador e leitor. |
 | SAT-07 — migração das pesquisas históricas | ZIP v1/v2 sintético, recibo, remapeamento e zero divergência inexplicada. |

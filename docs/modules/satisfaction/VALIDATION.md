@@ -1,4 +1,4 @@
-# Pesquisa de Satisfação — validação SAT-02 e SAT-03
+# Pesquisa de Satisfação — validação SAT-02 a SAT-04
 
 **Ambiente autorizado.** Ubuntu nativo, checkout principal `/hd/projetos-empresa/Gaucha-Gestao`, projeto `gaucha-gestao-local`, PostgreSQL 17 e perfil Identity GG-05B ativo. API FastAPI em `http://127.0.0.1:8012` durante o ensaio. Vite e os demais módulos têm o runtime habitual. O CLI de prova reutiliza GoTrue, Kong, Identity, PostgREST e Storage. A aplicação legada na porta 8000 permanece separada.
 
@@ -84,3 +84,38 @@ A suíte PDF seleciona explicitamente `omr-2.5.0-hibrido-rc.2` em subprocesso. O
 O cenário `e2e/import-management.spec.ts:9` chegou ao clique em **Excluir lote definitivamente**, depois de transferir um PDF para outro lote, excluí-lo e ver o lote vazio. A linha 71 aguardava o texto exato `Lote excluído.` e encontrou zero elementos até o timeout global de 75 segundos, durante a espera de 5 segundos da asserção. As duas consultas posteriores, que checariam a lista de lotes e a contagem de formulários, ficaram sem execução. A CI não publicou o estado HTTP da exclusão, o conteúdo do modal após a falha nem trace do navegador.
 
 O código pode emitir a confirmação se o DELETE responder com sucesso ou se a consulta de status confirmar operação concluída. Também pode permanecer no modal por falha de comunicação ou limpeza pendente. O log é compatível com atraso de execução, perda da notificação ou falha funcional. O mesmo cenário aprovado no Ubuntu delimita a diferença observada e não permite classificar o resultado no Windows como intermitência confirmada. Em ensaio futuro do legado, capturar trace, resposta do DELETE, resposta de status, estado do modal e efeitos na lista e nos agregados com dados sintéticos. O fluxo permanece pendente no Windows. [CI do legado](https://github.com/bernardowillian/gaucha-satisfacao/actions/runs/48349378493/job/148465350101)
+
+
+## SAT-04 — PostgreSQL, autorização e paridade
+
+A baseline corporativa `a36fe355ef10bbf84e88dc2ac5e5a895a1500c5d` concluiu 10/10 jobs pós-merge. O checkout oficial do legado e sua `main` remota coincidiram em `aee5f9b6327fde3ce31e20475e704ff42d9de9f0`. [Fundação](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/48850998502) · [Infraestrutura](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/48850998714)
+
+As migrations `20261211192648` e `20261211192651` levaram o DEV pessoal de 60 a 62 entradas, em PostgreSQL 17.6, com Identity estrito. A suite SAT-04 obteve JWTs no GoTrue pelo ingresso local, identificou autoria no PostgreSQL e confirmou a remoção dos alvos sintéticos. [Modelo e procedimento](SAT04_POSTGRESQL.md#rpcs-e-homologação-assistida) · [Teste integrado](../../../tests/integration/sat04.mjs)
+
+### Autorização, integridade e concorrência
+
+| Verificação | Resultado observado no DEV |
+| --- | --- |
+| Duas unidades, escopos unitário e global, administrador sem/e com concessão explícita, dupla atribuição, perfil inativo, apenas setor e sem papel | Leitura filtrada e mutações restritas às capacidades vigentes. Viewer recebeu HTTP 403 ao criar, corrigir voto, revisar comentário e finalizar lote. |
+| JWT adulterado, finalidade de troca de credencial, sessão sem admissão, logout, mudança de geração e grant revogado durante lock | Operações negadas. Versões e autoria permaneceram coerentes entre titulares concorrentes. |
+| Privilégios efetivos e proprietário | Onze RPCs com `search_path` vazio, `EXECUTE` para authenticated e papel de execução sem login ou bypass. Tabelas com RLS, sem acesso direto de anon, authenticated ou service_role. |
+| Unicidade, vínculos, estado e oito indicadores | Conflito de nome equivalente, FKs cruzadas negadas, duplicação de origem e indicador rejeitada. Inserção incompleta ou com opção/comentário inválido deixou zero formulários parciais. |
+| Locks e concorrência | Números 1 e 2 em reservas que esperam no mesmo lock. Em duas correções com a mesma versão, uma ocorreu e a outra recebeu 409. Conclusão que obteve o lock primeiro impediu a nova entrada. |
+| Recuperação e comentários | Resgate usou o mesmo UUID e preservou tentativa, regra, marcas e evento. Desfazer, rescan, desconsiderar e restaurar foram simulados por fixture. Leituras posteriores preservaram a decisão humana. Coletânea usou a primeira transcrição para ordenação e o texto vigente. |
+
+### Resultado dos recortes sintéticos
+
+A comparação chamou consultas do próprio legado com o SQLite temporário no Alembic 0013 e as RPCs no PostgreSQL. O mesmo agregador incorporado calculou o índice, com zero divergência nos seis recortes comparados. A suíte da CI compara os mesmos resultados esperados com o PostgreSQL. A comparação executável com o checkout privado do legado permanece disponível pelo procedimento local. [Comparador](../../../tests/integration/sat04-parity.py)
+
+| Recorte | Pesquisas | Formulários publicados | Válidos | Branco | Pendente | Inválido | Excluído | Satisfação | Comentários registrados/pendentes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Unidade + pesquisa + competência | 1 | 3 | 3 | 17 | 1 | 1 | 2 | 100/3% | 1/1 |
+| Pesquisa + manuais | 1 | 1 | 1 | 6 | 0 | 0 | 1 | 0% | 1/0 |
+| Lote concluído | 1 | 2 | 2 | 11 | 1 | 1 | 1 | 50% | 0/1 |
+| Outra unidade com voto não favorável | 1 | 1 | 1 | 7 | 0 | 0 | 0 | 0% | 0/0 |
+| Pesquisa vazia | 1 | 0 | 0 | 0 | 0 | 0 | 0 | nulo | 0/0 |
+| Recorte completo, indicador `pratos_dia` | 1 | 3 | 2 | 0 | 0 | 0 | 1 | 50% | 1/1 |
+
+No recorte completo, a pendência é `100/24%`, um formulário publicado foi recuperado e a distribuição dos votos válidos na ordem do catálogo foi `[1, 0, 1, 1, 0]`. Quatro formulários da mesma pesquisa ficaram fora dos agregados por folha de referência, desconsideração, ausência de reconhecimento e lote em processamento. A comparação também conferiu contagens de lotes, incompletude, conferência, recuperação, textos e resultados dos oito indicadores.
+
+A exceção legada de lote sem data de criação e sem página foi confirmada no SQLite e permanece pendente de contrato SAT-07. O histórico registra autor desconhecido por proveniência, quando aplicável à transferência futura. A SAT-04 grava as operações humanas com o titular ativo. Os testes e limites pendentes da SAT-03 seguem registrados nesta página.

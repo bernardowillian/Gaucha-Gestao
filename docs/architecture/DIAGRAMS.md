@@ -13,7 +13,7 @@ flowchart LR
   STORE -->|"PDF sintético"| API
 ```
 
-[Fronteira da prova e aceite do ingresso](../modules/satisfaction/CONTRACT.md#fronteira-privilégios-e-transações). O motor e o renderizador da [candidata SAT-03](../modules/satisfaction/SAT03_INCORPORATION.md) são exercitados em testes isolados, fora da API representada. Worker e processamento operacional seguem em etapas próprias.
+[Fronteira da prova e aceite do ingresso](../modules/satisfaction/CONTRACT.md#fronteira-privilégios-e-transações). O motor e o renderizador da [SAT-03 integrada](../modules/satisfaction/SAT03_INCORPORATION.md) são exercitados em testes isolados. A [SAT-04](../modules/satisfaction/SAT04_POSTGRESQL.md#modelo-e-mapa-de-origem) tem diagrama relacional próprio e reutiliza a fronteira Auth/PostgREST, com RPCs separadas. Worker e processamento operacional seguem em etapas próprias.
 
 A [VEN-05B](../modules/sales/VEN05B_PRINT_PDF.md#consulta-e-autorização) documenta o fluxo de impressão gerencial homologado no DEV.
 
