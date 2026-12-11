@@ -1,13 +1,13 @@
-# Pesquisa de Satisfação — contrato inicial e prova SAT-02
+# Pesquisa de Satisfação — contrato de integração
 
-A SAT-01 foi aprovada pelo mantenedor em 11/12/2026. As decisões de produto estão no [Registro de Decisões](../../planning/DECISION_REGISTER.md#pesquisa-de-satisfação--decisões-da-sat-01). A SAT-02 é uma candidata em revisão, limitada a dados sintéticos no DEV pessoal e na CI descartável. A arquitetura da incorporação continua proposta, com decisões técnicas por etapa. **PROD NO-GO.**
+O mantenedor aprovou a SAT-01 e homologou a SAT-02 em 11/12/2026. A prova foi integrada pela [PR #145](https://github.com/bernardowillian/Gaucha-Gestao/pull/145) para dados sintéticos no DEV pessoal e na CI descartável. As decisões de produto constam no [Registro de Decisões](../../planning/DECISION_REGISTER.md#pesquisa-de-satisfação--decisões-da-sat-01). A [candidata SAT-03](SAT03_INCORPORATION.md) incorpora um recorte testável do legado. **PROD NO-GO.**
 
-## Arquitetura proposta
+## Arquitetura aprovada e desenho por etapa
 
 Pesquisa de Satisfação fica em **Qualidade** na SPA da Gaúcha Gestão. Reutiliza identidade, sessão, navegação, Design System Elo e unidades do Core. O módulo é proprietário dos seus dados, evidências e processamento. O Core mantém identidade, organização, catálogo de papéis, grants e auditoria sistêmica. A direção de dependência segue [ADR-001](../../decisions/ADR-001-modular-monolith.md), [ADR-002](../../decisions/ADR-002-core-and-module-ownership.md) e [ADR-005](../../decisions/ADR-005-core-authorization.md).
 
-- `apps/web/src/modules/satisfaction/` é o destino proposto para React. A prova usa apenas API local.
-- [`apps/satisfaction/`](../../../apps/satisfaction/) contém a API de prova. O worker OMR futuro pertence ao mesmo módulo e release. Terá autorização técnica própria, limitada aos jobs reservados e aos objetos correspondentes.
+- `apps/web/src/modules/satisfaction/` contém as funções testáveis de apresentação da SAT-03. A integração com Elo, navegação e jornadas pertence à SAT-06. A prova SAT-02 usa API local.
+- [`apps/satisfaction/`](../../../apps/satisfaction/) contém a API de prova e o pacote de domínio exercitado de forma isolada. O FastAPI opera com RPC/REST e JWT do titular. Um worker especializado, com autorização técnica para os jobs reservados e seus objetos, exige desenho e aceite próprio.
 - [`supabase/migrations/`](../../../supabase/migrations/) é o ledger PostgreSQL. Manter as revisões Alembic 0001–0013 como referência da distribuição legada. Adaptar o modelo de destino, travas, restrições compostas, sequências e UTC em migrations futuras.
 - Frontend e API poderão usar a mesma origem corporativa. O worker interno processará PDFs fora das transações de reserva e gravação. A proposta inicial usa PostgreSQL para estado e reserva da fila, com retentativa, idempotência e proteção contra conclusão de tentativa vencida. A expansão depende de carga medida.
 
@@ -66,7 +66,7 @@ Para migração, reutilizar ZIP v1/v2, inventariar proveniência, mapear a unida
 
 ## Reaproveitamento proposto
 
-A análise SAT-01 inventariou 68 operações do legado. O mapa abaixo aponta os blocos para incorporação seletiva a partir de `aee5f9b`. O código legado e sua instalação 04.7 permanecem separados da implementação da prova.
+A análise SAT-01 inventariou 68 operações do legado. O mapa abaixo aponta os blocos para incorporação seletiva a partir de `aee5f9b`. O [inventário SAT-03](SAT03_INCORPORATION.md#recorte-por-componente) registra o fechamento executável, as referências e os adiamentos. A instalação 04.7 permanece independente.
 
 | Origem | Destino proposto |
 | --- | --- |
@@ -78,18 +78,19 @@ A análise SAT-01 inventariou 68 operações do legado. O mapa abaixo aponta os 
 | React `Imports`, `Review`, `PageRecovery`, `PageAudit`, `PdfPageViewer`, `Comments`, `ManualHistory`, `DashboardView` | Adaptar para Elo e React Router. Preservar filtros, foco, atalhos, visualização de originais e **Salvar e próximo**. |
 | `campaign_export.py`, `DashboardPortable.tsx`, `build-portable.mjs` | Permanecem na distribuição local. Excel e PDF são evoluções futuras na plataforma. |
 
-## Próximos marcos propostos
+## Planejamento aprovado
 
 | Etapa | Dependência e aceite esperado |
 | --- | --- |
-| SAT-02 — fronteira | Revisão do desenho, matriz real Auth/PostgreSQL/Storage, CI e homologação do mantenedor. |
-| SAT-03 — incorporação controlada | Aceite de SAT-02 e autorização da etapa. Inventariar arquivos e histórico a preservar, autoria, licenças, hashes e itens privados fora do recorte. |
-| SAT-04 — fundação de domínio | Contrato de pesquisa, unidade, formulários e histórico em PostgreSQL; paridade sintética de invariantes. |
-| SAT-05 — PDFs e processamento | Limites efetivos confirmados, fila retomável, complementação, paridade OMR sintética e preservação das decisões humanas. |
-| SAT-06 — jornadas nativas | Navegação Qualidade, Elo, filtros, revisão, comentários, recuperação e acessibilidade com aceite de operador e leitor. |
-| SAT-07 — transferência | ZIP v1/v2 sintético, recibo, remapeamento e zero divergência inexplicada. |
-| SAT-08 — arquivo e continuidade | Política aceita, custódia, restauração por hash e ensaio independente GG-02/GG-03. |
+| SAT-02 — fronteira | Integrada, homologada e aprovada. Matriz sintética Auth/PostgreSQL/Storage no DEV e na CI. |
+| SAT-03 — incorporação controlada | Paridade sintética, proveniência, CI e auditoria Python, com os gates de revisão e aceite do mantenedor. |
+| SAT-04 — fundação do domínio PostgreSQL | Contrato de pesquisa, lotes, documentos, páginas, formulários, votos, comentários e histórico, com [critérios de aceite](SAT03_INCORPORATION.md#critérios-para-sat-04). |
+| SAT-05 — PDFs, fila e processamento OMR | Limites efetivos confirmados, fila retomável, complementação, paridade OMR sintética e preservação das decisões humanas. |
+| SAT-06 — frontend nativo e jornadas operacionais | Navegação Qualidade, Elo, filtros, revisão, comentários, recuperação e acessibilidade com aceite de operador e leitor. |
+| SAT-07 — migração das pesquisas históricas | ZIP v1/v2 sintético, recibo, remapeamento e zero divergência inexplicada. |
+| SAT-08 — arquivamento, restauração e continuidade | Política aceita, custódia, restauração por hash e ensaio independente GG-02/GG-03. |
 | SAT-09 — homologação integral | Jornada no notebook, teste de campo autorizado, revisão de segurança e critérios de capacidade e liberação aplicáveis. |
-| SAT-10 — eventual piloto/corte | GO específico, autoridade de dados, plano de retorno e aceites da operação. |
+| SAT-10 — piloto e transição operacional | GO específico, autoridade de dados, plano de retorno e aceites da operação. |
+| SAT-11 — exportações Excel, PDF e evoluções | Definir formatos e validar fidelidade, autorização e escopo. |
 
-A CI do legado no [workflow 48349378493](https://github.com/bernardowillian/gaucha-satisfacao/actions/runs/48349378493) permanece vermelha no Chromium/Windows na confirmação visual da exclusão de lote. A paridade dessa jornada e a validação estatística independente do OMR são pendências da incorporação. Consulte o [ensaio SAT-02](VALIDATION.md) para o recorte verificado.
+A paridade da exclusão de lote no Chromium/Windows e a homologação estatística independente do OMR ainda exigem evidências próprias. Consulte os [resultados e limites](VALIDATION.md).

@@ -1,0 +1,186 @@
+{
+  "repositorio": "https://github.com/bernardowillian/gaucha-satisfacao",
+  "commit": "aee5f9b6327fde3ce31e20475e704ff42d9de9f0",
+  "arquivos": [
+    {
+      "origem": "backend/app/catalog.py",
+      "destino": "apps/satisfaction/satisfaction_domain/catalog.py",
+      "sha256_origem": "ea220aa122c3619c9d95ba4720eab84470233f6328f7013f53abcbe1b896032c",
+      "sha256_destino": "ea220aa122c3619c9d95ba4720eab84470233f6328f7013f53abcbe1b896032c",
+      "ultimo_commit_origem": "15a5117e09f72d8c27437242437eafa94b3bca32",
+      "autor": "Bernardo Willian",
+      "adaptacao": "Nenhuma."
+    },
+    {
+      "origem": "backend/app/omr.py",
+      "destino": "apps/satisfaction/satisfaction_domain/omr.py",
+      "sha256_origem": "1683bbbf0c43150d66e1ea95e13d62b7d26c01f0bb779fd5fe4ca4ced4a5cef0",
+      "sha256_destino": "1683bbbf0c43150d66e1ea95e13d62b7d26c01f0bb779fd5fe4ca4ced4a5cef0",
+      "ultimo_commit_origem": "27f7aaefe2a52ac640d0a91f6dae25184b870e1b",
+      "autor": "Bernardo Willian",
+      "adaptacao": "Nenhuma."
+    },
+    {
+      "origem": "backend/app/omr_engine.py",
+      "destino": "apps/satisfaction/satisfaction_domain/omr_engine.py",
+      "sha256_origem": "db348e368f4de4fadf8d084049e29c92bb2eb54fc1007e84a8f46c372e67f01b",
+      "sha256_destino": "db348e368f4de4fadf8d084049e29c92bb2eb54fc1007e84a8f46c372e67f01b",
+      "ultimo_commit_origem": "27f7aaefe2a52ac640d0a91f6dae25184b870e1b",
+      "autor": "Bernardo Willian",
+      "adaptacao": "Nenhuma."
+    },
+    {
+      "origem": "backend/app/omr_geometry.py",
+      "destino": "apps/satisfaction/satisfaction_domain/omr_geometry.py",
+      "sha256_origem": "65bbd564c16b5b1d9a539bf69c30372c1e365a452163b28cb171e06b5d3175fa",
+      "sha256_destino": "53bdefa30e92c00073795debc4c56ca30de3fc93c419bbd84cc2548307534283",
+      "ultimo_commit_origem": "27f7aaefe2a52ac640d0a91f6dae25184b870e1b",
+      "autor": "Bernardo Willian",
+      "adaptacao": "Import relativo ao pacote."
+    },
+    {
+      "origem": "backend/app/omr_strokes.py",
+      "destino": "apps/satisfaction/satisfaction_domain/omr_strokes.py",
+      "sha256_origem": "f389d923a19157475010cc0f0fb4b1753c90523d3924d0de29b4f3bf727d9080",
+      "sha256_destino": "5ff3e049f8e3cdab29e902a8967f444855fce69f4651c1ccee0670f4617f9116",
+      "ultimo_commit_origem": "27f7aaefe2a52ac640d0a91f6dae25184b870e1b",
+      "autor": "Bernardo Willian",
+      "adaptacao": "Import relativo ao pacote."
+    },
+    {
+      "origem": "backend/app/pdf_process.py",
+      "destino": "apps/satisfaction/satisfaction_domain/pdf_process.py",
+      "sha256_origem": "25b1c369fa5e728b2762d3414fe747e579d22ed7662518d700b7288682c8396d",
+      "sha256_destino": "25b1c369fa5e728b2762d3414fe747e579d22ed7662518d700b7288682c8396d",
+      "ultimo_commit_origem": "27f7aaefe2a52ac640d0a91f6dae25184b870e1b",
+      "autor": "Bernardo Willian",
+      "adaptacao": "Nenhuma."
+    },
+    {
+      "origem": "backend/app/pdf_limits.py",
+      "destino": "apps/satisfaction/satisfaction_domain/pdf_limits.py",
+      "sha256_origem": "fd84bf2e8c090d9ccc5e06691b2da81578266c37c8ff6ba7f044a7b33f1e0566",
+      "sha256_destino": "fd84bf2e8c090d9ccc5e06691b2da81578266c37c8ff6ba7f044a7b33f1e0566",
+      "ultimo_commit_origem": "7b4039da33d2e958dfb0a3fcaddc2e255cfe2e15",
+      "autor": "Bernardo Willian",
+      "adaptacao": "Nenhuma."
+    },
+    {
+      "origem": "backend/app/import_limits.py",
+      "destino": "apps/satisfaction/satisfaction_domain/import_limits.py",
+      "sha256_origem": "a4b650ab1486b8a98eccc8dc806402ff61933d6fa60a6e9496786105cd575f41",
+      "sha256_destino": "a4b650ab1486b8a98eccc8dc806402ff61933d6fa60a6e9496786105cd575f41",
+      "ultimo_commit_origem": "9cb7deecd8c22623d085ff8a0d4278ea47cdc371",
+      "autor": "Bernardo Willian",
+      "adaptacao": "Nenhuma."
+    },
+    {
+      "origem": "backend/app/statistics.py",
+      "destino": "apps/satisfaction/satisfaction_domain/statistics.py",
+      "sha256_origem": "40d8afc3ebb14acaa44f311fe16ca6583cbff382a9e0dee876a22afc4ede6a6a",
+      "sha256_destino": "005346696f2f6b0bab4f06964c3f0543fbe3f464ef525a04d9a58e7bf2b925e2",
+      "ultimo_commit_origem": "27f7aaefe2a52ac640d0a91f6dae25184b870e1b",
+      "autor": "Bernardo Willian",
+      "adaptacao": "Separa o agregador, tipos e cálculo de percentual das consultas SQLAlchemy."
+    },
+    {
+      "origem": "backend/tests/synthetic_pdf.py",
+      "destino": "apps/satisfaction/tests/synthetic_pdf.py",
+      "sha256_origem": "0b696ac01f1ab727784a75d2ae901298b21f5d1ef09dba5718ac163559cc8a01",
+      "sha256_destino": "0b696ac01f1ab727784a75d2ae901298b21f5d1ef09dba5718ac163559cc8a01",
+      "ultimo_commit_origem": "44004b6ce2f1a8b828ea11b7c26803cab48281c8",
+      "autor": "Bernardo Willian",
+      "adaptacao": "Nenhuma."
+    },
+    {
+      "origem": "backend/tests/test_omr.py",
+      "destino": "apps/satisfaction/tests/test_omr.py",
+      "sha256_origem": "032e20ed430e063bacef24fc1ce44c30085507495e22b12ac93d82418f1772df",
+      "sha256_destino": "a1d30cca1db08ae4a18a558e6275cff80c7d8d37ed0c18fc5ed99b07f780e854",
+      "ultimo_commit_origem": "27f7aaefe2a52ac640d0a91f6dae25184b870e1b",
+      "autor": "Bernardo Willian",
+      "adaptacao": "Import do pacote corporativo. Imports reorganizados pelo Ruff."
+    },
+    {
+      "origem": "backend/tests/test_omr_lab.py",
+      "destino": "apps/satisfaction/tests/test_omr_lab.py",
+      "sha256_origem": "d327b3092e3230bccd43b2f598d82e54354886dea8da272e1c089b8e5a3ef123",
+      "sha256_destino": "d4f98bae9de921d3842e6ddf53e4bb53491ddd263e42213d72f6f167b1422bec",
+      "ultimo_commit_origem": "27f7aaefe2a52ac640d0a91f6dae25184b870e1b",
+      "autor": "Bernardo Willian",
+      "adaptacao": "Import do pacote corporativo. Adia dois testes de ferramentas do laboratório legado. Imports reorganizados pelo Ruff."
+    },
+    {
+      "origem": "backend/tests/test_statistics.py",
+      "destino": "apps/satisfaction/tests/test_statistics.py",
+      "sha256_origem": "8e87c520f7797e4258e36bfb296992cc32b39aaf672e7f7da9fcc544cf0bc9ab",
+      "sha256_destino": "363793b04ee4c5fb42917da57e51111f710df957ea2c8a1fdd4f8e705a3f5048",
+      "ultimo_commit_origem": "35701a239d879d7b41cc6f0e2579da8d9e885f57",
+      "autor": "Bernardo Willian",
+      "adaptacao": "Import do pacote corporativo. Adia dois testes do painel HTTP/SQLite."
+    },
+    {
+      "origem": "frontend/src/api.ts",
+      "destino": "apps/web/src/modules/satisfaction/votes.ts",
+      "sha256_origem": "cef41bfd5335184fb8a3951bf8f88797e5462aa1f1dba7583cab9ed86bb667c1",
+      "sha256_destino": "83f600758420245f4b02d04441ee3257e74b80962e6703ee60b2bc7f9312f641",
+      "ultimo_commit_origem": "27f7aaefe2a52ac640d0a91f6dae25184b870e1b",
+      "autor": "Bernardo Willian",
+      "adaptacao": "Extrai apenas catálogo de opções, tipos de contagem e constantes de cores."
+    },
+    {
+      "origem": "frontend/src/format.ts",
+      "destino": "apps/web/src/modules/satisfaction/format.ts",
+      "sha256_origem": "fd5fcacef9c5dad9b0c4d7a095fee31e36209c4891ad8da7827a44897435ac6d",
+      "sha256_destino": "fd5fcacef9c5dad9b0c4d7a095fee31e36209c4891ad8da7827a44897435ac6d",
+      "ultimo_commit_origem": "379a6d97d630b83d561e2f018298a2ce5f433afb",
+      "autor": "Bernardo Willian",
+      "adaptacao": "Nenhuma."
+    },
+    {
+      "origem": "frontend/src/format.test.ts",
+      "destino": "tests/satisfaction-format.test.ts",
+      "sha256_origem": "9dc9ac8735652abda44c057c618221e445e9b089838110f06da24f797b754407",
+      "sha256_destino": "6a81900ddfd996c15e2d8f9b03ba7b7849eb45553148c110b533253502cb2741",
+      "ultimo_commit_origem": "379a6d97d630b83d561e2f018298a2ce5f433afb",
+      "autor": "Bernardo Willian",
+      "adaptacao": "Import do código incorporado a partir da raiz de testes Vitest."
+    },
+    {
+      "origem": "frontend/src/indicatorTone.ts",
+      "destino": "apps/web/src/modules/satisfaction/indicatorTone.ts",
+      "sha256_origem": "2ab5ab3237cfd9346156b59c4dae75107f02d0de5050fb9c38de58604449eee3",
+      "sha256_destino": "2ab5ab3237cfd9346156b59c4dae75107f02d0de5050fb9c38de58604449eee3",
+      "ultimo_commit_origem": "4c5866d5bbc584a8185ead28b0e0914dda64b33f",
+      "autor": "Bernardo Willian",
+      "adaptacao": "Nenhuma."
+    },
+    {
+      "origem": "frontend/src/indicatorTone.test.ts",
+      "destino": "tests/satisfaction-indicatorTone.test.ts",
+      "sha256_origem": "d23ecc3c07f492dd4a0ab39e8db3f4cbaa7c4708d64cde7fdf8efd113aff2f74",
+      "sha256_destino": "2e5a187d062c580a976386e063c58ba5a9acf151b3a6b194fccc568703d9a53b",
+      "ultimo_commit_origem": "4c5866d5bbc584a8185ead28b0e0914dda64b33f",
+      "autor": "Bernardo Willian",
+      "adaptacao": "Import do código incorporado a partir da raiz de testes Vitest."
+    },
+    {
+      "origem": "frontend/src/voteDistribution.ts",
+      "destino": "apps/web/src/modules/satisfaction/voteDistribution.ts",
+      "sha256_origem": "bdc7e52bbbb9c7a18f058c48820d42094f14dcd47b8db9c01ff60e9c8655f6e5",
+      "sha256_destino": "128bfbe688dd38755f940ba47b7a300329eab8dfd79abfff8cd9d892f45fe6f1",
+      "ultimo_commit_origem": "622439b36cd8ce5587b5b7f94a72a349251c4a36",
+      "autor": "Bernardo Willian",
+      "adaptacao": "Import dos tipos e constantes locais sem API legada."
+    },
+    {
+      "origem": "frontend/src/voteDistribution.test.ts",
+      "destino": "tests/satisfaction-voteDistribution.test.ts",
+      "sha256_origem": "bf1c911dcf9bbfec90e9fa9283eea7384c4386150e2d25fd73299ffcd453b9db",
+      "sha256_destino": "c8e529725954da07fc61073c7ea107a3a54b51108c5b7e30e8a13d51ad8992ee",
+      "ultimo_commit_origem": "622439b36cd8ce5587b5b7f94a72a349251c4a36",
+      "autor": "Bernardo Willian",
+      "adaptacao": "Import do código incorporado a partir da raiz de testes Vitest."
+    }
+  ]
+}

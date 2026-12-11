@@ -1,0 +1,8 @@
+# Motor e renderizador usados apenas durante os ensaios da SAT-03.
+numpy==2.4.6
+opencv-python-headless==4.13.0.92
+pypdfium2==5.15.2
+
+# Ferramentas de verificação. As dependências SAT-02 vêm de requirements.txt.
+pytest==9.2.0
+ruff==0.17.6
