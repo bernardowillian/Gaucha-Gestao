@@ -26,6 +26,22 @@ Em checkouts SSH, preserve o protocolo e use `git@github.com:bernardowillian/Gau
 
 Em 10/12/2026 o GitHub confirmou Actions habilitado, token padrão de leitura e execução de workflows para PRs de forks privados desabilitada. As APIs de proteção de branch e rulesets retornaram HTTP 403 com exigência de plano compatível. A revisão da `main` permanece sob responsabilidade do mantenedor. A cota e o consumo de Actions devem ser conferidos no painel de faturamento da conta. O acesso da C30 é uma etapa futura, regida pelo [guia de release](../operations/C30_STAGING_RELEASE_GUIDE.md#pré-condições).
 
+## Pesquisa de Satisfação — decisões da SAT-01
+
+O mantenedor aprovou a SAT-01 em **11/12/2026** no brief da SAT-02. O [contrato inicial](../modules/satisfaction/CONTRACT.md) registra a arquitetura proposta e a fronteira técnica da prova.
+
+| Decisão | Produto aprovado |
+| --- | --- |
+| D-SAT-01 | Incorporação controlada no repositório corporativo privado, com proveniência, licenças e inventário do histórico relevante. |
+| D-SAT-02 | Manager e Viewer em escopo global ou por unidade. Ambos leem resultados, pesquisas, comentários transcritos, históricos e evidências disponíveis. O Viewer é somente leitura. Platform Administrator opera mediante capacidades explícitas. |
+| D-SAT-03 | Manager e Platform Administrator podem excluir pesquisas completas conforme escopo, estado, prévia, confirmação, concorrência, auditoria e política de tratamento dos arquivos. |
+| D-SAT-04 | Preservar revisão, correção e tratamento de pesquisas concluídas. |
+| D-SAT-05 | Preservar deduplicação global por SHA-256 e omitir dados de registros sem acesso. A mitigação de inferência por conflito tem desenho próprio. |
+| D-SAT-06 | Manager e Platform Administrator podem operar o arquivamento de negócio no escopo. As cópias externas precisam ser independentes, verificadas e recuperáveis. Limites da solicitação de restauração e operações privilegiadas seguem decisão própria. |
+| D-SAT-07 | SAT-02 demonstra autorização e persistência antes da incorporação controlada SAT-03, sujeita a autorização posterior. |
+
+O aceite específico de 11/12/2026 autoriza unicamente leitura autenticada de PDFs sintéticos de `satisfaction-sat02` no ingresso estrito GG-05B, no DEV pessoal e na CI. O acesso preserva a autorização atual e o escopo por unidade. Revisão, homologação e merge seguem seus gates. A autorização tem recorte próprio e D01 permanece vigente. [Fronteira de Storage da prova](../modules/satisfaction/CONTRACT.md#storage-arquivamento-e-transferência).
+
 ## Planos de Ação
 
 - **AP-01 — decisão integrada e homologada em 27/11/2026.** A [PR #139](https://github.com/The-Vonky/Gaucha-Gestao/pull/139) foi integrada em `1e894d4`. Quality e Platform Administrator podem excluir definitivamente planos no escopo autorizado, com prévia, confirmação, trilha, remoção de objetos pelo Storage e retomada quando necessária. A auditoria e os cadastros são preservados. [Contrato AP-01](../modules/audit/EXCLUSAO_DEFINITIVA.md#ap-01--exclusão-definitiva-de-planos-de-ação).

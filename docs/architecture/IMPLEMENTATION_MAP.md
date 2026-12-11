@@ -24,6 +24,10 @@
 
 A integração Auditorias → Planos de Ação usa contrato de origem. Cada módulo consulta referências organizacionais e autorizações no Core. Auditorias de Qualidade e `core.system_audit_log` são domínios distintos. Veja [contratos da API](API_CONTRACTS.md) e [roadmap de módulos futuros](../migration/MODULE_ROADMAP.md).
 
+## Pesquisa de Satisfação — candidata SAT-02
+
+A [prova sintética](../modules/satisfaction/CONTRACT.md) usa [FastAPI local](../../apps/satisfaction/main.py), RPCs autenticadas, schema privado `satisfaction` e um bucket de PDFs de teste. [Persistência](../../supabase/migrations/20261211160000_sat02_authority_probe.sql) · [Storage](../../supabase/migrations/20261211160100_sat02_private_document.sql) · [Procedimento e escopo de validação](../modules/satisfaction/VALIDATION.md). O módulo operacional e a incorporação do legado pertencem a etapas futuras.
+
 ## Rastreabilidade do DDL
 
 | Domínio | Migrations representativas e referências |

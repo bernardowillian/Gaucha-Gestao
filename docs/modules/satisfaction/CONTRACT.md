@@ -1,0 +1,95 @@
+# Pesquisa de Satisfação — contrato inicial e prova SAT-02
+
+A SAT-01 foi aprovada pelo mantenedor em 11/12/2026. As decisões de produto estão no [Registro de Decisões](../../planning/DECISION_REGISTER.md#pesquisa-de-satisfação--decisões-da-sat-01). A SAT-02 é uma candidata em revisão, limitada a dados sintéticos no DEV pessoal e na CI descartável. A arquitetura da incorporação continua proposta, com decisões técnicas por etapa. **PROD NO-GO.**
+
+## Arquitetura proposta
+
+Pesquisa de Satisfação fica em **Qualidade** na SPA da Gaúcha Gestão. Reutiliza identidade, sessão, navegação, Design System Elo e unidades do Core. O módulo é proprietário dos seus dados, evidências e processamento. O Core mantém identidade, organização, catálogo de papéis, grants e auditoria sistêmica. A direção de dependência segue [ADR-001](../../decisions/ADR-001-modular-monolith.md), [ADR-002](../../decisions/ADR-002-core-and-module-ownership.md) e [ADR-005](../../decisions/ADR-005-core-authorization.md).
+
+- `apps/web/src/modules/satisfaction/` é o destino proposto para React. A prova usa apenas API local.
+- [`apps/satisfaction/`](../../../apps/satisfaction/) contém a API de prova. O worker OMR futuro pertence ao mesmo módulo e release. Terá autorização técnica própria, limitada aos jobs reservados e aos objetos correspondentes.
+- [`supabase/migrations/`](../../../supabase/migrations/) é o ledger PostgreSQL. Manter as revisões Alembic 0001–0013 como referência da distribuição legada. Adaptar o modelo de destino, travas, restrições compostas, sequências e UTC em migrations futuras.
+- Frontend e API poderão usar a mesma origem corporativa. O worker interno processará PDFs fora das transações de reserva e gravação. A proposta inicial usa PostgreSQL para estado e reserva da fila, com retentativa, idempotência e proteção contra conclusão de tentativa vencida. A expansão depende de carga medida.
+
+## Alternativas de autorização
+
+| Alternativa | Avaliação para SAT-02 |
+| --- | --- |
+| **A. RPC/REST com a sessão do titular** | Escolhida para a prova. Reusa JWT verificado pelo PostgREST, `identity_pre_request()`, lock GG-05B, helper Core e autorização do banco no mesmo fluxo. FastAPI recebe e encaminha o bearer sem decidir identidade ou escopo. |
+| **B. Acesso SQL restrito** | Adequação a considerar quando o reaproveitamento de SQLAlchemy precisar de acesso direto. Exigiria demonstrar vínculo autenticado, admissão, geração, locks, isolamento do pool, permissões e autoria. |
+| **C. Contexto opaco de curta duração** | Reavaliar apenas se a necessidade de B estiver demonstrada. Acrescenta emissão, consumo, validade, proteção de replay, falhas de rede e uma nova fronteira que exigiria aprovação. |
+
+### Fronteira, privilégios e transações
+
+- FastAPI usa uma origem de upstream fixa no loopback e envia apenas o bearer à operação definida pelo servidor. Nenhum login, segredo de assinatura, chave de serviço ou credencial SQL entra no runtime. Parâmetros de autor e unidade são recusados. O transporte aplica respostas privadas, sem cache, e erros sem ecoar campos recebidos.
+- O PostgREST valida o bearer e executa o pre-request da GG-05B. A RLS exige perfil ativo, modo estrito e capacidade efetiva na unidade vinculada. O login pode estar admitido e a operação ainda ser negada por escopo, finalidade, geração, perfil ou grant. Nenhuma tabela `satisfaction` é exposta na Data API.
+- Duas RPCs no schema `public` têm `EXECUTE` somente para `authenticated`. `satisfaction_probe_executor` é o proprietário das funções, sem login, herança administrativa ou `BYPASSRLS`. As tabelas têm proprietário de migração distinto. O executor recebe apenas leitura da prova, atualização de valor/versão, inserção da mudança sem colunas de autoria e dois helpers Core delimitados. As funções usam `SECURITY DEFINER`, `search_path` vazio e nomes qualificados.
+- A mutação reserva a linha no escopo do escritor, reavalia as políticas ao gravar, exige a versão esperada e grava a alteração com autoria padrão `auth.uid()` na mesma transação. As relações com unidade e perfil têm FK. O teste controla uma revogação concorrente enquanto a requisição espera um lock. Contagens vêm apenas dos itens autorizados da resposta sintética, limitada a 100 itens.
+- PostgREST administra seu pool. O processo Python mantém conexões HTTP sem selecionar papel SQL ou reter autoridade de uma requisição para a próxima. O teste alterna titulares e verifica uma operação válida após negação e rollback. Qualquer pool SQL direto futuro exigirá prova própria.
+- O Platform Administrator genérico não ganha grants automáticos nesta prova. O caso positivo usa uma atribuição separada e explícita a Satisfaction Manager global. Provisionamento ou administração do Core mantém as regras existentes.
+
+### Rotas da prova no DEV
+
+| Operação sob `/api/satisfaction/v1/probe/researches` | Contrato |
+| --- | --- |
+| `GET` na coleção | `items` e `count` dos registros visíveis, incluindo comentário sintético. |
+| `GET /{id}` | Pesquisa sintética e versão. Resposta uniforme para ID ausente ou fora do escopo. |
+| `PATCH /{id}` | Recebe `score` de 0 a 100 e `version`, grava nova versão e trilha. Conflito de versão responde `409`. |
+| `GET /{id}/document` | PDF privado da pesquisa após autorização RPC e nova autorização no Storage. Teto de 64 KiB. |
+
+As estruturas `probe_researches` e `probe_changes` são experimentais. As duas unidades e os registros pertencem à fixture e ficam no banco durante o ensaio. O catálogo contém `satisfaction_manager` e `satisfaction_viewer`, com `satisfaction.probe.read` e, para Manager, `satisfaction.probe.update`. A migration não cria perfis, unidades, documentos nem atribuições de usuários.
+
+### Matriz de produto aprovada
+
+| Capacidade | Satisfaction Viewer | Satisfaction Manager | Platform Administrator |
+| --- | --- | --- | --- |
+| Pesquisas, resultados, comentários transcritos, históricos e evidências disponíveis | Sim | Sim | Com capacidade explícita |
+| Criação e correções no ciclo operacional | — | Sim | Com capacidade explícita |
+| Exclusão de pesquisa completa | — | Sim, com controles e escopo | Com capacidade explícita e controles |
+| Arquivamento de negócio | — | Sim, com integridade e escopo | Com capacidade explícita e controles |
+| Solicitar restauração de original | — | Limites a confirmar no contrato da operação | Com capacidade explícita |
+| Mídia física, acesso do SO, backup e recuperação de infraestrutura | Governança operacional | Governança operacional | Governança operacional |
+
+As atribuições de negócio são globais ou por unidade. Setor isolado não concede acesso a pesquisas gerais. A prova exercita leitura, comentário, alteração sintética e documento, e mantém a governança do Core. A operação de pesquisas concluídas preservará as possibilidades vigentes de revisão, correção e tratamento.
+
+## Storage, arquivamento e transferência
+
+**Aceite específico de 11/12/2026.** O mantenedor autorizou apenas a leitura autenticada de PDFs sintéticos do bucket privado `satisfaction-sat02` no ingresso estrito de Identity, no DEV pessoal e na CI. O [diff de ingresso](../../../apps/core-identity/storage.mjs) admite `GET` no caminho autenticado, UUID canônico e extensão `.pdf`. O Storage exige a operação autenticada exata e o vínculo de autorização pela RLS. As mudanças de rota conservam a validação GoTrue, a finalidade, a geração e a revogação. Upload, listagem, assinatura, leitura pública e alterações em outros buckets ficam fora desse aceite. A fixture usa o mecanismo administrativo já existente da suíte GG-05B, com chave confinada ao container e alvos identificados por UUID. O ensaio verifica negações pelo gateway e pela API interna de Storage usando o JWT do titular.
+
+A API resolve o documento pela pesquisa. O Storage revalida o escopo e a admissão no GET. A resposta é um anexo privado e o buffer é limitado. Bytes entregues antes da revogação permanecem com o usuário. O risco adicional é a nova superfície de objeto autenticado e depende da interseção entre allowlist, admissão e RLS. A aprovação específica cobre essa extensão na prova. Os gates [D01](../../planning/DECISION_REGISTER.md), a revisão de segurança aplicável e o aceite de merge permanecem.
+
+**Evolução.** Preservar complementação de lote e deduplicação global por SHA-256. Aos usuários sem acesso ao registro original, retornar informação genérica e medir o risco de inferência pela própria existência do conflito. Distinguir limite agregado do lote dos aproximadamente 95 MB de PDFs por requisição. A Cloudflare documenta 100 MB em Free/Pro e configuração local potencialmente menor. O [manifesto do DEV](../../../infra/local/compose.yaml) declara `FILE_SIZE_LIMIT=52428800` e o [perfil versionado de infraestrutura](../../../infra/supabase/docker-compose.yml) declara `10485760`. Validar os tetos efetivos de zona, proxy, API e Storage quando houver ambiente autorizado. O bucket da prova tem limite próprio de 64 KiB. [Cloudflare HTTP 413](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/)
+
+Os originais seguem o ciclo **online → em arquivamento → arquivado → em restauração → online**, com estado **indisponível** e reconciliação quando a verificação falhar. Antes de retirar a cópia online, verificar cópias externas independentes e recuperáveis, hashes, mídia e custódia. Em restauração, conferir SHA-256 e segurança da republicação. A autorização sobre o ciclo de negócio e a operação privilegiada de SO e mídia são distintas. GG-02/GG-03 cobrem backup e ensaio de recuperação da infraestrutura. Transferência administrativa por LAN/SSH pode transportar pacotes acima do tamanho suportado no navegador.
+
+Para migração, reutilizar ZIP v1/v2, inventariar proveniência, mapear a unidade legada para o UUID do Core e validar os pacotes e recibos antes de publicar. Importar leituras e decisões existentes com os originais e recortes. O aceite compara por pesquisa os oito critérios, distribuição, contagens, resultados, históricos, vínculos e hashes, com zero divergência inexplicada. Históricos já excluídos e outros dados fora do ZIP exigem decisão própria. Manter uma autoridade de escrita por pesquisa durante o corte e reconciliar gravações legítimas se houver retorno. [Formato e inventário do ZIP](https://github.com/bernardowillian/gaucha-satisfacao/blob/aee5f9b6327fde3ce31e20475e704ff42d9de9f0/docs/TRANSFERENCIA_PESQUISAS.md)
+
+## Reaproveitamento proposto
+
+A análise SAT-01 inventariou 68 operações do legado. O mapa abaixo aponta os blocos para incorporação seletiva a partir de `aee5f9b`. O código legado e sua instalação 04.7 permanecem separados da implementação da prova.
+
+| Origem | Destino proposto |
+| --- | --- |
+| `omr*.py`, `catalog.py`, `pdf_process.py`, `pdf_limits.py` | Preservar motor, regra de marcas, catálogo, renderização e limites nativos. Fixar versão e registrar tentativa por página. |
+| `imports.py`, `import_management.py`, `import_worker.py` | Adaptar ingestão, fila PostgreSQL, capacidade, duplicidade, redistribuição e retomada. |
+| `campaigns.py`, `statistics.py`, `surveys.py`, `comments.py`, `page_recovery.py`, `page_audit.py`, `manual_surveys.py` | Preservar domínio, cálculos, recorte de publicação, comentários e jornadas. Adaptar autorização e concorrência em PostgreSQL. |
+| `db.py`, `models.py`, `identities.py`, `registry.py`, `local_requests.py` | Adaptar ORM e transações. Substituir locks e IDs SQLite, unidades e identidade locais pelos contratos de destino. |
+| `campaign_transfer.py`, `transfer_records.py` | Reutilizar parser, manifesto, remapeamento e recibo ZIP. Adaptar armazenamento e vínculo com Core. |
+| React `Imports`, `Review`, `PageRecovery`, `PageAudit`, `PdfPageViewer`, `Comments`, `ManualHistory`, `DashboardView` | Adaptar para Elo e React Router. Preservar filtros, foco, atalhos, visualização de originais e **Salvar e próximo**. |
+| `campaign_export.py`, `DashboardPortable.tsx`, `build-portable.mjs` | Permanecem na distribuição local. Excel e PDF são evoluções futuras na plataforma. |
+
+## Próximos marcos propostos
+
+| Etapa | Dependência e aceite esperado |
+| --- | --- |
+| SAT-02 — fronteira | Revisão do desenho, matriz real Auth/PostgreSQL/Storage, CI e homologação do mantenedor. |
+| SAT-03 — incorporação controlada | Aceite de SAT-02 e autorização da etapa. Inventariar arquivos e histórico a preservar, autoria, licenças, hashes e itens privados fora do recorte. |
+| SAT-04 — fundação de domínio | Contrato de pesquisa, unidade, formulários e histórico em PostgreSQL; paridade sintética de invariantes. |
+| SAT-05 — PDFs e processamento | Limites efetivos confirmados, fila retomável, complementação, paridade OMR sintética e preservação das decisões humanas. |
+| SAT-06 — jornadas nativas | Navegação Qualidade, Elo, filtros, revisão, comentários, recuperação e acessibilidade com aceite de operador e leitor. |
+| SAT-07 — transferência | ZIP v1/v2 sintético, recibo, remapeamento e zero divergência inexplicada. |
+| SAT-08 — arquivo e continuidade | Política aceita, custódia, restauração por hash e ensaio independente GG-02/GG-03. |
+| SAT-09 — homologação integral | Jornada no notebook, teste de campo autorizado, revisão de segurança e critérios de capacidade e liberação aplicáveis. |
+| SAT-10 — eventual piloto/corte | GO específico, autoridade de dados, plano de retorno e aceites da operação. |
+
+A CI do legado no [workflow 48349378493](https://github.com/bernardowillian/gaucha-satisfacao/actions/runs/48349378493) permanece vermelha no Chromium/Windows na confirmação visual da exclusão de lote. A paridade dessa jornada e a validação estatística independente do OMR são pendências da incorporação. Consulte o [ensaio SAT-02](VALIDATION.md) para o recorte verificado.

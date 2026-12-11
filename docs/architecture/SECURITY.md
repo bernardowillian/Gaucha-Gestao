@@ -32,6 +32,8 @@ Na Curva ABC, o browser interpreta o XLSX e a RPC revalida payload, somas e meta
 
 ## Storage privado e miniaturas
 
+A prova [SAT-02](../modules/satisfaction/CONTRACT.md#storage-arquivamento-e-transferência) tem aceite específico no DEV pessoal e na CI para `GET` autenticado de PDFs sintéticos em `satisfaction-sat02`. O ingresso exige caminho canônico e o Storage reavalia sessão e escopo. A exceção é limitada à leitura no bucket da prova.
+
 | Perfil | Leitura de objetos e autorização | Miniaturas de Auditorias e Planos |
 | --- | --- | --- |
 | Base | Buckets privados. As políticas autorizam o download autenticado ou a emissão de uma URL curta, conforme o adaptador do módulo. Uma URL assinada já entregue pode ser usada até o TTL enquanto o resgate estiver disponível. | Storage revalida a RLS no GET autenticado de Planos e Auditorias por vínculo. No checklist com leitura ordinária e transformação habilitada, Storage emite URL de transformação de até 60 s conforme o grant de leitura. imgproxy gera a resposta sob demanda a partir do objeto original. |
