@@ -46,6 +46,7 @@ const buckets = {
   'room-covers': [1048576, 'image/jpeg'],
   'audit-evidence-thumbnails': [1048576, ['image/jpeg', 'image/png']],
   'abc-source-files': [10485760, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+  'satisfaction-sat02': [65536, ['application/pdf']],
 };
 const tag = randomBytes(8).toString('hex');
 const email = `infra-${tag}@example.invalid`;
@@ -179,7 +180,7 @@ try {
     assert.equal(sql(`select ${routine}('smoke.pdf','application/pdf',10485760) is null`), 't');
     assert.equal(sql(`select ${routine}('smoke.pdf','application/pdf',10485761) is not null`), 't');
   }
-  console.log('smoke: seven private buckets verified, including 5 MiB JPEG/PNG feedback attachments and evidence 10 MiB boundaries');
+  console.log(`smoke: ${actual.length} private buckets verified, including 64 KiB SAT-02 PDFs`);
 
   step = 'Storage file upload/sign/download/delete';
   // A complete one-page PDF, with byte offsets and stream length computed in ASCII.

@@ -22,7 +22,7 @@ A prioridade da Curva ABC foi antecipada em 19/10, antes da integração da PR #
 | Domínio | Situação na plataforma | Dependência de descoberta |
 | --- | --- | --- |
 | **Registros ISO / Propostas ISO** | Planejado | Identificar domínio real e dono da informação (D11), fluxos, nomenclatura e política de dados. |
-| **Pesquisa de Satisfação** | Planejada | Confirmar fontes, questionários, indicadores, anonimato, escopo e tratamento de dados. |
+| **Pesquisa de Satisfação** | SAT-01 aprovada. SAT-02 é candidata a homologação no DEV pessoal. | [Plano SAT-02 a SAT-10](../modules/satisfaction/CONTRACT.md#próximos-marcos-propostos). Incorporação e uso operacional têm autorizações distintas. |
 | **Frota** | Planejada | Confirmar sistema-fonte, estágio do legado, responsáveis, escopo de manutenção e integrações. |
 | **Planejado × Realizado** | Planejado | Validar fontes, fórmulas, competência, precisão, versões e reconciliação. |
 | **ERP de Contratos** | Planejado | Inventário funcional, classificação de dados e anexos, recuperação independente do legado e autorização operacional própria. |

@@ -55,6 +55,11 @@ it("MEL-01: recusa recibo divergente, ajuste externo e FK desconhecida sem alter
   await db.query("insert into core.units(id,code,name) values($1,$2,$2)", [id, code]);
   const run = (units = [{ id, code, name: code, tag }]) => retireSalesUnits(db, { units, users: [], backupPath: join(directory, "blocked-units.json") });
   await expect(run([{ id, code: `${tag}-B`, name: code, tag }])).rejects.toThrow(/UUID\/código/);
+  const probe = randomUUID();
+  await db.query(`insert into satisfaction.probe_researches(id,unit_id,label,score,comment_excerpt)
+    values($1,$2,'Pesquisa sintética',1,'Comentário sintético')`, [probe, id]);
+  await expect(run()).rejects.toThrow(/Dependência fora da fixture: satisfaction\.probe_researches/);
+  expect((await db.query("delete from satisfaction.probe_researches where id=$1 returning id", [probe])).rows).toEqual([{ id: probe }]);
   await db.query("insert into sales.legacy_monthly_adjustments(competency,unit_id,payment_method,amount,reason) values('2050-01-01',$1,'Stone',1,'Histórico externo')", [id]);
   await expect(run()).rejects.toThrow(/Ajuste externo/);
   await db.exec("create table public.synthetic_unit_fk(unit_id uuid references core.units(id))");

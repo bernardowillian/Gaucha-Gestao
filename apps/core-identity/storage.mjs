@@ -6,6 +6,7 @@ const buckets = new Set([
   "audit-evidence-thumbnails", "room-covers", "unit-covers",
 ]);
 const feedbackObject = /^feedback-attachments\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:png|jpg)$/;
+const satisfactionProbeDocument = /^authenticated\/satisfaction-sat02\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.pdf$/;
 const readableHeaders = ["content-type", "content-length", "content-range", "accept-ranges", "etag"];
 
 export function storagePath(request) {
@@ -14,6 +15,9 @@ export function storagePath(request) {
   const match = /^\/storage\/(object|render\/image)\/(.*)$/.exec(path);
   if (!match) return null;
   const [, kind, rest] = match;
+  if (kind === "object" && request.method === "GET" && query === undefined && satisfactionProbeDocument.test(rest)) {
+    return path.slice("/storage".length);
+  }
   // Relatos usa upload sem upsert e download direto pelo SDK. O domínio autoriza no Storage.
   if (kind === "object" && query === undefined && feedbackObject.test(rest)) {
     const upsert = request.headers?.["x-upsert"];

@@ -16,6 +16,10 @@ export async function retireSalesUnits(db, { units, users, backupPath, statuses 
   const dependencies = ["core.unit_sectors", "core.user_role_assignments", "core.system_audit_log",
     "audit.inspections", "action_plans.plans", "core.unit_cover_assets", "abc.source_files",
     "abc.report_series", "abc.report_revisions", "abc.revision_lines", "sales.entries", "sales.legacy_monthly_adjustments"];
+  // O vínculo da prova SAT-02 é conhecido, mas pertence a outro domínio.
+  // A checagem de dependências externas abaixo impede a remoção se houver registros.
+  if ((await db.query("select to_regclass('satisfaction.probe_researches') as relation")).rows[0].relation)
+    dependencies.push("satisfaction.probe_researches");
   const triggers = [["core.units", "record_change"], ["core.unit_sectors", "record_change"],
     ["core.user_role_assignments", "record_change"], ["sales.entries", "guard_entry_mutation"],
     ["sales.legacy_monthly_adjustments", "adjustments_immutable"], ["sales.month_statuses", "month_statuses_immutable"]];

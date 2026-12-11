@@ -1,5 +1,20 @@
 # Arquitetura desenhada — AS-IS e TO-BE
 
+## Pesquisa de Satisfação — prova SAT-02 no DEV
+
+```mermaid
+flowchart LR
+  AUTH["GoTrue e Core Identity"] -->|"Sessão do titular"| TEST["Cliente de homologação"]
+  TEST -->|"JWT"| API["FastAPI em loopback"]
+  API -->|"Mesmo JWT"| REST["Kong e PostgREST"]
+  REST -->|"Admissão, lock e RPC"| PG[("PostgreSQL com RLS de unidade")]
+  API -->|"Mesmo JWT e chave derivada da pesquisa"| STORE["Kong, Identity e Storage"]
+  STORE -->|"Operação autenticada e RLS vigente"| PG
+  STORE -->|"PDF sintético"| API
+```
+
+[Fronteira da prova e aceite do ingresso](../modules/satisfaction/CONTRACT.md#fronteira-privilégios-e-transações). O worker e o processamento de PDFs operacionais pertencem às etapas futuras.
+
 A [VEN-05B](../modules/sales/VEN05B_PRINT_PDF.md#consulta-e-autorização) documenta o fluxo de impressão gerencial homologado no DEV.
 
 ## Vendas — exportação VEN-05A integrada pela PR #98
