@@ -90,7 +90,7 @@ O código pode emitir a confirmação se o DELETE responder com sucesso ou se a 
 
 A baseline corporativa `a36fe355ef10bbf84e88dc2ac5e5a895a1500c5d` concluiu 10/10 jobs pós-merge. O checkout oficial do legado e sua `main` remota coincidiram em `aee5f9b6327fde3ce31e20475e704ff42d9de9f0`. [Fundação](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/48850998502) · [Infraestrutura](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/48850998714)
 
-As migrations `20261211192648` e `20261211192651` levaram o DEV pessoal de 60 a 62 entradas, em PostgreSQL 17.6, com Identity estrito. A suite SAT-04 obteve JWTs no GoTrue pelo ingresso local, identificou autoria no PostgreSQL e confirmou a remoção dos alvos sintéticos. [Modelo e procedimento](SAT04_POSTGRESQL.md#rpcs-e-homologação-assistida) · [Teste integrado](../../../tests/integration/sat04.mjs)
+As migrations `20261211192648`, `20261211192651` e `20261211194944` levam o DEV pessoal de 60 a 63 entradas, em PostgreSQL 17.6, com Identity estrito. A suite SAT-04 obteve JWTs no GoTrue pelo ingresso local, identificou autoria no PostgreSQL e confirmou a remoção dos alvos sintéticos. [Modelo e procedimento](SAT04_POSTGRESQL.md#rpcs-e-homologação-assistida) · [Teste integrado](../../../tests/integration/sat04.mjs)
 
 ### Autorização, integridade e concorrência
 
@@ -101,7 +101,7 @@ As migrations `20261211192648` e `20261211192651` levaram o DEV pessoal de 60 a 
 | Privilégios efetivos e proprietário | Onze RPCs com `search_path` vazio, `EXECUTE` para authenticated e papel de execução sem login ou bypass. Tabelas com RLS, sem acesso direto de anon, authenticated ou service_role. |
 | Unicidade, vínculos, estado e oito indicadores | Conflito de nome equivalente, FKs cruzadas negadas, duplicação de origem e indicador rejeitada. Inserção incompleta ou com opção/comentário inválido deixou zero formulários parciais. |
 | Locks e concorrência | Números 1 e 2 em reservas que esperam no mesmo lock. Em duas correções com a mesma versão, uma ocorreu e a outra recebeu 409. Conclusão que obteve o lock primeiro impediu a nova entrada. |
-| Recuperação e comentários | Resgate usou o mesmo UUID e preservou tentativa, regra, marcas e evento. Desfazer, rescan, desconsiderar e restaurar foram simulados por fixture. Leituras posteriores preservaram a decisão humana. Coletânea usou a primeira transcrição para ordenação e o texto vigente. |
+| Recuperação e comentários | Resgate usou o mesmo UUID e preservou tentativa, regra, marcas e evento. Desfazer, rescan, desconsiderar e restaurar foram simulados por fixture. Leituras posteriores preservaram a decisão humana. Uma revisão digitalizada reabriu a conferência do lote e preservou a finalização anterior no histórico. Coletânea usou a primeira transcrição para ordenação e o texto vigente. |
 
 ### Resultado dos recortes sintéticos
 
@@ -110,11 +110,11 @@ A comparação chamou consultas do próprio legado com o SQLite temporário no A
 | Recorte | Pesquisas | Formulários publicados | Válidos | Branco | Pendente | Inválido | Excluído | Satisfação | Comentários registrados/pendentes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Unidade + pesquisa + competência | 1 | 3 | 3 | 17 | 1 | 1 | 2 | 100/3% | 1/1 |
-| Pesquisa + manuais | 1 | 1 | 1 | 6 | 0 | 0 | 1 | 0% | 1/0 |
-| Lote concluído | 1 | 2 | 2 | 11 | 1 | 1 | 1 | 50% | 0/1 |
+| Pesquisa + manuais | 1 | 1 | 1 | 7 | 0 | 0 | 0 | 0% | 1/0 |
+| Lote concluído | 1 | 2 | 2 | 10 | 1 | 1 | 2 | 50% | 0/1 |
 | Outra unidade com voto não favorável | 1 | 1 | 1 | 7 | 0 | 0 | 0 | 0% | 0/0 |
 | Pesquisa vazia | 1 | 0 | 0 | 0 | 0 | 0 | 0 | nulo | 0/0 |
-| Recorte completo, indicador `pratos_dia` | 1 | 3 | 2 | 0 | 0 | 0 | 1 | 50% | 1/1 |
+| Recorte completo, indicador `pratos_dia` | 1 | 3 | 2 | 1 | 0 | 0 | 0 | 50% | 1/1 |
 
 No recorte completo, a pendência é `100/24%`, um formulário publicado foi recuperado e a distribuição dos votos válidos na ordem do catálogo foi `[1, 0, 1, 1, 0]`. Quatro formulários da mesma pesquisa ficaram fora dos agregados por folha de referência, desconsideração, ausência de reconhecimento e lote em processamento. A comparação também conferiu contagens de lotes, incompletude, conferência, recuperação, textos e resultados dos oito indicadores.
 

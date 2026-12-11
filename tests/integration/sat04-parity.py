@@ -53,11 +53,11 @@ def check_totals(cases):
     # Valores esperados independentes dos grupos devolvidos pelo PostgreSQL.
     expected = {
         "full": (1, 3, 1, 2, 1, 1, 1, 3, 17, 1, 1, 2, 100 / 3),
-        "manual": (1, 1, 1, 0, 0, 1, 0, 1, 6, 0, 0, 1, 0),
-        "batch": (1, 2, 0, 2, 1, 0, 1, 2, 11, 1, 1, 1, 50),
+        "manual": (1, 1, 1, 0, 0, 1, 0, 1, 7, 0, 0, 0, 0),
+        "batch": (1, 2, 0, 2, 1, 0, 1, 2, 10, 1, 1, 2, 50),
         "zero": (1, 1, 1, 0, 0, 0, 0, 1, 7, 0, 0, 0, 0),
         "empty": (1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, None),
-        "indicator": (1, 3, 1, 2, 1, 1, 1, 2, 0, 0, 0, 1, 50),
+        "indicator": (1, 3, 1, 2, 1, 1, 1, 2, 1, 0, 0, 0, 50),
     }
     assert set(cases) == set(expected)
     for name, result in cases.items():
@@ -106,7 +106,9 @@ def seed_and_query_legacy(backend):
         record_comment,
     )
     from app.db import database_url, make_engine
+    from app.imports import Decision, Finalization, decide, finalize_batch
     from app.models import (
+        AnswerReading,
         Company,
         ImportBatch,
         ImportPage,
@@ -233,7 +235,6 @@ def seed_and_query_legacy(backend):
                 db.get(SurveyAnswer, (row.id, code)).state = state
 
             manual = form(a, {"apresentacao": "razoavel"})
-            decision(manual, "pratos_dia", "excluded")
             form(b, {"pratos_dia": "insatisfeito"})
             known = form(
                 a,
@@ -245,6 +246,7 @@ def seed_and_query_legacy(backend):
                 comment_status="possible",
             )
             decision(known, "sabor", "excluded")
+            decision(known, "higiene_alimentos", "excluded")
             decision(known, "cheiro", "invalid")
             recovered = form(
                 a,
@@ -265,7 +267,37 @@ def seed_and_query_legacy(backend):
             record_comment(db, manual, None, "transcribed", "Texto revisado")
             record_comment(db, known, None, "dismissed", None, True)
             record_comment(db, recovered, None, "pending", None, True)
+            db.add(
+                AnswerReading(
+                    survey_id=known.id,
+                    indicator_code="pratos_dia",
+                    automatic_state="valid",
+                    features=[],
+                    detected_options=["razoavel"],
+                    confirmed_options=["razoavel"],
+                    rule="best_marked_option_v1",
+                    reason="Sintético",
+                )
+            )
+            known_id, completed_id = known.id, completed.id
             db.commit()
+            assert decide(
+                db,
+                known_id,
+                "pratos_dia",
+                Decision(action="choose", option="insatisfeito"),
+            ) == {
+                "state": "valid",
+                "option": "insatisfeito",
+            }
+            assert completed.finalized_at is None
+            db.commit()
+            finalize_batch(
+                db,
+                completed_id,
+                Finalization(confirmed=True, justification="Conferência sintética"),
+            )
+            assert completed.finalized_at is not None
             assert db.scalars(
                 join_survey_pages(select(Survey.id)).where(
                     Survey.campaign_id == a.id,

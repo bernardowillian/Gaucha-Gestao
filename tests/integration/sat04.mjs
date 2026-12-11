@@ -337,16 +337,19 @@ try {
   phase = "correções, conclusão, unidade inativa e revogação";
   await expect(close(a, researchA, 2), 200).then((v) => assert.equal(v, 3));
   await expect(manual(a, researchA), 409);
+  await expect(vote(a, formA, 1, "excluded"), 400);
   const corrections = await Promise.all([
-    vote(a, formA, 1, "excluded"), vote(mixed, formA, 1, "excluded"),
+    vote(a, formA, 1, "blank"), vote(mixed, formA, 1, "blank"),
   ]);
   assert.deepEqual(corrections.map((r) => r.status).sort(), [200, 409]);
   await expect(comment(mixed, formA, 1, "transcribed", "Texto revisado"), 200);
+  assert.equal(await expect(comment(mixed, formA, 2, "transcribed", "Texto revisado"), 200), 2);
   form = await expect(rpc("form", viewerA, { p_form: formA }), 200);
   assert.equal(form.answer_history[0].actor_id, corrections[0].ok ? a.id : mixed.id);
   assert.equal(form.body, "Texto revisado");
   assert.equal(form.first_transcribed_at, form.comment_history[0].decided_at);
   assert.equal(form.comment_history[1].actor_id, mixed.id);
+  assert.equal(form.comment_history.length, 2);
   await expect(close(mixed, researchA, 3, false, false), 200);
   await expect(duringLock(
     `select id from satisfaction.researches where id='${researchA}' for update`,
@@ -393,7 +396,10 @@ try {
 
   const recognized = seedPage(researchA, completed, doc, 1, {
     detected: true, taken: true,
-    answers: { pratos_dia: ["valid", "razoavel"], sabor: ["excluded", null], cheiro: ["invalid", null] },
+    answers: {
+      pratos_dia: ["valid", "razoavel"], sabor: ["excluded", null], cheiro: ["invalid", null],
+      higiene_alimentos: ["excluded", null],
+    },
   });
   const recovered = seedPage(researchA, completed, doc, 2, {
     status: "failed", recovery: "recovered", taken: true,
@@ -450,6 +456,19 @@ try {
     p_batch: completed, p_version: 1, p_confirm: true, p_justification: "Divergências sintéticas",
   }), 200);
   await expect(rpc("finalize_batch", viewerA, { p_batch: completed, p_version: 2 }), 403);
+  await expect(vote(global, recovered, 1, "valid", "satisfeito"), 409);
+  await expect(vote(global, recognized, 2, "invalid"), 400);
+  // Uma revisão digitalizada de pesquisa concluída reabre a conferência do lote.
+  await expect(vote(global, recognized, 2, "valid", "insatisfeito"), 200).then((v) => assert.equal(v, 3));
+  const reopened = await expect(rpc("form", viewerA, { p_form: recognized }), 200);
+  assert.ok(reopened.answer_history.at(-1).previous_batch_finalized_at);
+  assert.equal((await expect(rpc("dashboard", viewerA, { p_batch: completed }), 200)).batches_unconfirmed, 1);
+  await expect(rpc("finalize_batch", global, {
+    p_batch: completed, p_version: 2, p_confirm: true, p_justification: "Versão anterior",
+  }), 409);
+  await expect(rpc("finalize_batch", global, {
+    p_batch: completed, p_version: 3, p_confirm: true, p_justification: "Conferência após revisão",
+  }), 200).then((v) => assert.equal(v, 4));
   // Um lote aceito anteriormente pode terminar com a pesquisa fechada.
   sql(`update satisfaction.batches set status='completed' where id='${processing}'`);
   await expect(rpc("finalize_batch", global, { p_batch: processing, p_version: 1 }), 200);
@@ -515,7 +534,7 @@ try {
   ), 409);
   assert.equal((await expect(rpc("forms", global, { p_research: researchA }), 200)).length, 7);
   const history = await expect(rpc("research_history", viewerA, { p_research: researchA }), 200);
-  assert.deepEqual(history.map((h) => h.action), ["create", "edit", "close", "reopen", "close", "finalize", "finalize", "reopen"]);
+  assert.deepEqual(history.map((h) => h.action), ["create", "edit", "close", "reopen", "close", "finalize", "finalize", "finalize", "reopen"]);
 
   phase = "alteração de competência com descendentes e custódia do original";
   await expect(rpc("save_research", global, {
