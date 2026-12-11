@@ -13,7 +13,7 @@ flowchart LR
   STORE -->|"PDF sintético"| API
 ```
 
-[Fronteira da prova e aceite do ingresso](../modules/satisfaction/CONTRACT.md#fronteira-privilégios-e-transações). O worker e o processamento de PDFs operacionais pertencem às etapas futuras.
+[Fronteira da prova e aceite do ingresso](../modules/satisfaction/CONTRACT.md#fronteira-privilégios-e-transações). O motor e o renderizador da [candidata SAT-03](../modules/satisfaction/SAT03_INCORPORATION.md) são exercitados em testes isolados, fora da API representada. Worker e processamento operacional seguem em etapas próprias.
 
 A [VEN-05B](../modules/sales/VEN05B_PRINT_PDF.md#consulta-e-autorização) documenta o fluxo de impressão gerencial homologado no DEV.
 

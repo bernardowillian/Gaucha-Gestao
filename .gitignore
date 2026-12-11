@@ -40,3 +40,9 @@ Thumbs.db
 # Supabase CLI local state
 supabase/.branches/
 supabase/.temp/
+
+# Python no DEV e nos ensaios
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/

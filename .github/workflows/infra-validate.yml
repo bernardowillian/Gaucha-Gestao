@@ -212,3 +212,36 @@ jobs:
             docker compose -f infra/local/compose.yaml --env-file "$RUNNER_TEMP/gg-identity-ci.env" -p "$GG_IDENTITY_CI_PROJECT" down -v --remove-orphans
             rm -f "$RUNNER_TEMP/gg-identity-ci.env" "$RUNNER_TEMP/gg-identity-runtime-ci.env"
           fi
+  satisfaction-python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/satisfaction
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Instalar e conferir os ambientes Python fixados
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/satisfaction-tests"
+          python -m venv "$RUNNER_TEMP/satisfaction-audit"
+          "$RUNNER_TEMP/satisfaction-tests/bin/python" -m pip install --require-hashes --only-binary=:all: -r requirements.txt -r requirements-sat03.txt
+          "$RUNNER_TEMP/satisfaction-tests/bin/python" -m pip check
+          "$RUNNER_TEMP/satisfaction-audit/bin/python" -m pip install --require-hashes --only-binary=:all: -r requirements-audit.txt
+          "$RUNNER_TEMP/satisfaction-audit/bin/python" -m pip check
+      - name: Auditar os locks da API, do motor, dos testes e da própria ferramenta
+        run: |
+          set -euo pipefail
+          audit="$RUNNER_TEMP/satisfaction-audit/bin/pip-audit"
+          "$audit" --strict --require-hashes -r requirements.txt -r requirements-sat03.txt
+          "$audit" --strict --require-hashes -r requirements-audit.txt
+      - name: Validar a incorporação de Satisfação
+        run: |
+          set -euo pipefail
+          tests_python="$RUNNER_TEMP/satisfaction-tests/bin/python"
+          "$tests_python" -B -m ruff check satisfaction_domain tests
+          "$tests_python" -B -m ruff format --check satisfaction_domain tests
+          "$tests_python" -B -m pytest -W error
