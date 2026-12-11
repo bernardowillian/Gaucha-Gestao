@@ -56,3 +56,12 @@ class ProbeApiTest(IsolatedAsyncioTestCase):
 
         self.assertEqual(response.status_code, 503)
         self.assertNotIn("diagnóstico interno", response.text)
+
+    async def test_limita_corpo_da_mutacao_sintetica(self):
+        response = await self.client.patch(
+            f"{BASE}/{RESOURCE}", headers=AUTH,
+            json={"score": 50, "version": 1, "campo": "x" * 4096},
+        )
+
+        self.assertEqual(response.status_code, 413)
+        self.gateway.send.assert_not_awaited()

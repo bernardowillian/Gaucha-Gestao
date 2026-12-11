@@ -28,6 +28,7 @@ async def lifespan(application: FastAPI):
 
 app = FastAPI(
     docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan, max_body_size=4096,
+    telemetry={"tracing": False, "metrics": False, "logs": False, "auto_configure": False},
 )
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
