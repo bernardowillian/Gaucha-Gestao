@@ -1,5 +1,6 @@
 // Motor de impressão real do Firefox, com transporte sintético.
 import assert from "node:assert/strict";
+import { channel } from "node:diagnostics_channel";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -8,10 +9,14 @@ import { emptyPrintFixture, globalPrintFixture, scopedPrintFixture } from "../fi
 import { salesPrintScreen, validateSalesPdf } from "./sales-print-pdf.mjs";
 
 const local = process.env.VEN05B_LOCAL_WEB === "gaucha-gestao-local";
+const startupOnly = process.argv[2] === "--startup-only";
 const output = process.env.VEN05B_ARTIFACT_DIR;
-assert.ok(output, "Informe a pasta para as evidências sintéticas");
+if (!startupOnly) assert.ok(output, "Informe a pasta para as evidências sintéticas");
+const host = process.env.VEN05B_FIREFOX_BIDI_HOST ?? "127.0.0.1";
+assert.ok(["127.0.0.1", "[::1]"].includes(host), "O endpoint BiDi deve usar loopback");
 const port = process.env.VEN05B_FIREFOX_BIDI_PORT ?? "9234";
-assert.match(port, /^\d{4,5}$/);
+assert.match(port, /^[1-9]\d{0,4}$/);
+assert.ok(Number(port) <= 65535);
 let origin = "http://127.0.0.1:5173";
 const api = local ? "http://127.0.0.1:54321" : "http://127.0.0.1:65439";
 const user = { id: "00000000-0000-0000-0000-000000000015", email: "ven05b-firefox@example.test", aud: "authenticated", role: "authenticated", app_metadata: {}, user_metadata: {}, created_at: "2026-01-01T00:00:00Z" };
@@ -21,18 +26,54 @@ let fixture, unit;
 const bytes = value => ({ type: "string", value });
 const header = (name, value) => ({ name, value: bytes(value) });
 
-const socket = new WebSocket(`ws://127.0.0.1:${port}/session`);
-await new Promise((resolve, reject) => {
-  socket.addEventListener("open", resolve, { once: true });
-  socket.addEventListener("error", () => reject(new Error("Abra um perfil temporário do Firefox com WebDriver BiDi.")), { once: true });
-});
+async function connectBiDi() {
+  const address = `${host}:${port}`;
+  const headersChannel = channel("undici:request:headers");
+  const errorsChannel = channel("undici:request:error");
+  const isHandshake = request => request.origin === `http://${address}` && request.path === "/session";
+  let status, code, socket, timer;
+  const observeStatus = ({ request, response }) => {
+    if (isHandshake(request) && Number.isInteger(response.statusCode)) status = response.statusCode;
+  };
+  const observeError = ({ request, error }) => {
+    if (isHandshake(request) && /^[A-Z][A-Z0-9_]{1,30}$/.test(error?.code)) code = error.code;
+  };
+  headersChannel.subscribe(observeStatus);
+  errorsChannel.subscribe(observeError);
+  try {
+    socket = new WebSocket(`ws://${address}/session`);
+    await new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error("tempo limite de 5 s")), 5_000);
+      socket.addEventListener("open", resolve, { once: true });
+      socket.addEventListener("error", event => {
+        // As mensagens internas de handshake do Node são fixas. Não registre
+        // o objeto, o corpo da resposta, cabeçalhos ou texto vindo do servidor.
+        const reason = event.message === "Received network error or non-101 status code."
+          ? event.message
+          : "upgrade WebSocket recusado";
+        reject(new Error(reason));
+      }, { once: true });
+    });
+    return socket;
+  } catch (error) {
+    socket?.close();
+    const details = [error.message, status && `HTTP ${status}`, code].filter(Boolean).join(" · ");
+    throw new Error(`Handshake BiDi em ws://${address}/session falhou: ${details}`, { cause: error });
+  } finally {
+    clearTimeout(timer);
+    headersChannel.unsubscribe(observeStatus);
+    errorsChannel.unsubscribe(observeError);
+  }
+}
+
+const socket = await connectBiDi();
 const pending = new Map();
 let serial = 0, failure, pauseDashboard = false, blockedDashboard;
 const transport = new Set();
-function send(method, params = {}) {
+function send(method, params = {}, timeoutMs = 60_000) {
   return new Promise((resolve, reject) => {
     const id = ++serial;
-    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`Timeout em ${method}`)); }, 60_000);
+    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`Timeout em ${method}`)); }, timeoutMs);
     pending.set(id, result => {
       clearTimeout(timer);
       if (result.type === "success") resolve(result.result);
@@ -169,7 +210,7 @@ async function runScenario(name, report, { openDaily = false, hideSeries = false
 }
 
 let server;
-try {
+async function runPrintProof() {
   await mkdir(output, { recursive: true });
   if (!local) {
     process.env.VITE_SUPABASE_URL = api;
@@ -191,6 +232,13 @@ try {
   await runScenario("visao-geral-densa", globalPrintFixture(true), { dense: true, openDaily: true, hideSeries: true, minimumPages: 16, maximumPages: 95, capture: true });
   await runScenario("sem-movimento", emptyPrintFixture(), { scoped: true, required: ["Sem movimento no período", "R$ 0,00"] });
   console.log(`Firefox ${capabilities.browserVersion} PASS · A4 paisagem via WebDriver BiDi · 2.400 células do heatmap · autorização sintética, detalhes e séries preservados`);
+}
+
+try {
+  const { ready } = await send("session.status", {}, 5_000);
+  assert.equal(ready, true, "Remote Agent indisponível para criar a sessão BiDi");
+  console.log(`WebDriver BiDi pronto em ws://${host}:${port}/session (handshake aceito, session.status ready=true)`);
+  if (!startupOnly) await runPrintProof();
 } finally {
   socket.close();
   await server?.close();

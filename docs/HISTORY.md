@@ -47,6 +47,8 @@ Referências vigentes: [operações](modules/sales/VEN02_OPERATIONS.md), [lança
 | Outubro/2026 · DEV pessoal | Evidências de análises, lançamentos e dashboard consumidas pelo catálogo local de testes | [VEN-03](modules/sales/VEN03_LOCAL_VALIDATION.md), [VEN-04A](modules/sales/VEN04A_LOCAL_VALIDATION.md) e [VEN-04B](modules/sales/VEN04B_LOCAL_VALIDATION.md). |
 | 29/10 a novembro/2026 · DEV pessoal e CI | Acesso, limpeza autorizada de fixtures, navegação e equivalência visual da [PR #94](https://github.com/The-Vonky/Gaucha-Gestao/pull/94), catálogo institucional consolidado depois na [PR #126](https://github.com/The-Vonky/Gaucha-Gestao/pull/126) | [Correção de acesso](history/modules/sales/VEN04B_ACCESS_CORRECTION.md), [limpeza MEL-01](history/modules/sales/VEN04B_MEL01_LOCAL_CLEANUP.md), [MEL-03–06](history/modules/sales/VEN04B_MEL03_06_VALIDATION.md), [fidelidade visual](history/modules/sales/VEN04B_VISUAL_FIDELITY.md) e [capturas e medições](modules/sales/evidence/). |
 
+A [CI-01-R01](history/development/CI_01_R01_FIREFOX_STARTUP_20261214.md) registra a investigação do Firefox headless na prova de impressão, o histórico da SAT-04 e a comparação de distribuições no runner.
+
 ## Comunicados, Relatos e interface
 
 Referências vigentes: [Comunicados](modules/announcements/ADMINISTRATION_V1.md), [Relatos](modules/feedback/FEEDBACK_V1.md) e [Design System Elo](briefs/DESIGN_SYSTEM_ELO_V1.md).
