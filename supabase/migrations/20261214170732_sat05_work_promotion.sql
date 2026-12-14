@@ -158,7 +158,12 @@ begin
   return true;
 end
 $$;
-revoke all on function satisfaction_work.complete(uuid,bigint,jsonb) from public, anon, authenticated, service_role;
+revoke all on function satisfaction_work.complete(uuid,bigint,jsonb) from public, anon, authenticated;
+do $acl$ begin
+  if pg_catalog.to_regrole('service_role') is not null then
+    revoke all on function satisfaction_work.complete(uuid,bigint,jsonb) from service_role;
+  end if;
+end $acl$;
 grant create on schema satisfaction_work to satisfaction_work_executor;
 alter function satisfaction_work.complete(uuid,bigint,jsonb) owner to satisfaction_work_executor;
 revoke create on schema satisfaction_work from satisfaction_work_executor;

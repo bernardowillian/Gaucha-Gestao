@@ -41,6 +41,27 @@ describe("ingresso de objetos da GG-05B", () => {
   });
 });
 
+describe("objetos privados SAT-05 no ingresso humano", () => {
+  const id = "21c86adf-fb82-4335-b809-71ab413b1790";
+  const original = `/storage/object/authenticated/satisfaction-originals/${id}.pdf`;
+  const evidence = `/storage/object/authenticated/satisfaction-evidence/${id}.png`;
+
+  it("aceita somente a leitura autenticada da chave canônica", () => {
+    for (const url of [original, evidence]) {
+      expect(storagePath({ method: "GET", url })).toBe(url.slice("/storage".length));
+      expect(storagePath({ method: "GET", url, headers: { range: "bytes=0-1" } })).toBeNull();
+      for (const method of ["HEAD", "POST", "PUT", "DELETE"]) {
+        expect(storagePath({ method, url })).toBeNull();
+      }
+      for (const alias of [url + "?", url.replace("authenticated", "public"),
+        url.replace("authenticated", "sign"), url.replace("authenticated", "list"),
+        url.replace(id, id.toUpperCase()), url.replace(".", "%2E")]) {
+        expect(storagePath({ method: "GET", url: alias })).toBeNull();
+      }
+    }
+  });
+});
+
 describe("ingresso de anexos da GG-11", () => {
   it.each(["png", "jpg"])("aceita upload simples e download de %s pelo SDK", (ext) => {
     const key = `/object/feedback-attachments/${report}.${ext}`;

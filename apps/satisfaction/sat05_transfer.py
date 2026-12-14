@@ -1,0 +1,233 @@
+"""Ingresso privado de objetos, com débito confirmado antes do transporte."""
+
+import asyncio
+import base64
+import json
+import os
+import re
+import tempfile
+from contextlib import asynccontextmanager
+from pathlib import Path
+from time import time
+from uuid import UUID
+
+import httpx
+import psycopg
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import Response, StreamingResponse
+
+AUTH = "http://auth:9999/user"
+STORAGE = "http://storage:5000/object/"
+EXECUTE = "select * from satisfaction_transfer.authorize_transfer(%s,%s,%s,%s,%s,%s,%s)"
+KEY = r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
+OBJECTS = {
+    "satisfaction-originals": ("pdf", "application/pdf", 64 * 1024 * 1024),
+    "satisfaction-evidence": ("png", "image/png", 16 * 1024 * 1024),
+}
+PRIVATE = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    application.state.password = Path("/run/secrets/sat05_transfer_password").read_text().strip()
+    application.state.issuer = os.environ["SAT05_AUTH_ISSUER"]
+    application.state.slots = asyncio.BoundedSemaphore(2)
+    if not application.state.password:
+        raise RuntimeError("Segredo do ingresso ausente.")
+    async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=10.0) as client:
+        application.state.client = client
+        yield
+
+
+app = FastAPI(
+    lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    max_body_size=64 * 1024 * 1024,
+)
+
+
+@app.middleware("http")
+async def private_responses(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.update(PRIVATE)
+    return response
+
+
+async def identity(request: Request):
+    authorization = request.headers.get("authorization", "")
+    match = re.fullmatch(
+        r"Bearer ([A-Za-z0-9_-]+\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+)", authorization, re.IGNORECASE
+    )
+    if not match or len(authorization) > 8199:
+        raise HTTPException(401, "Sessão necessária.")
+    try:
+        raw = match.group(2)
+        claims = json.loads(
+            base64.b64decode(raw + "=" * (-len(raw) % 4), altchars=b"-_", validate=True)
+        )
+        if (
+            claims.get("iss") != request.app.state.issuer
+            or claims.get("role") != "authenticated"
+            or claims.get("aud") != "authenticated"
+            or claims.get("is_anonymous") is True
+            or type(claims.get("exp")) is not int
+            or claims["exp"] <= time()
+        ):
+            raise ValueError
+        user = UUID(claims["sub"])
+        session = UUID(claims["session_id"])
+        proof = UUID(request.headers["x-sat05-proof"])
+    except ValueError, TypeError, AttributeError, KeyError:
+        raise HTTPException(401, "Sessão inválida.") from None
+    try:
+        response = await request.app.state.client.get(
+            AUTH, headers={"Authorization": authorization}
+        )
+        if response.status_code != 200 or response.json().get("id") != str(user):
+            raise HTTPException(401, "Sessão inválida.")
+    except httpx.HTTPError, ValueError, AttributeError:
+        raise HTTPException(503, "Autoridade de identidade indisponível.") from None
+    return user, session, proof, authorization
+
+
+async def debit(request, user, session, bucket, key, proof, finish=None):
+    try:
+        # A primeira chamada já está confirmada quando o cliente recebe a decisão.
+        async with await psycopg.AsyncConnection.connect(
+            host="db",
+            user="satisfaction_transfer_login",
+            dbname="postgres",
+            connect_timeout=3,
+            password=request.app.state.password,
+            autocommit=True,
+        ) as connection:
+            cursor = await connection.execute(
+                EXECUTE, (user, session, bucket, key, request.method, proof, finish)
+            )
+            decision = await cursor.fetchone()
+    except psycopg.Error:
+        raise HTTPException(503, "Fronteira de transferência indisponível.") from None
+    if decision is None:
+        raise HTTPException(403, "Transferência indisponível.")
+    return decision
+
+
+async def copy_exact(chunks, target, size):
+    count = 0
+    async for data in chunks:
+        count += len(data)
+        if count > size:
+            raise HTTPException(409, "Transferência divergente da reserva.")
+        await asyncio.to_thread(target.write, data)
+    if count != size:
+        raise HTTPException(409, "Transferência incompleta.")
+    await asyncio.to_thread(target.seek, 0)
+
+
+async def chunks(stream):
+    while data := await asyncio.to_thread(stream.read, 64 * 1024):
+        yield data
+
+
+@app.api_route("/transfer/{bucket}/{key}", methods=["GET", "POST"])
+async def transfer(request: Request, bucket: str, key: str):
+    config = OBJECTS.get(bucket)
+    if config is None or request.url.query or not re.fullmatch(KEY + r"\." + config[0], key):
+        raise HTTPException(404, "Objeto indisponível.")
+    if any(name in request.headers for name in ("range", "if-range", "if-none-match", "x-upsert")):
+        raise HTTPException(400, "Cabeçalho de objeto não permitido.")
+    try:
+        await asyncio.wait_for(request.app.state.slots.acquire(), 1.0)
+    except TimeoutError:
+        raise HTTPException(429, "Concorrência de transferência excedida.") from None
+    stream = None
+    transfer_id = None
+    delegated = False
+    user = session = proof = None
+    try:
+        async with asyncio.timeout(30):
+            user, session, proof, authorization = await identity(request)
+            transfer_id, size, storage_id, version = await debit(
+                request, user, session, bucket, key, proof
+            )
+            mime = config[1]
+            if not 0 < size <= config[2]:
+                raise HTTPException(413, "Tamanho de objeto acima do limite.")
+            if request.method == "POST" and storage_id is not None:
+                raise HTTPException(409, "A chave já possui uma instância que exige conferência.")
+            client = request.app.state.client
+            upstream = (
+                STORAGE + ("authenticated/" if request.method == "GET" else "") + f"{bucket}/{key}"
+            )
+            stream = tempfile.TemporaryFile()
+            if request.method == "POST":
+                if request.headers.get("content-type") != mime:
+                    raise HTTPException(415, "Tipo de objeto inválido.")
+                await copy_exact(request.stream(), stream, size)
+                result = await client.post(
+                    upstream,
+                    headers={
+                        "Authorization": authorization,
+                        "Content-Type": mime,
+                        "Content-Length": str(size),
+                        "X-Upsert": "false",
+                    },
+                    content=chunks(stream),
+                )
+                if not result.is_success:
+                    raise HTTPException(409, "Escrita pendente de reconciliação.")
+                return Response(status_code=201)
+            if storage_id is None or not version:
+                raise HTTPException(404, "Objeto indisponível.")
+            async with client.stream(
+                "GET",
+                upstream,
+                headers={"Authorization": authorization, "Accept-Encoding": "identity"},
+            ) as result:
+                if result.status_code != 200 or result.headers.get("content-type") != mime:
+                    raise HTTPException(404, "Objeto indisponível.")
+                if result.headers.get("content-encoding", "identity") != "identity":
+                    raise HTTPException(409, "Representação de objeto inesperada.")
+                await copy_exact(result.aiter_raw(), stream, size)
+            await debit(request, user, session, bucket, key, proof, transfer_id)
+            completed_id = transfer_id
+            transfer_id = None
+
+            # A cópia integral precede a resposta, com comprimento e identidade medidos.
+            # Fechar o arquivo e liberar o slot mesmo quando o destinatário desconectar.
+            async def deliver():
+                try:
+                    async with asyncio.timeout(30):
+                        async for part in chunks(stream):
+                            yield part
+                finally:
+                    stream.close()
+                    request.app.state.slots.release()
+
+            delegated = True
+            return StreamingResponse(
+                deliver(),
+                media_type=mime,
+                headers={
+                    "Content-Length": str(size),
+                    "X-SAT05-Transfer": str(completed_id),
+                    "X-SAT05-Object": str(storage_id),
+                    "X-SAT05-Version": version,
+                },
+            )
+    except TimeoutError, httpx.HTTPError:
+        raise HTTPException(504, "Transferência interrompida.") from None
+    finally:
+        if not delegated:
+            try:
+                if transfer_id is not None:
+                    await debit(request, user, session, bucket, key, proof, transfer_id)
+            except HTTPException:
+                # A aquisição já foi confirmada e expira mesmo se a finalização falhar.
+                pass
+            finally:
+                if stream is not None:
+                    stream.close()
+                request.app.state.slots.release()

@@ -1,7 +1,29 @@
 begin;
 
-create role satisfaction_human_ingest_executor nologin noinherit nocreaterole nocreatedb noreplication nobypassrls;
-create role satisfaction_session_executor nologin noinherit nocreaterole nocreatedb noreplication nobypassrls;
+do $$
+declare
+  v_name name;
+  v_role pg_catalog.pg_roles%rowtype;
+begin
+  foreach v_name in array array['satisfaction_human_ingest_executor', 'satisfaction_session_executor']::name[] loop
+    if pg_catalog.to_regrole(v_name) is null then
+      begin
+        execute pg_catalog.format('create role %I nologin noinherit nocreaterole nocreatedb noreplication nobypassrls', v_name);
+      exception when duplicate_object or unique_violation then null;
+      end;
+    end if;
+    select * into strict v_role from pg_catalog.pg_roles where rolname = v_name;
+    if v_role.rolcanlogin or v_role.rolinherit or v_role.rolsuper or v_role.rolcreaterole
+        or v_role.rolcreatedb or v_role.rolreplication or v_role.rolbypassrls or exists (
+          select 1 from pg_catalog.pg_auth_members m where m.member = v_role.oid or (
+            m.roleid = v_role.oid and (m.member <> 'postgres'::regrole
+              or m.inherit_option or m.set_option or not m.admin_option)
+          )
+        ) then raise exception 'Executor SAT-05 com privilégios ou membros inesperados'; end if;
+  end loop;
+end
+$$;
+
 grant satisfaction_human_ingest_executor, satisfaction_ingest_executor, satisfaction_session_executor
   to postgres with inherit false, set true;
 
@@ -16,7 +38,12 @@ language sql stable security definer set search_path = '' as $$
   where c.user_id = p_user and c.state = 'active'
     and private.identity_session_purpose(p_user, p_session) = 'application'
 $$;
-revoke all on function private.identity_application_generation(uuid,uuid) from public, anon, authenticated, service_role;
+revoke all on function private.identity_application_generation(uuid,uuid) from public, anon, authenticated;
+do $acl$ begin
+  if pg_catalog.to_regrole('service_role') is not null then
+    revoke all on function private.identity_application_generation(uuid,uuid) from service_role;
+  end if;
+end $acl$;
 grant execute on function private.identity_application_generation(uuid,uuid)
   to satisfaction_ingest_executor, satisfaction_human_ingest_executor, satisfaction_transfer_executor;
 grant create on schema private to satisfaction_session_executor;
@@ -94,7 +121,12 @@ alter table satisfaction.document_fingerprints
 
 alter table satisfaction_control.operations enable row level security;
 alter table satisfaction_control.files enable row level security;
-revoke all on satisfaction_control.operations, satisfaction_control.files from public, anon, authenticated, service_role;
+revoke all on satisfaction_control.operations, satisfaction_control.files from public, anon, authenticated;
+do $acl$ begin
+  if pg_catalog.to_regrole('service_role') is not null then
+    revoke all on satisfaction_control.operations, satisfaction_control.files from service_role;
+  end if;
+end $acl$;
 
 create policy sat05_opening_ingest_read on satisfaction_control.operations for select
   to satisfaction_ingest_executor using (true);
@@ -312,15 +344,27 @@ begin
 end
 $$;
 
-revoke all on function satisfaction_control.human_actor_id(), satisfaction_control.human_session_id(), satisfaction_control.lock_ingestion(uuid)
-  from public, anon, authenticated, service_role;
+revoke all on function satisfaction_control.human_actor_id(), satisfaction_control.human_session_id(), satisfaction_control.lock_ingestion(uuid) from public, anon, authenticated;
+do $acl$ begin
+  if pg_catalog.to_regrole('service_role') is not null then
+    revoke all on function satisfaction_control.human_actor_id(), satisfaction_control.human_session_id(), satisfaction_control.lock_ingestion(uuid) from service_role;
+  end if;
+end $acl$;
 grant execute on function satisfaction_control.human_actor_id(), satisfaction_control.human_session_id(), satisfaction_control.lock_ingestion(uuid)
   to satisfaction_human_ingest_executor;
-revoke all on function public.sat05_begin(uuid,bigint,uuid,uuid,bigint), public.sat05_reserve(uuid,uuid)
-  from public, anon, authenticated, service_role;
+revoke all on function public.sat05_begin(uuid,bigint,uuid,uuid,bigint), public.sat05_reserve(uuid,uuid) from public, anon, authenticated;
+do $acl$ begin
+  if pg_catalog.to_regrole('service_role') is not null then
+    revoke all on function public.sat05_begin(uuid,bigint,uuid,uuid,bigint), public.sat05_reserve(uuid,uuid) from service_role;
+  end if;
+end $acl$;
 grant execute on function public.sat05_begin(uuid,bigint,uuid,uuid,bigint), public.sat05_reserve(uuid,uuid) to authenticated;
-revoke all on function satisfaction_ingest.seal_validated_file(uuid,integer,integer,integer,bytea)
-  from public, anon, authenticated, service_role;
+revoke all on function satisfaction_ingest.seal_validated_file(uuid,integer,integer,integer,bytea) from public, anon, authenticated;
+do $acl$ begin
+  if pg_catalog.to_regrole('service_role') is not null then
+    revoke all on function satisfaction_ingest.seal_validated_file(uuid,integer,integer,integer,bytea) from service_role;
+  end if;
+end $acl$;
 grant execute on function satisfaction_ingest.seal_validated_file(uuid,integer,integer,integer,bytea) to satisfaction_ingest_login;
 grant create on schema public to satisfaction_human_ingest_executor;
 grant create on schema satisfaction_ingest to satisfaction_ingest_executor;

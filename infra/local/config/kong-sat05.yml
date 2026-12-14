@@ -1,0 +1,10 @@
+  - name: sat05-upload
+    url: http://satisfaction-upload:8080/
+    routes:
+      - name: sat05-upload-post
+        paths: [/api/satisfaction/v1/researches/]
+        methods: [POST, OPTIONS]
+        strip_path: false
+        request_buffering: false
+    plugins:
+      - name: cors

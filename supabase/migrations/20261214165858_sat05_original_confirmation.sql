@@ -18,7 +18,12 @@ begin
   return found;
 end
 $$;
-revoke all on function private.sat05_unit_active(uuid,boolean) from public, anon, authenticated, service_role;
+revoke all on function private.sat05_unit_active(uuid,boolean) from public, anon, authenticated;
+do $acl$ begin
+  if pg_catalog.to_regrole('service_role') is not null then
+    revoke all on function private.sat05_unit_active(uuid,boolean) from service_role;
+  end if;
+end $acl$;
 grant execute on function private.sat05_unit_active(uuid,boolean) to
   satisfaction_ingest_executor, satisfaction_human_ingest_executor, satisfaction_transfer_executor, satisfaction_work_executor;
 grant create on schema private to satisfaction_session_executor;
@@ -45,7 +50,12 @@ begin
   return new;
 end
 $$;
-revoke all on function satisfaction_control.guard_object_instance() from public, anon, authenticated, service_role;
+revoke all on function satisfaction_control.guard_object_instance() from public, anon, authenticated;
+do $acl$ begin
+  if pg_catalog.to_regrole('service_role') is not null then
+    revoke all on function satisfaction_control.guard_object_instance() from service_role;
+  end if;
+end $acl$;
 create trigger sat05_object_instance_immutable before update on storage.objects
   for each row when (old.bucket_id in ('satisfaction-originals','satisfaction-evidence')
     or new.bucket_id in ('satisfaction-originals','satisfaction-evidence'))
@@ -93,8 +103,12 @@ begin
   return v_file.id;
 end
 $$;
-revoke all on function satisfaction_ingest.record_verified_object(uuid,uuid,uuid,uuid,text,integer,bytea)
-  from public, anon, authenticated, service_role;
+revoke all on function satisfaction_ingest.record_verified_object(uuid,uuid,uuid,uuid,text,integer,bytea) from public, anon, authenticated;
+do $acl$ begin
+  if pg_catalog.to_regrole('service_role') is not null then
+    revoke all on function satisfaction_ingest.record_verified_object(uuid,uuid,uuid,uuid,text,integer,bytea) from service_role;
+  end if;
+end $acl$;
 grant execute on function satisfaction_ingest.record_verified_object(uuid,uuid,uuid,uuid,text,integer,bytea)
   to satisfaction_ingest_login;
 grant create on schema satisfaction_ingest to satisfaction_ingest_executor;
@@ -174,7 +188,12 @@ begin
   return p_file;
 end
 $$;
-revoke all on function public.sat05_confirm(uuid,uuid) from public, anon, authenticated, service_role;
+revoke all on function public.sat05_confirm(uuid,uuid) from public, anon, authenticated;
+do $acl$ begin
+  if pg_catalog.to_regrole('service_role') is not null then
+    revoke all on function public.sat05_confirm(uuid,uuid) from service_role;
+  end if;
+end $acl$;
 grant execute on function public.sat05_confirm(uuid,uuid) to authenticated;
 grant create on schema public to satisfaction_human_ingest_executor;
 alter function public.sat05_confirm(uuid,uuid) owner to satisfaction_human_ingest_executor;

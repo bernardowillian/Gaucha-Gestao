@@ -5,7 +5,12 @@ create schema satisfaction_ingest;
 create schema satisfaction_work;
 create schema satisfaction_transfer;
 revoke all on schema satisfaction_control, satisfaction_ingest, satisfaction_work,
-  satisfaction_transfer from public, anon, authenticated, service_role;
+  satisfaction_transfer from public, anon, authenticated;
+do $acl$ begin
+  if pg_catalog.to_regrole('service_role') is not null then
+    revoke all on schema satisfaction_control, satisfaction_ingest, satisfaction_work, satisfaction_transfer from service_role;
+  end if;
+end $acl$;
 
 -- A configuração e as credenciais ficam desabilitadas até a verificação operacional.
 do $$
@@ -68,7 +73,12 @@ create table satisfaction_control.consumer_events (
 alter table satisfaction_control.settings enable row level security;
 alter table satisfaction_control.consumers enable row level security;
 alter table satisfaction_control.consumer_events enable row level security;
-revoke all on all tables in schema satisfaction_control from public, anon, authenticated, service_role;
+revoke all on all tables in schema satisfaction_control from public, anon, authenticated;
+do $acl$ begin
+  if pg_catalog.to_regrole('service_role') is not null then
+    revoke all on all tables in schema satisfaction_control from service_role;
+  end if;
+end $acl$;
 
 create function satisfaction_control.runtime_enabled() returns boolean
 language sql stable set search_path = '' as $$
@@ -175,6 +185,11 @@ begin
 end
 $$;
 
-revoke all on all functions in schema satisfaction_control from public, anon, authenticated, service_role;
+revoke all on all functions in schema satisfaction_control from public, anon, authenticated;
+do $acl$ begin
+  if pg_catalog.to_regrole('service_role') is not null then
+    revoke all on all functions in schema satisfaction_control from service_role;
+  end if;
+end $acl$;
 
 commit;

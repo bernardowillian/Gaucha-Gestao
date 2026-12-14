@@ -238,7 +238,7 @@ jobs:
           set -euo pipefail
           python -m venv "$RUNNER_TEMP/satisfaction-tests"
           python -m venv "$RUNNER_TEMP/satisfaction-audit"
-          "$RUNNER_TEMP/satisfaction-tests/bin/python" -m pip install --require-hashes --only-binary=:all: -r requirements.txt -r requirements-sat03.txt
+          "$RUNNER_TEMP/satisfaction-tests/bin/python" -m pip install --require-hashes --only-binary=:all: -r requirements.txt -r requirements-sat03.txt -r requirements-sat05.txt
           "$RUNNER_TEMP/satisfaction-tests/bin/python" -m pip check
           "$RUNNER_TEMP/satisfaction-audit/bin/python" -m pip install --require-hashes --only-binary=:all: -r requirements-audit.txt
           "$RUNNER_TEMP/satisfaction-audit/bin/python" -m pip check
@@ -246,12 +246,12 @@ jobs:
         run: |
           set -euo pipefail
           audit="$RUNNER_TEMP/satisfaction-audit/bin/pip-audit"
-          "$audit" --strict --require-hashes -r requirements.txt -r requirements-sat03.txt
+          "$audit" --strict --require-hashes -r requirements.txt -r requirements-sat03.txt -r requirements-sat05.txt
           "$audit" --strict --require-hashes -r requirements-audit.txt
       - name: Validar a incorporação de Satisfação
         run: |
           set -euo pipefail
           tests_python="$RUNNER_TEMP/satisfaction-tests/bin/python"
-          "$tests_python" -B -m ruff check satisfaction_domain tests
-          "$tests_python" -B -m ruff format --check satisfaction_domain tests
+          "$tests_python" -B -m ruff check satisfaction_domain tests sat05_upload.py sat05_transfer.py
+          "$tests_python" -B -m ruff format --check satisfaction_domain tests sat05_upload.py sat05_transfer.py
           "$tests_python" -B -m pytest -W error

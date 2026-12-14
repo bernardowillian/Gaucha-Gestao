@@ -1,7 +1,7 @@
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import pg from "pg";
-import { proxyStorage, storagePath } from "./storage.mjs";
+import { proxyStorage, satisfactionObject, storagePath } from "./storage.mjs";
 
 const issuer = process.env.GG_IDENTITY_ISSUER;
 const serviceKey = process.env.GG_IDENTITY_AUTH_ADMIN_KEY;
@@ -314,6 +314,15 @@ const server = createServer({
       const token = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? "")?.[1];
       const identity = await identify(token);
       if (await purpose(identity) !== "application") throw reject(403);
+      const satisfaction = satisfactionObject(upstreamPath);
+      if (satisfaction) {
+        const result = await fetch("http://rest:3000/rpc/sat05_progress", {
+          method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ p_bucket: satisfaction.bucket, p_key: satisfaction.key }),
+        });
+        if (!result.ok || (await result.json()).allowed !== true) throw reject(404);
+      }
       await proxyStorage(request, response, upstreamPath, token);
       return;
     }

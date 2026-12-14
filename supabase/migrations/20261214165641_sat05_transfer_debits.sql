@@ -87,7 +87,12 @@ alter table satisfaction_control.attempts enable row level security;
 alter table satisfaction_control.evidence enable row level security;
 alter table satisfaction_control.transfer_debits enable row level security;
 revoke all on satisfaction_control.jobs, satisfaction_control.attempts, satisfaction_control.evidence,
-  satisfaction_control.transfer_debits from public, anon, authenticated, service_role;
+  satisfaction_control.transfer_debits from public, anon, authenticated;
+do $acl$ begin
+  if pg_catalog.to_regrole('service_role') is not null then
+    revoke all on satisfaction_control.jobs, satisfaction_control.attempts, satisfaction_control.evidence, satisfaction_control.transfer_debits from service_role;
+  end if;
+end $acl$;
 
 grant usage on schema satisfaction_control, satisfaction_transfer, private, storage to satisfaction_transfer_executor;
 grant usage on schema satisfaction_transfer to satisfaction_transfer_login;
@@ -203,8 +208,12 @@ begin
   return query select v_id, v_bytes, v_storage_id, v_storage_version;
 end
 $$;
-revoke all on function satisfaction_transfer.authorize_transfer(uuid,uuid,text,text,text,uuid,uuid)
-  from public, anon, authenticated, service_role;
+revoke all on function satisfaction_transfer.authorize_transfer(uuid,uuid,text,text,text,uuid,uuid) from public, anon, authenticated;
+do $acl$ begin
+  if pg_catalog.to_regrole('service_role') is not null then
+    revoke all on function satisfaction_transfer.authorize_transfer(uuid,uuid,text,text,text,uuid,uuid) from service_role;
+  end if;
+end $acl$;
 grant execute on function satisfaction_transfer.authorize_transfer(uuid,uuid,text,text,text,uuid,uuid)
   to satisfaction_transfer_login;
 grant create on schema satisfaction_transfer to satisfaction_transfer_executor;

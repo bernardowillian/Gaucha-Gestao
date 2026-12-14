@@ -1,6 +1,29 @@
 begin;
 
-create role core_technical_session_executor nologin noinherit nocreaterole nocreatedb noreplication nobypassrls;
+do $$
+declare
+  v_name name;
+  v_role pg_catalog.pg_roles%rowtype;
+begin
+  foreach v_name in array array['core_technical_session_executor']::name[] loop
+    if pg_catalog.to_regrole(v_name) is null then
+      begin
+        execute pg_catalog.format('create role %I nologin noinherit nocreaterole nocreatedb noreplication nobypassrls', v_name);
+      exception when duplicate_object or unique_violation then null;
+      end;
+    end if;
+    select * into strict v_role from pg_catalog.pg_roles where rolname = v_name;
+    if v_role.rolcanlogin or v_role.rolinherit or v_role.rolsuper or v_role.rolcreaterole
+        or v_role.rolcreatedb or v_role.rolreplication or v_role.rolbypassrls or exists (
+          select 1 from pg_catalog.pg_auth_members m where m.member = v_role.oid or (
+            m.roleid = v_role.oid and (m.member <> 'postgres'::regrole
+              or m.inherit_option or m.set_option or not m.admin_option)
+          )
+        ) then raise exception 'Executor SAT-05 com privilégios ou membros inesperados'; end if;
+  end loop;
+end
+$$;
+
 grant core_technical_session_executor to postgres with inherit false, set true;
 grant usage on schema private to core_technical_session_executor, satisfaction_session_executor;
 grant select (session_id, user_id), update (revoked_at) on private.bound_technical_sessions
@@ -24,7 +47,12 @@ begin
   return old;
 end
 $$;
-revoke all on function private.revoke_bound_technical_session() from public, anon, authenticated, service_role;
+revoke all on function private.revoke_bound_technical_session() from public, anon, authenticated;
+do $acl$ begin
+  if pg_catalog.to_regrole('service_role') is not null then
+    revoke all on function private.revoke_bound_technical_session() from service_role;
+  end if;
+end $acl$;
 create trigger sat05_revoke_bound_technical_session before delete on auth.sessions
   for each row execute function private.revoke_bound_technical_session();
 
@@ -41,7 +69,12 @@ begin
   return found and private.identity_live_session(p_user, p_session);
 end
 $$;
-revoke all on function private.bound_technical_session_live(uuid,uuid,boolean) from public, anon, authenticated, service_role;
+revoke all on function private.bound_technical_session_live(uuid,uuid,boolean) from public, anon, authenticated;
+do $acl$ begin
+  if pg_catalog.to_regrole('service_role') is not null then
+    revoke all on function private.bound_technical_session_live(uuid,uuid,boolean) from service_role;
+  end if;
+end $acl$;
 grant execute on function private.bound_technical_session_live(uuid,uuid,boolean)
   to satisfaction_work_executor, satisfaction_transfer_executor;
 

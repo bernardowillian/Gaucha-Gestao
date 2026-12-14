@@ -42,7 +42,12 @@ begin
   );
 end
 $$;
-revoke all on function private.sat05_origin_active(uuid,uuid,text,boolean) from public, anon, authenticated, service_role;
+revoke all on function private.sat05_origin_active(uuid,uuid,text,boolean) from public, anon, authenticated;
+do $acl$ begin
+  if pg_catalog.to_regrole('service_role') is not null then
+    revoke all on function private.sat05_origin_active(uuid,uuid,text,boolean) from service_role;
+  end if;
+end $acl$;
 grant execute on function private.sat05_origin_active(uuid,uuid,text,boolean) to satisfaction_work_executor, satisfaction_transfer_executor;
 grant create on schema private to satisfaction_session_executor;
 alter function private.sat05_origin_active(uuid,uuid,text,boolean) owner to satisfaction_session_executor;
@@ -239,10 +244,20 @@ begin
 end
 $$;
 
-revoke all on function satisfaction_control.lock_attempt(uuid,bigint) from public, anon, authenticated, service_role;
+revoke all on function satisfaction_control.lock_attempt(uuid,bigint) from public, anon, authenticated;
+do $acl$ begin
+  if pg_catalog.to_regrole('service_role') is not null then
+    revoke all on function satisfaction_control.lock_attempt(uuid,bigint) from service_role;
+  end if;
+end $acl$;
 grant execute on function satisfaction_control.lock_attempt(uuid,bigint) to satisfaction_work_executor;
 revoke all on function satisfaction_work.claim(), satisfaction_work.renew(uuid,bigint), satisfaction_work.fail(uuid,bigint,text),
-  satisfaction_work.plan_evidence(uuid,bigint,integer,text,text,text,integer,bytea) from public, anon, authenticated, service_role;
+  satisfaction_work.plan_evidence(uuid,bigint,integer,text,text,text,integer,bytea) from public, anon, authenticated;
+do $acl$ begin
+  if pg_catalog.to_regrole('service_role') is not null then
+    revoke all on function satisfaction_work.claim(), satisfaction_work.renew(uuid,bigint), satisfaction_work.fail(uuid,bigint,text), satisfaction_work.plan_evidence(uuid,bigint,integer,text,text,text,integer,bytea) from service_role;
+  end if;
+end $acl$;
 grant create on schema satisfaction_work to satisfaction_work_executor;
 alter function satisfaction_work.claim() owner to satisfaction_work_executor;
 alter function satisfaction_work.renew(uuid,bigint) owner to satisfaction_work_executor;

@@ -82,6 +82,7 @@ select (select count(*) from satisfaction_control.jobs where document_id = :'fil
 \endif
 select gen_random_uuid() as technical, gen_random_uuid() as technical_session,
   'satisfaction_consumer_' || left(replace(gen_random_uuid()::text, '-', ''), 16) as worker \gset
+insert into private.technical_provision_intents(user_id) values (:'technical');
 insert into auth.users(id,raw_app_meta_data) values (:'technical','{"gg_identity_kind":"technical"}');
 insert into auth.sessions(id,user_id) values (:'technical_session',:'technical');
 select satisfaction_control.register_consumer(:'technical',:'worker',:'unit') as registered \gset

@@ -87,16 +87,33 @@ try {
   const ownership = JSON.parse(sql(`select json_build_object(
     'schemas', (select json_agg(json_build_object('name',nspname,'owner',pg_get_userbyid(nspowner)))
       from pg_namespace where nspname in (${schemaNames})),
-    'functions', (select json_agg(json_build_object('schema',n.nspname,'name',p.oid::regprocedure::text,'owner',pg_get_userbyid(p.proowner)))
+    'functions', (select json_agg(json_build_object('schema',n.nspname,'name',p.oid::regprocedure::text,'owner',r.rolname,
+      'restricted_owner',not (r.rolcanlogin or r.rolsuper or r.rolinherit or r.rolcreaterole or r.rolcreatedb or r.rolreplication or r.rolbypassrls)))
       from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+      join pg_roles r on r.oid=p.proowner
       where p.prosecdef and n.nspname in (${schemaNames})))`));
   assert.deepEqual(ownership.schemas.map(s=>s.name).sort(), [...appSchemas].sort());
   for (const schema of ownership.schemas) assert.equal(schema.owner, 'postgres');
-  for (const routine of ownership.functions) assert.equal(routine.owner, 'postgres');
+  const sat05Owners = new Map([
+    ['private.create_profile()', 'core_profile_provision_executor'],
+    ['private.is_technical_identity(uuid)', 'core_profile_provision_executor'],
+    ['private.confirm_technical_marker()', 'core_profile_provision_executor'],
+    ['private.require_technical_marker()', 'core_profile_provision_executor'],
+    ['private.revoke_bound_technical_session()', 'core_technical_session_executor'],
+    ['private.identity_application_generation(uuid,uuid)', 'satisfaction_session_executor'],
+    ['private.bound_technical_session_live(uuid,uuid,boolean)', 'satisfaction_session_executor'],
+    ['private.sat05_unit_active(uuid,boolean)', 'satisfaction_session_executor'],
+    ['private.sat05_origin_active(uuid,uuid,text,boolean)', 'satisfaction_session_executor'],
+  ]);
+  for (const routine of ownership.functions) {
+    const expected = sat05Owners.get(routine.name);
+    assert.equal(routine.owner, expected ?? 'postgres', routine.name);
+    if (expected) assert.ok(routine.restricted_owner, routine.name);
+  }
   for (const schema of appSchemas) {
     const count = ownership.functions.filter(routine=>routine.schema===schema).length;
     assert.ok(count>0);
-    console.log(`smoke: ${schema} schema and ${count} SECURITY DEFINER functions owned by postgres`);
+    console.log(`smoke: ${schema} schema and ${count} SECURITY DEFINER functions with expected owners`);
   }
 
   step = 'REST exposed schemas';

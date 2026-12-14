@@ -53,6 +53,7 @@ try {
     and to_regclass('satisfaction_control.consumers') is not null;`), "t");
   fixtures = true;
   phase = "classificação desde o provisionamento GoTrue";
+  sql(`insert into private.technical_provision_intents(user_id) values ('${technical.id}');`);
   for (const { id, kind, email, password } of accounts) {
     const marker = { gg_identity_kind: "technical" };
     const answer = auth("/admin/users", "POST", { id, email, password, email_confirm: true,
@@ -62,6 +63,8 @@ try {
   }
   assert.equal(sql(`select private.is_technical_identity('${technical.id}')
     and not (select active from core.profiles where id='${technical.id}')
+    and not exists (select from core.system_audit_log where entity_id = '${technical.id}'
+      and entity_type = 'profiles' and after_data->>'active' = 'true')
     and not private.is_technical_identity('${human.id}')
     and (select active from core.profiles where id='${human.id}');`), "t");
   assert.ok([200, 201].includes(auth(`/admin/users/${technical.id}`, "PUT", {
@@ -126,6 +129,7 @@ try {
   if (fixtures) {
     try {
       sql(`begin;
+        delete from private.technical_provision_intents where user_id in (${ids});
         delete from private.technical_identities where user_id in (${ids});
         delete from core.profiles where id in (${ids});
         delete from core.system_audit_log where actor_user_id in (${ids}) or entity_id in (${ids});
