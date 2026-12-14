@@ -208,6 +208,12 @@ jobs:
         env:
           SAT04_PYTHON: ${{ runner.temp }}/sat02-venv/bin/python
         run: node tests/integration/sat04.mjs "$GG_IDENTITY_CI_PROJECT"
+      - name: Identidades técnicas SAT-05 no mesmo Compose descartável
+        run: node tests/integration/sat05-identity.mjs "$GG_IDENTITY_CI_PROJECT"
+      - name: Autoridades e ledger SAT-05 em transação revertida
+        run: |
+          docker exec -i "$GG_IDENTITY_CI_PROJECT-db-1" psql -XqAt -U supabase_admin -d postgres \
+            < tests/integration/sat05-ledger.sql
       - name: Remover exclusivamente o Compose descartável da CI
         if: always()
         shell: bash
