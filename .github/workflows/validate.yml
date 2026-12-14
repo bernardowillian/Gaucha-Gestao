@@ -91,56 +91,7 @@ jobs:
       - name: Gerar e conferir PDFs sintéticos no Firefox
         env:
           VEN05B_ARTIFACT_DIR: tmp/ven05b
-          MOZ_HEADLESS_WIDTH: 1440
-          MOZ_HEADLESS_HEIGHT: 960
-        run: |
-          firefox --version
-          command -v firefox
-          readlink -f "$(command -v firefox)"
-          dpkg-query -W firefox
-          getent ahosts localhost | awk '{ print $1 }' | sort -u
-          node -e 'console.log("Variáveis de proxy/Node presentes:", Object.keys(process.env).filter(key => /proxy|node_options/i.test(key)).sort().join(", ") || "nenhuma")'
-          profile="$(mktemp -d)"
-          firefox --headless --no-remote --profile "$profile" --remote-debugging-port 9234 about:blank > "$RUNNER_TEMP/ven05b-firefox.log" 2>&1 &
-          firefox_pid=$!
-          cleanup() {
-            local result=$?
-            ps -p "$firefox_pid" -o pid,ppid,comm || true
-            ss -ltnp 'sport = :9234'
-            tail -n 40 "$RUNNER_TEMP/ven05b-firefox.log"
-            kill "$firefox_pid" 2>/dev/null || true
-            wait "$firefox_pid" 2>/dev/null || true
-            rm -rf -- "$profile"
-            exit "$result"
-          }
-          trap cleanup EXIT
-          for attempt in {1..50}; do
-            if ss -ltn 'sport = :9234' | grep -q ':9234'; then break; fi
-            if ! kill -0 "$firefox_pid" 2>/dev/null; then cat "$RUNNER_TEMP/ven05b-firefox.log"; exit 1; fi
-            sleep .2
-          done
-          echo "Fim da espera original após a tentativa $attempt"
-          ps -p "$firefox_pid" -o pid,ppid,comm
-          ss -ltnp 'sport = :9234'
-          node --input-type=module <<'JS'
-          const socket = new WebSocket("ws://127.0.0.1:9234/session");
-          const timer = setTimeout(() => {
-            socket.close();
-            console.error("Timeout no handshake de diagnóstico");
-            process.exitCode = 1;
-          }, 5000);
-          socket.addEventListener("open", () => {
-            clearTimeout(timer);
-            console.log("Handshake de diagnóstico aceito");
-            socket.close();
-          }, { once: true });
-          socket.addEventListener("error", event => {
-            clearTimeout(timer);
-            console.error("Erro no handshake de diagnóstico:", event.message ?? event.error?.message ?? event.type);
-            process.exitCode = 1;
-          }, { once: true });
-          JS
-          node tests/integration/sales-print-firefox.mjs
+        run: bash tests/integration/run-sales-print-firefox.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

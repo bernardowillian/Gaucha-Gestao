@@ -74,7 +74,17 @@ VEN05B_LOCAL_WEB=gaucha-gestao-local VEN05B_ARTIFACT_DIR=tmp/ven05b-refinamento 
 VEN05B_IDENTITY_ONLY=true node tests/integration/gg05b-identity.mjs gaucha-gestao-local
 ```
 
-Para a [prova Firefox](../../../tests/integration/sales-print-firefox.mjs), abra o Firefox com perfil temporário e `--headless --no-remote --remote-debugging-port 9234`. Execute o script com as mesmas variáveis `VEN05B_LOCAL_WEB` e `VEN05B_ARTIFACT_DIR`. As suítes cobrem recortes Stone e Stone + PIX, ranking que continua, 100 unidades × 24 competências, série oculta, tabela diária aberta e recolhida, ausência de movimento e Ctrl+P fora da emissão. O job `action-plans-integration` publica PDFs e páginas renderizadas. A PR registra a versão de cada navegador, a contagem de folhas e os artefatos do SHA em revisão.
+A partir da raiz do repositório, execute a [prova Firefox](../../../tests/integration/run-sales-print-firefox.sh) com Firefox no `PATH`, Node.js 22, Poppler e `ss` (iproute2). O Vite da prova é temporário e atende apenas os dados sintéticos do teste.
+
+```sh
+VEN05B_ARTIFACT_DIR=tmp/ven05b-ci01 bash tests/integration/run-sales-print-firefox.sh
+```
+
+O script inicia um perfil temporário com porta dinâmica (`--remote-debugging-port 0`), espera até 10 s pelo anúncio do Remote Agent e confirma com `ss` que o socket de loopback pertence ao PID iniciado. O teste abre `/session` com limite de 5 s para o handshake e consulta `session.status` no WebSocket que será usado pela própria prova. Em falhas, o log registra a etapa, o trecho final da saída do Firefox e, quando o Node disponibiliza, o status HTTP ou código de rede do handshake. O perfil é descartado ao encerrar a execução.
+
+As suítes cobrem recortes Stone e Stone + PIX, ranking que continua, 100 unidades × 24 competências, série oculta, tabela diária aberta e recolhida, ausência de movimento e Ctrl+P fora da emissão. O job `action-plans-integration` publica PDFs e páginas renderizadas. A PR registra as versões dos navegadores, a contagem de folhas e os artefatos do SHA em revisão.
+
+Em 14/12/2026, a CI pós-merge da SAT-04 (`daf499fdfdc1cb91fc28ee138f440433aebbf779`) registrou **9/10**. As duas tentativas de `action-plans-integration` falharam no WebSocket do Firefox antes das integrações PostgreSQL. Os logs históricos verificavam apenas a porta TCP e descartavam o detalhe do handshake. A causa exata das duas falhas permanece indeterminada. A CI-01 cobre a inicialização e o diagnóstico desse teste. [Primeira tentativa](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/49273171341/job/151596408368) · [Segunda tentativa](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/49273171341/job/151602208164) · [Infraestrutura aprovada](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/49273171460)
 
 O WebDriver BiDi usa o motor real do Firefox. O diálogo nativo pode alterar escala, margens, cores, cabeçalhos e rodapés e, com isso, mudar as continuações. A revisão manual do diálogo e a impressão física têm aceites próprios. [Referência WebDriver BiDi](https://developer.mozilla.org/en-US/docs/Web/WebDriver/Reference/BiDi/Modules/browsingContext/print)
 
