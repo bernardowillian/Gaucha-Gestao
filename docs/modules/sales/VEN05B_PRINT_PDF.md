@@ -80,7 +80,7 @@ A partir da raiz do repositório, execute a [prova Firefox](../../../tests/integ
 VEN05B_ARTIFACT_DIR=tmp/ven05b-ci01 bash tests/integration/run-sales-print-firefox.sh
 ```
 
-O script inicia um perfil temporário com porta dinâmica (`--remote-debugging-port 0`), espera até 10 s pelo anúncio do Remote Agent e confirma com `ss` que o socket de loopback pertence ao PID iniciado. O teste abre `/session` com limite de 5 s para o handshake e consulta `session.status` no WebSocket que será usado pela própria prova. Em falhas, o log registra a etapa, o trecho final da saída do Firefox e, quando o Node disponibiliza, o status HTTP ou código de rede do handshake. O perfil é descartado ao encerrar a execução.
+O script inicia um perfil temporário com porta dinâmica (`--remote-debugging-port 0`), espera até 15 s pelo anúncio do Remote Agent e confirma com `ss` que o socket de loopback pertence ao PID iniciado. O limite de inicialização dá margem aos 8,6 s observados no runner durante o diagnóstico. O teste abre `/session` com limite de 5 s para o handshake e consulta `session.status` no WebSocket que será usado pela própria prova. Em falhas, o log registra a etapa, o trecho final da saída do Firefox e, quando o Node disponibiliza, o status HTTP ou código de rede do handshake. O perfil é descartado ao encerrar a execução.
 
 As suítes cobrem recortes Stone e Stone + PIX, ranking que continua, 100 unidades × 24 competências, série oculta, tabela diária aberta e recolhida, ausência de movimento e Ctrl+P fora da emissão. O job `action-plans-integration` publica PDFs e páginas renderizadas. A PR registra as versões dos navegadores, a contagem de folhas e os artefatos do SHA em revisão.
 

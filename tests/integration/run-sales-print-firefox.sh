@@ -41,7 +41,8 @@ export MOZ_HEADLESS_HEIGHT=${MOZ_HEADLESS_HEIGHT:-960}
 "$firefox" --headless --no-remote --profile "$profile" --remote-debugging-port 0 about:blank > "$log" 2>&1 &
 firefox_pid=$!
 address=
-for attempt in {1..50}; do
+# O runner levou 8,6 s no ensaio com a configuração original.
+for attempt in {1..75}; do
   if ! kill -0 "$firefox_pid" 2>/dev/null; then
     echo "Firefox (PID $firefox_pid) encerrou antes de anunciar BiDi." >&2
     exit 1
@@ -51,7 +52,7 @@ for attempt in {1..50}; do
   sleep .2
 done
 if [[ ! "$address" =~ ^(127\.0\.0\.1|\[::1\]):([0-9]{1,5})$ ]]; then
-  echo "Firefox (PID $firefox_pid) não anunciou um endpoint BiDi de loopback em 10 s." >&2
+  echo "Firefox (PID $firefox_pid) não anunciou um endpoint BiDi de loopback em 15 s." >&2
   exit 1
 fi
 export VEN05B_FIREFOX_BIDI_HOST=${BASH_REMATCH[1]}
