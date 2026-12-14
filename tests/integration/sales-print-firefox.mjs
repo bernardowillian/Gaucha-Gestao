@@ -9,8 +9,9 @@ import { emptyPrintFixture, globalPrintFixture, scopedPrintFixture } from "../fi
 import { salesPrintScreen, validateSalesPdf } from "./sales-print-pdf.mjs";
 
 const local = process.env.VEN05B_LOCAL_WEB === "gaucha-gestao-local";
+const startupOnly = process.argv[2] === "--startup-only";
 const output = process.env.VEN05B_ARTIFACT_DIR;
-assert.ok(output, "Informe a pasta para as evidências sintéticas");
+if (!startupOnly) assert.ok(output, "Informe a pasta para as evidências sintéticas");
 const host = process.env.VEN05B_FIREFOX_BIDI_HOST ?? "127.0.0.1";
 assert.ok(["127.0.0.1", "[::1]"].includes(host), "O endpoint BiDi deve usar loopback");
 const port = process.env.VEN05B_FIREFOX_BIDI_PORT ?? "9234";
@@ -208,11 +209,14 @@ async function runScenario(name, report, { openDaily = false, hideSeries = false
   }
 }
 
-let server;
-try {
+async function verifyStartup() {
   const { ready } = await send("session.status", {}, 5_000);
   assert.equal(ready, true, "Remote Agent indisponível para criar a sessão BiDi");
   console.log(`WebDriver BiDi pronto em ws://${host}:${port}/session (handshake aceito, session.status ready=true)`);
+}
+
+let server;
+async function runPrintProof() {
   await mkdir(output, { recursive: true });
   if (!local) {
     process.env.VITE_SUPABASE_URL = api;
@@ -234,6 +238,11 @@ try {
   await runScenario("visao-geral-densa", globalPrintFixture(true), { dense: true, openDaily: true, hideSeries: true, minimumPages: 16, maximumPages: 95, capture: true });
   await runScenario("sem-movimento", emptyPrintFixture(), { scoped: true, required: ["Sem movimento no período", "R$ 0,00"] });
   console.log(`Firefox ${capabilities.browserVersion} PASS · A4 paisagem via WebDriver BiDi · 2.400 células do heatmap · autorização sintética, detalhes e séries preservados`);
+}
+
+try {
+  await verifyStartup();
+  if (!startupOnly) await runPrintProof();
 } finally {
   socket.close();
   await server?.close();
