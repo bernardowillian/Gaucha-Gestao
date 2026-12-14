@@ -1,12 +1,12 @@
 // Launcher Linux da prova sintética VEN-05B.
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readlinkSync, rmSync, statSync, statfsSync } from "node:fs";
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readlinkSync, readSync, rmSync, statfsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 const [firefox, mode] = process.argv.slice(2);
-const startupTimeout = 15_000;
+const startupTimeout = 25_000;
 const profile = mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), "ven05b-firefox."));
 const log = join(profile, "firefox.log");
 const metadata = join(profile, "WebDriverBiDiServer.json");
@@ -16,6 +16,17 @@ process.once("SIGTERM", () => interrupted.abort(new Error("Interrompido por SIGT
 
 function read(path) {
   try { return readFileSync(path, "utf8"); } catch { return ""; }
+}
+
+function browserLog() {
+  const fd = openSync(log, "r");
+  try {
+    const bytes = Buffer.alloc(16 * 1024);
+    const size = readSync(fd, bytes);
+    return bytes.toString("utf8", 0, size);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function run(command, args) {
@@ -53,7 +64,7 @@ function ownsSocket(lines, address, pid) {
 }
 
 function diagnostic(stage, pid, elapsed) {
-  const rows = run("ps", ["-eo", "pid=,ppid=,pgid=,state=,time=,rss=,wchan:24=,comm="])
+  const rows = run("ps", ["-eo", "pid=,ppid=,pgid=,state=,rss=,wchan:24=,comm="])
     .trim().split("\n").map(line => line.trim().split(/\s+/));
   const browser = rows.filter(row => row[2] === String(pid)).slice(0, 24);
   const browserPids = new Set(browser.map(row => row[0]));
@@ -63,18 +74,24 @@ function diagnostic(stage, pid, elapsed) {
     return [...line.matchAll(/pid=(\d+),/g)]
       .filter(match => browserPids.has(match[1])).map(match => `${address} PID ${match[1]}`);
   });
-  const output = read(log);
-  const filesystem = statfsSync(profile, { throwIfNoEntry: false });
+  const output = browserLog();
+  const filesystem = statfsSync(profile);
+  const cpuTicks = pid => {
+    const stat = read(`/proc/${pid}/stat`);
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    return [fields[11], fields[12]];
+  };
   const namespace = name => {
     try { return readlinkSync(`/proc/${pid}/ns/${name}`); } catch { return "indisponível"; }
   };
   console.log("Firefox bootstrap", JSON.stringify({
     stage, elapsedMs: Math.round(elapsed()), pid,
-    columns: "PID PPID PGID estado CPU-acumulada RSS-KiB espera comando",
-    processes: browser, sockets, chromiumProcesses: rows.filter(row => /^(chrome|chromium|headless_shell)$/.test(row[7] ?? "")).length,
+    columns: "PID PPID PGID estado RSS-KiB espera comando CPU-ticks-usuário CPU-ticks-kernel",
+    processes: browser.map(row => [...row.slice(0, 6), row.slice(6).join(" "), ...cpuTicks(row[0])]),
+    sockets, chromiumProcesses: rows.filter(row => /^(chrome|chromium|headless_shell)$/.test(row[6] ?? "")).length,
     profile: { present: existsSync(profile), prefs: existsSync(join(profile, "prefs.js")),
       lock: existsSync(join(profile, ".parentlock")), metadata: existsSync(metadata) },
-    log: { bytes: statSync(log, { throwIfNoEntry: false })?.size ?? 0,
+    log: { initialBytesRead: Buffer.byteLength(output),
       headless: output.includes("You are running in headless mode"),
       namespaceEPERM: output.includes("unshare(CLONE_NEWPID): EPERM"),
       announced: Boolean(announcedEndpoint(output)),
@@ -82,7 +99,7 @@ function diagnostic(stage, pid, elapsed) {
       remoteAgentLines: output.match(/RemoteAgent|WebDriver BiDi/g)?.length ?? 0 },
     load: read("/proc/loadavg").split(" ").slice(0, 3),
     memory: read("/proc/meminfo").match(/^MemAvailable:.*$/m)?.[0],
-    freeMiB: filesystem && Math.floor(filesystem.bavail * filesystem.bsize / 2 ** 20),
+    freeMiB: Math.floor(filesystem.bavail * filesystem.bsize / 2 ** 20),
     pressure: Object.fromEntries(["cpu", "memory", "io"].map(name => [name, read(`/proc/pressure/${name}`).split("\n")[0]])),
     namespaces: { pid: namespace("pid"), user: namespace("user") },
     security: read(`/proc/${pid}/status`).match(/^(?:NoNewPrivs|Seccomp):.*$/gm),
@@ -110,7 +127,12 @@ async function stop(browser, exited) {
   signalGroup("SIGTERM");
   await Promise.race([exited, delay(5_000, undefined, { ref: false })]);
   signalGroup("SIGKILL");
-  console.log("Firefox encerrado", JSON.stringify(await exited));
+  const status = await Promise.race([exited, delay(1_000, undefined, { ref: false })]);
+  if (!status) {
+    browser.unref();
+    throw new Error("Firefox ainda presente após o prazo de encerramento");
+  }
+  console.log("Firefox encerrado", JSON.stringify(status));
 }
 
 let browser, exited, result, client;
@@ -134,13 +156,13 @@ try {
     closeSync(logFd);
   }
 
-  const samples = [1_000, 5_000, 10_000];
+  const samples = [1_000, 5_000, 10_000, 15_000, 20_000];
   let owned;
   while (elapsed() < startupTimeout) {
     interrupted.signal.throwIfAborted();
     if (result) throw new Error(`Firefox encerrou antes do BiDi: ${JSON.stringify(result)}`);
     const published = publishedEndpoint();
-    const announced = announcedEndpoint(read(log));
+    const announced = announcedEndpoint(browserLog());
     if (published && announced && published.address !== announced.address) {
       throw new Error("O arquivo do perfil e o anúncio BiDi divergem");
     }

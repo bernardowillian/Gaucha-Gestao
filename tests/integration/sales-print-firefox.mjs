@@ -209,12 +209,6 @@ async function runScenario(name, report, { openDaily = false, hideSeries = false
   }
 }
 
-async function verifyStartup() {
-  const { ready } = await send("session.status", {}, 5_000);
-  assert.equal(ready, true, "Remote Agent indisponível para criar a sessão BiDi");
-  console.log(`WebDriver BiDi pronto em ws://${host}:${port}/session (handshake aceito, session.status ready=true)`);
-}
-
 let server;
 async function runPrintProof() {
   await mkdir(output, { recursive: true });
@@ -241,7 +235,9 @@ async function runPrintProof() {
 }
 
 try {
-  await verifyStartup();
+  const { ready } = await send("session.status", {}, 5_000);
+  assert.equal(ready, true, "Remote Agent indisponível para criar a sessão BiDi");
+  console.log(`WebDriver BiDi pronto em ws://${host}:${port}/session (handshake aceito, session.status ready=true)`);
   if (!startupOnly) await runPrintProof();
 } finally {
   socket.close();
