@@ -204,6 +204,10 @@ jobs:
           "$SAT02_PYTHON" -m pip check
           "$SAT02_PYTHON" -B -m unittest discover -s apps/satisfaction
           node tests/integration/sat02.mjs "$GG_IDENTITY_CI_PROJECT"
+      - name: SAT-04 no mesmo Compose descartável
+        env:
+          SAT04_PYTHON: ${{ runner.temp }}/sat02-venv/bin/python
+        run: node tests/integration/sat04.mjs "$GG_IDENTITY_CI_PROJECT"
       - name: Remover exclusivamente o Compose descartável da CI
         if: always()
         shell: bash

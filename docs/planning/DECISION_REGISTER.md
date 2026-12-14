@@ -42,7 +42,7 @@ O mantenedor aprovou a SAT-01 em **11/12/2026** no brief da SAT-02. O [contrato 
 
 O aceite específico de 11/12/2026 autoriza unicamente leitura autenticada de PDFs sintéticos de `satisfaction-sat02` no ingresso estrito GG-05B, no DEV pessoal e na CI. O acesso preserva a autorização atual e o escopo por unidade. A SAT-02 foi homologada no notebook e integrada pela [PR #145](https://github.com/bernardowillian/Gaucha-Gestao/pull/145). A autorização tem recorte próprio e D01 permanece vigente. [Fronteira de Storage da prova](../modules/satisfaction/CONTRACT.md#storage-arquivamento-e-transferência).
 
-Em 11/12/2026, o mantenedor aprovou a reorganização da [sequência SAT-03 a SAT-11](../modules/satisfaction/CONTRACT.md#planejamento-aprovado) no [aceite da SAT-02](https://github.com/bernardowillian/Gaucha-Gestao/pull/145#issuecomment-7622795067). O brief SAT-03 autorizou o recorte interno de código próprio e a verificação sintética. A abertura de SAT-04 e os gates operacionais seguem com aceites próprios.
+Em 11/12/2026, o mantenedor aprovou a reorganização da [sequência SAT-03 a SAT-11](../modules/satisfaction/CONTRACT.md#planejamento-aprovado) no [aceite da SAT-02](https://github.com/bernardowillian/Gaucha-Gestao/pull/145#issuecomment-7622795067). O brief SAT-03 autorizou o recorte interno de código próprio e a verificação sintética. O mantenedor aprovou e integrou a [PR #146](https://github.com/bernardowillian/Gaucha-Gestao/pull/146) no SHA `a36fe355ef10bbf84e88dc2ac5e5a895a1500c5d`. O brief SAT-04 autorizou a [fundação PostgreSQL](../modules/satisfaction/SAT04_POSTGRESQL.md) para DEV pessoal e CI descartável. A revisão técnica, a homologação do mantenedor e os gates operacionais têm aceites próprios.
 
 ## Planos de Ação
 

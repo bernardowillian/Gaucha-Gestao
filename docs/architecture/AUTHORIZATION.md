@@ -38,6 +38,10 @@ Uma pessoa pode ter Qualidade em uma unidade e Vendas em outra. Cada operação 
 | Comunicados · `announcements.notice.manage` | Gestão global explícita em Platform Administrator ou Gestor de Comunicados. Perfil ativo com acesso à aplicação pode ler publicados durante a vigência, inclusive sem papel operacional. | RPCs e tabelas privadas. Escrita versionada e auditada. [Contrato](../modules/announcements/ADMINISTRATION_V1.md) · [Validação local datada](../history/modules/announcements/LOCAL_VALIDATION_20261105.md). |
 | Relatos · `feedback.report.read` | Envio com autoria da sessão ativa. Leitura administrativa exige atribuição atual de Platform Administrator global. O catálogo restringe delegação da capacidade. | RPCs e bucket privado, com [ingresso estrito de anexos](SECURITY.md#storage-privado-e-miniaturas). [Contrato GG-11](../modules/feedback/FEEDBACK_V1.md). |
 
+### Candidata Pesquisa de Satisfação
+
+No perfil Identity estrito da SAT-04, Viewer lê e Manager opera conforme capacidade e unidade. O Platform Administrator usa uma atribuição expressa. O esquema privado mantém RLS e os clientes usam apenas RPCs dedicadas. [Matriz da candidata SAT-04](../modules/satisfaction/SAT04_POSTGRESQL.md#autorização-e-fronteira)
+
 ## Perfis institucionais de Vendas — GG-04
 
 | Capacidade | Sales Manager (`sales_manager`) | Sales Viewer (`sales_viewer`) | Platform Administrator |

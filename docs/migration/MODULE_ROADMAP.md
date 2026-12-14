@@ -22,7 +22,7 @@ A prioridade da Curva ABC foi antecipada em 19/10, antes da integração da PR #
 | Domínio | Situação na plataforma | Dependência de descoberta |
 | --- | --- | --- |
 | **Registros ISO / Propostas ISO** | Planejado | Identificar domínio real e dono da informação (D11), fluxos, nomenclatura e política de dados. |
-| **Pesquisa de Satisfação** | SAT-01 aprovada, SAT-02 homologada e integrada. SAT-03 em revisão para incorporação de código testável. | [Planejamento SAT-03 a SAT-11](../modules/satisfaction/CONTRACT.md#planejamento-aprovado) · [Inventário SAT-03](../modules/satisfaction/SAT03_INCORPORATION.md). Uso operacional tem aceite próprio. |
+| **Pesquisa de Satisfação** | SAT-01 aprovada, SAT-02 homologada e integrada. SAT-03 aprovada e integrada. SAT-04 candidata à validação sintética do domínio PostgreSQL. | [Planejamento SAT-03 a SAT-11](../modules/satisfaction/CONTRACT.md#planejamento-aprovado) · [Inventário SAT-03](../modules/satisfaction/SAT03_INCORPORATION.md) · [Modelo SAT-04](../modules/satisfaction/SAT04_POSTGRESQL.md). Uso operacional tem aceite próprio. |
 | **Frota** | Planejada | Confirmar sistema-fonte, estágio do legado, responsáveis, escopo de manutenção e integrações. |
 | **Planejado × Realizado** | Planejado | Validar fontes, fórmulas, competência, precisão, versões e reconciliação. |
 | **ERP de Contratos** | Planejado | Inventário funcional, classificação de dados e anexos, recuperação independente do legado e autorização operacional própria. |

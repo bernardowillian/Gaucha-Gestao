@@ -24,9 +24,9 @@
 
 A integração Auditorias → Planos de Ação usa contrato de origem. Cada módulo consulta referências organizacionais e autorizações no Core. Auditorias de Qualidade e `core.system_audit_log` são domínios distintos. Veja [contratos da API](API_CONTRACTS.md) e [roadmap de módulos futuros](../migration/MODULE_ROADMAP.md).
 
-## Pesquisa de Satisfação — SAT-02 integrada e candidata SAT-03
+## Pesquisa de Satisfação — SAT-02 e SAT-03 integradas, candidata SAT-04
 
-A [prova sintética](../modules/satisfaction/CONTRACT.md) usa [FastAPI local](../../apps/satisfaction/main.py), RPCs autenticadas, schema privado `satisfaction` e um bucket de PDFs de teste. [Persistência](../../supabase/migrations/20261211160000_sat02_authority_probe.sql) · [Storage](../../supabase/migrations/20261211160100_sat02_private_document.sql) · [Procedimento e escopo de validação](../modules/satisfaction/VALIDATION.md). A [candidata SAT-03](../modules/satisfaction/SAT03_INCORPORATION.md) testa o motor OMR, renderização PDF, agregador de votos e funções de apresentação. A integração das jornadas e a persistência do domínio têm fases próprias.
+A [prova sintética](../modules/satisfaction/CONTRACT.md) usa [FastAPI local](../../apps/satisfaction/main.py), RPCs autenticadas, schema privado `satisfaction` e um bucket de PDFs de teste. [Persistência](../../supabase/migrations/20261211160000_sat02_authority_probe.sql) · [Storage](../../supabase/migrations/20261211160100_sat02_private_document.sql) · [Procedimento e escopo de validação](../modules/satisfaction/VALIDATION.md). A [SAT-03](../modules/satisfaction/SAT03_INCORPORATION.md) integrou o motor OMR, a renderização PDF, o agregador de votos e funções de apresentação em suítes isoladas. A [SAT-04](../modules/satisfaction/SAT04_POSTGRESQL.md) acrescenta as migrations [de domínio](../../supabase/migrations/20261211192648_sat04_domain.sql) e [de RPCs](../../supabase/migrations/20261211192651_sat04_rpc.sql) e [de revisão e conferência](../../supabase/migrations/20261211194944_sat04_review_semantics.sql). A [suíte SAT-04](../../tests/integration/sat04.mjs) usa Identity, PostgREST e PostgreSQL. As jornadas operacionais têm fases próprias.
 
 ## Rastreabilidade do DDL
 

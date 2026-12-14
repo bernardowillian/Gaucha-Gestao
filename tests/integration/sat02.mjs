@@ -229,7 +229,8 @@ try {
     and not has_function_privilege('anon','public.sat02_update(uuid,integer,integer)','EXECUTE')
     and not has_function_privilege('service_role','public.sat02_update(uuid,integer,integer)','EXECUTE')
     and (select count(*) = 2 from pg_class c join pg_namespace n on c.relnamespace=n.oid
-      where n.nspname='satisfaction' and c.relkind='r' and c.relrowsecurity
+      where n.nspname='satisfaction' and c.relname in ('probe_researches','probe_changes')
+        and c.relkind='r' and c.relrowsecurity
         and c.relowner <> 'satisfaction_probe_executor'::regrole)
     and (select count(*) = 2 from pg_proc p where p.proname in ('sat02_read','sat02_update')
       and p.prosecdef and p.proconfig @> array['search_path=""']

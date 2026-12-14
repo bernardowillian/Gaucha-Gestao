@@ -58,6 +58,10 @@ Este quadro não lista **todas** as RPCs existentes no PostgreSQL e não deve se
 
 `confirm_source_upload` confere metadados de existência/tamanho/MIME do objeto. O SHA-256 registrado é **informado pelo cliente** e **não é recalculado pelo servidor sobre os bytes físicos**. `publish_revision` revalida payload, somas, regras e `content_hash`, mas não comprova relação entre payload e bytes XLSX. `record_file_check` registra conferência posterior executada pelo navegador. O parser no browser também bloqueia casos que não estão estritamente equivalentes no SQL (ex.: competência não encerrada). Não descrever esse desenho como verificação antecipada criptográfica do XLSX; ver [THREAT_MODEL](THREAT_MODEL.md).
 
+## Pesquisa de Satisfação no DEV
+
+A prova SAT-02 usa FastAPI local e encaminha ao PostgREST o JWT do titular. A candidata SAT-04 usa RPC/REST diretamente para a demonstração sintética com Identity estrito. O contrato relaciona as operações, versões, filtros e a consulta de contagens. [SAT-02](../modules/satisfaction/CONTRACT.md#rotas-da-prova-no-dev) · [SAT-04](../modules/satisfaction/SAT04_POSTGRESQL.md#rpcs-e-homologação-assistida)
+
 ## Prova de contrato
 
 Fontes: [AUTHORIZATION](AUTHORIZATION.md), [DATA_MODEL](DATA_MODEL.md), [IMPLEMENTATION_MAP](IMPLEMENTATION_MAP.md), [STACK_INTEGRATION](STACK_INTEGRATION.md) e migrations em supabase/migrations. Regressões atuais incluem tests/database.test.ts, tests/authorization.test.ts e tests/integration/{audit,action-plans,evidence,reporting,core-security-matrix,unit-cover}.mjs. Teste executado em CI efêmera não prova produção.
