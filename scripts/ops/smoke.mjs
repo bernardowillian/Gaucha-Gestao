@@ -106,6 +106,12 @@ try {
     ['private.bound_technical_session_live(uuid,uuid,boolean)', 'satisfaction_session_executor'],
     ['private.sat05_unit_active(uuid,boolean)', 'satisfaction_session_executor'],
     ['private.sat05_origin_active(uuid,uuid,text,boolean)', 'satisfaction_session_executor'],
+    ['private.sat05_lock_authority()', 'satisfaction_session_executor'],
+    ['private.sat05_serialize_core_authority()', 'satisfaction_session_executor'],
+    ['private.sat05_refresh_core_authority()', 'satisfaction_session_executor'],
+    ['private.sat05_capture_authority(uuid,uuid,text)', 'satisfaction_session_executor'],
+    ['private.sat05_authority_matches(uuid,uuid,text,bigint)', 'satisfaction_session_executor'],
+    ['private.sat05_lock_job_authority(uuid,uuid,text,bigint)', 'satisfaction_session_executor'],
   ]);
   for (const routine of ownership.functions) {
     const expected = sat05Owners.get(routine.name);
