@@ -197,11 +197,14 @@ def page_result(result, page):
     rows = result.get("rows")
     reason = result.get("reason_code")
     raster = result.get("raster_sha256")
+    comment = result.get("comment_status")
     if reason is not None and (not isinstance(reason, str) or len(reason) > 80):
         raise WorkError("malformed")
     if raster is not None and (
         not isinstance(raster, str) or not re.fullmatch(r"[a-f0-9]{64}", raster)
     ):
+        raise WorkError("malformed")
+    if comment not in (None, "none", "possible", "unreadable"):
         raise WorkError("malformed")
     if rows is None:
         if "geometry" in result:
@@ -224,7 +227,7 @@ def page_result(result, page):
         "status": state,
         "reason": reason,
         "raster_sha256": raster,
-        "comment_status": result.get("comment_status"),
+        "comment_status": comment,
         "rows": [],
     }
 
@@ -237,7 +240,7 @@ def answer_result(row, indicator):
     if (
         state not in ANSWER_STATES
         or suggested is not None
-        and suggested not in OPTIONS
+        and (not isinstance(suggested, str) or suggested not in OPTIONS)
         or state == "valid"
         and suggested is None
         or not isinstance(confirmed, list)

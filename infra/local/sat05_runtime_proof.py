@@ -119,10 +119,10 @@ def multipart(pdfs):
     return body, f"multipart/form-data; boundary={boundary}"
 
 
-def upload(research, token, pdfs, key):
+def upload(research, token, pdfs, key, *, version=1):
     body, content_type = multipart(pdfs)
     result = http(f"/api/satisfaction/v1/researches/{research}/uploads", method="POST", token=token, payload=body,
-                  headers={"Content-Type": content_type, "If-Match": "1", "Idempotency-Key": key})
+                  headers={"Content-Type": content_type, "If-Match": str(version), "Idempotency-Key": key})
     return result, len(body)
 
 
@@ -184,25 +184,45 @@ def assert_storage_boundary(doc, token, technical_token):
     objects = "/storage/v1/object"
     key = f"satisfaction-originals/{doc}.pdf"
     authenticated = f"{objects}/authenticated/{key}"
-    for method, path in (
-        ("GET", f"{objects}/public/{key}"),
-        ("GET", f"{objects}/{key}"),
-        ("GET", authenticated + "?download=1"),
-        ("GET", authenticated.replace(".pdf", "%2epdf")),
-        ("HEAD", authenticated),
-        ("POST", f"{objects}/list/satisfaction-originals"),
-        ("POST", f"{objects}/sign/{key}"),
-        ("POST", f"{objects}/{key}"),
-        ("PUT", f"{objects}/{key}"),
-        ("DELETE", f"{objects}/{key}"),
+    for method, path, label in (
+        ("GET", f"{objects}/public/{key}", "GET público"),
+        ("GET", f"{objects}/{key}", "GET por alias sem authenticated"),
+        ("GET", authenticated + "?download=1", "GET com query"),
+        ("GET", authenticated.replace(".pdf", "%2epdf"), "GET com escape"),
+        ("HEAD", authenticated, "HEAD"),
+        ("POST", f"{objects}/list/satisfaction-originals", "listagem"),
+        ("POST", f"{objects}/sign/{key}", "assinatura"),
+        ("POST", f"{objects}/{key}", "POST"),
+        ("PUT", f"{objects}/{key}", "PUT"),
+        ("DELETE", f"{objects}/{key}", "DELETE"),
     ):
-        denied(http(path, method=method, token=token), f"fronteira de Storage ({method})")
+        denied(http(path, method=method, token=token), f"fronteira de Storage ({label})")
     denied(http(authenticated), "leitura sem sessão")
     denied(http(authenticated, token=technical_token), "leitura pública com sessão de serviço")
     denied(http(authenticated, token=token, headers={"Range": "bytes=0-1"}), "leitura parcial no proxy")
     denied(http(f"{objects}/authenticated/satisfaction-originals/{uuid4()}.pdf", token=token),
            "leitura de UUID sem vínculo")
     print("PASS SAT-05 Storage: acesso público, assinatura, listagem, aliases, mutações e URL técnica negados.")
+
+
+def assert_human_boundary(project, manager, unit, research, doc, token, pdf):
+    counter = f"select count(*) from satisfaction_control.operations where research_id='{research}'"
+    previous = sql(project, counter)
+    for supplied, phase in ((None, "JWT ausente"), (token.rsplit(".", 1)[0] + ".invalid", "JWT alterado")):
+        denied(upload(research, supplied, [pdf], str(uuid4()))[0], phase)
+    denied(upload(str(uuid4()), token, [pdf], str(uuid4()))[0], "pesquisa fora do vínculo")
+    expect(upload(research, token, [pdf], str(uuid4()), version=2)[0], 409, "versão de pesquisa divergente")
+    assignment = f"user_id='{manager}' and unit_id='{unit}'"
+    sql(project, f"update core.user_role_assignments set role_id=(select id from core.roles where key='satisfaction_viewer') where {assignment}")
+    try:
+        denied(upload(research, token, [pdf], str(uuid4()))[0], "ingestão por Viewer da unidade")
+        expect(http(f"/storage/v1/object/authenticated/satisfaction-originals/{doc}.pdf", token=token),
+               200, "leitura própria por Viewer da unidade")
+    finally:
+        sql(project, f"update core.user_role_assignments set role_id=(select id from core.roles where key='satisfaction_manager') where {assignment}")
+    if sql(project, counter) != previous:
+        raise SystemExit("SAT-05 runtime: chamadas recusadas abriram operação de ingestão.")
+    print("PASS SAT-05 humana: Viewer pôde ler, e perfil, JWT e versão inválidos foram recusados sem abrir ingestão.")
 
 
 def assert_hba(project, credentials):
@@ -385,8 +405,8 @@ def verify_runtime(project, credentials, technical):
         }), 200, "sessão humana")
         token = json.loads(result)["access_token"]
         pdf = fixture_pdf(project)
-        attachment = subprocess.Popen(["docker", "attach", "--no-stdout", "--no-stderr", "--sig-proxy=false",
-                                       f"{project}-satisfaction-worker-1"], stdin=subprocess.PIPE)
+        attachment = subprocess.Popen(["docker", "attach", "--sig-proxy=false", f"{project}-satisfaction-worker-1"],
+                                      stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         attachment.stdin.write(worker_tokens + b"\n")
         attachment.stdin.close()
         assert_hba(project, credentials)
@@ -433,12 +453,14 @@ def verify_runtime(project, credentials, technical):
         if not evidence.startswith(b"\x89PNG\r\n\x1a\n"):
             raise SystemExit("SAT-05 runtime: evidência fora do formato PNG.")
         print("PASS SAT-05 runtime: PDF integral, deduplicação, fila, worker, oito respostas e evidência PNG autorizada.")
+        assert_human_boundary(project, manager, unit, research, doc, token, pdf)
         assert_durable_debit(project, research, token)
         assert_capacity(project, research, token, pdf)
         assert_revocation(project, technical_id, session)
     finally:
-        if attachment is not None:
-            attachment.terminate()
+        if attachment is not None and attachment.poll() is None:
+            # Encerra o cliente attach local. O Compose descarta o worker no fim do ensaio.
+            attachment.kill()
             attachment.wait(timeout=10)
         sql(project, f"""begin;
           update satisfaction_control.settings set enabled=false;

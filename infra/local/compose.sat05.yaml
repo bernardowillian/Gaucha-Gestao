@@ -27,6 +27,7 @@ services:
   kong:
     environment:
       GG_SAT05_INGRESS: "true"
+      KONG_NGINX_PROXY_INCLUDE: /gg/kong-sat05-proxy.conf
     networks: [default, sat05-http]
   satisfaction-upload:
     <<: *sat05-service
