@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import signal
@@ -47,6 +48,17 @@ def test_preflight_checks_the_trailer_and_dimensions_of_every_page(tmp_path):
     assert "error" in isolated_pdf.read_isolated(source, 0)
     source.write_bytes(pdf_bytes([form(), form()], sizes=[(600, 800), (35, 800)]))
     assert isolated_pdf.read_isolated(source, 0)["reason_code"] == "render"
+
+
+@linux
+def test_isolated_evidence_can_be_returned_as_png(tmp_path):
+    source = tmp_path / "entrada.pdf"
+    source.write_bytes(pdf_bytes([form(comment=True)]))
+    result = isolated_pdf.read_isolated(source, 1, png_evidence=True)
+    assert base64.b64decode(result["rows"][0]["crop"], validate=True).startswith(
+        b"\x89PNG\r\n\x1a\n"
+    )
+    assert base64.b64decode(result["comment_crop"], validate=True).startswith(b"\x89PNG\r\n\x1a\n")
 
 
 PROBE = """

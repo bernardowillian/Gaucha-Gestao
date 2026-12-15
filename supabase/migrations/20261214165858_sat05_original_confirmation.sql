@@ -80,6 +80,7 @@ begin
   if session_user <> 'satisfaction_ingest_login' or not found or not satisfaction_control.runtime_enabled()
       or v_operation.expires_at <= pg_catalog.clock_timestamp() or v_operation.closed_at is not null
       or not private.sat05_unit_active(v_operation.unit_id)
+      or not private.sat05_origin_active(v_operation.actor_id,v_operation.unit_id,'satisfaction.document.ingest',false)
       or v_operation.generation is distinct from private.identity_application_generation(v_operation.actor_id, v_operation.session_id) then
     raise exception 'Abertura indisponível' using errcode = '42501';
   end if;

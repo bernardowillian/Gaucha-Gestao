@@ -43,12 +43,24 @@ services:
     command: [python, -m, uvicorn, 'sat05_transfer:app', --host, 172.30.248.3, --port, '8080', --limit-concurrency, '8', --timeout-keep-alive, '3', --no-access-log]
     environment:
       SAT05_AUTH_ISSUER: http://127.0.0.1:${GG_API_PORT:-54321}/auth/v1
+      SAT05_CONSUMERS: "${SAT05_CONSUMERS:-}"
     secrets: [sat05_transfer_password]
     tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=144m,mode=1777']
     networks:
       default:
       sat05-runtime:
         ipv4_address: 172.30.248.3
+  satisfaction-worker:
+    <<: *sat05-service
+    stdin_open: true
+    command: [python, -m, sat05_worker]
+    environment:
+      SAT05_CONSUMER_ROLE: "${SAT05_CONSUMER_ROLE:-satisfaction_consumer_local}"
+    secrets: [sat05_worker_password]
+    tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=96m,mode=1777']
+    networks:
+      sat05-runtime:
+        ipv4_address: 172.30.248.4
 
 networks:
   sat05-runtime:
@@ -75,3 +87,5 @@ secrets:
     file: "${SAT05_INGEST_PASSWORD_FILE:?caminho privado da senha SQL de ingestão}"
   sat05_transfer_password:
     file: "${SAT05_TRANSFER_PASSWORD_FILE:?caminho privado da senha SQL de transferência}"
+  sat05_worker_password:
+    file: "${SAT05_WORKER_PASSWORD_FILE:?caminho privado da senha SQL do consumidor}"

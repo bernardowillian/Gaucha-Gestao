@@ -26,7 +26,7 @@ class IsolatedPdfError(Exception):
     """Falha de confinamento, execução ou transporte da leitura."""
 
 
-def read_isolated(source: Path, page: int) -> dict:
+def read_isolated(source: Path, page: int, *, png_evidence: bool = False) -> dict:
     """Lê a contagem (página zero) ou o resultado bruto de uma página, sem promovê-lo."""
     source = source.resolve(strict=True)
     if type(page) is not int or not 0 <= page <= MAX_PAGES:
@@ -36,7 +36,16 @@ def read_isolated(source: Path, page: int) -> dict:
     with tempfile.TemporaryFile() as output:
         try:
             result = subprocess.run(
-                [sys.executable, "-I", "-S", "-B", str(MODULE), str(source), str(page)],
+                [
+                    sys.executable,
+                    "-I",
+                    "-S",
+                    "-B",
+                    str(MODULE),
+                    str(source),
+                    str(page),
+                    "png" if png_evidence else "legacy",
+                ],
                 stdin=subprocess.DEVNULL,
                 stdout=output,
                 stderr=subprocess.DEVNULL,
@@ -240,8 +249,38 @@ def read_child(source: Path, page: int) -> dict:
     return run(source, page) if page else inspect_document(source)
 
 
+def encode_png_evidence(result: dict) -> dict:
+    import base64
+
+    import cv2
+    import numpy
+
+    def convert(encoded):
+        if not encoded:
+            return None
+        raster = cv2.imdecode(
+            numpy.frombuffer(base64.b64decode(encoded, validate=True), dtype=numpy.uint8),
+            cv2.IMREAD_COLOR,
+        )
+        if raster is None or raster.shape[0] * raster.shape[1] > 4_000_000:
+            raise ValueError("Evidência OMR inválida.")
+        success, png = cv2.imencode(".png", raster)
+        if not success or png.nbytes > 16 * 1024 * 1024:
+            raise ValueError("Evidência OMR acima do limite.")
+        return base64.b64encode(png.tobytes()).decode("ascii")
+
+    for row in result.get("rows", []):
+        row["crop"] = convert(row.get("crop"))
+    if "comment_crop" in result:
+        result["comment_crop"] = convert(result["comment_crop"])
+    return result
+
+
 if __name__ == "__main__":
     input_pdf = Path(sys.argv[1])
     confine(input_pdf)
     load_domain()
-    print(json.dumps(read_child(input_pdf, int(sys.argv[2])), allow_nan=False, ensure_ascii=True))
+    result = read_child(input_pdf, int(sys.argv[2]))
+    if sys.argv[3] == "png" and "rows" in result:
+        result = encode_png_evidence(result)
+    print(json.dumps(result, allow_nan=False, ensure_ascii=True))

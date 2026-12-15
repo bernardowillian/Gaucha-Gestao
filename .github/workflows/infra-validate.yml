@@ -37,6 +37,9 @@ jobs:
           if bash scripts/ops/apply-migrations.sh; then
             echo 'Migrations accepted an implicit target' >&2; exit 1
           fi
+          if python3 -B infra/local/apply-sat05-acl.py --project production; then
+            echo 'A migration privilegiada aceitou um destino proibido' >&2; exit 1
+          fi
       - name: Validate Compose template without logging configuration
         shell: bash
         run: |
@@ -109,6 +112,7 @@ jobs:
           if bash scripts/ops/apply-migrations.sh --environment ci --env-file "$RUNNER_TEMP/gaucha-infra.env" --project "$INFRA_PROJECT" --database postgres; then
             echo 'Migrations accepted a populated target' >&2; exit 1
           fi
+          python3 -B infra/local/apply-sat05-acl.py --project "$INFRA_PROJECT"
           # Final readiness includes REST, with exactly the configured app schemas.
           docker compose --env-file "$RUNNER_TEMP/gaucha-infra.env" -p "$INFRA_PROJECT" -f infra/supabase/docker-compose.yml up -d --wait --wait-timeout 180
       - name: Healthcheck mandatory services and data paths
@@ -214,6 +218,8 @@ jobs:
         run: |
           docker exec -i "$GG_IDENTITY_CI_PROJECT-db-1" psql -XqAt -U supabase_admin -d postgres \
             < tests/integration/sat05-ledger.sql
+      - name: Isolamento de rede SAT-05 com logins desabilitados
+        run: python3 -B infra/local/rehearse-sat05-network.py
       - name: Remover exclusivamente o Compose descartável da CI
         if: always()
         shell: bash
@@ -252,6 +258,6 @@ jobs:
         run: |
           set -euo pipefail
           tests_python="$RUNNER_TEMP/satisfaction-tests/bin/python"
-          "$tests_python" -B -m ruff check satisfaction_domain tests sat05_upload.py sat05_transfer.py
-          "$tests_python" -B -m ruff format --check satisfaction_domain tests sat05_upload.py sat05_transfer.py
+          "$tests_python" -B -m ruff check satisfaction_domain tests sat05_upload.py sat05_transfer.py sat05_worker.py
+          "$tests_python" -B -m ruff format --check satisfaction_domain tests sat05_upload.py sat05_transfer.py sat05_worker.py
           "$tests_python" -B -m pytest -W error

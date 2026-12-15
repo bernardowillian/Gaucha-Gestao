@@ -30,7 +30,7 @@ select not body_started as repeat_no_body from public.sat05_begin(:'research',1,
 \endif
 reset role;
 set session authorization satisfaction_ingest_login;
-select satisfaction_ingest.seal_validated_file(:'operation_id',1,3,1,decode(repeat('ab',32),'hex')) as file \gset
+select satisfaction_ingest.seal_validated_file(:'operation_id',1,3,2,decode(repeat('ab',32),'hex')) as file \gset
 select satisfaction_ingest.seal_validated_file(:'operation_id',2,3,1,decode(repeat('ab',32),'hex')) as duplicate_file \gset
 reset session authorization;
 set local role authenticated;
@@ -75,7 +75,7 @@ select public.sat05_confirm(:'operation_id',:'file') = :'file'::uuid as confirme
 \endif
 reset role;
 select (select count(*) from satisfaction_control.jobs where document_id = :'file') = 1
-  and (select count(*) from satisfaction.pages where document_id = :'file') = 1 as one_job \gset
+  and (select count(*) from satisfaction.pages where document_id = :'file') = 2 as one_job \gset
 \if :one_job
 \else
   do $$ begin raise exception 'Fila e páginas divergentes'; end $$;
@@ -88,6 +88,58 @@ insert into auth.sessions(id,user_id) values (:'technical_session',:'technical')
 select satisfaction_control.register_consumer(:'technical',:'worker',:'unit') as registered \gset
 grant usage on schema satisfaction_work to :"worker";
 grant execute on function satisfaction_work.claim(), satisfaction_work.renew(uuid,bigint) to :"worker";
+select set_config('sat05_fixture.worker',:'worker',true) as tested_worker \gset
+do $$
+declare
+  v_role record;
+  v_actual oid[];
+  v_expected oid[];
+begin
+  for v_role in select * from pg_roles
+    where rolname in ('satisfaction_ingest_login','satisfaction_transfer_login',current_setting('sat05_fixture.worker'))
+  loop
+    if v_role.rolcanlogin or v_role.rolconnlimit <> 2 or v_role.rolinherit
+        or v_role.rolsuper or v_role.rolcreaterole or v_role.rolcreatedb or v_role.rolreplication or v_role.rolbypassrls
+        or exists (select 1 from pg_auth_members m where m.member=v_role.oid)
+        or has_database_privilege(v_role.oid,current_database(),'CREATE')
+        or exists (select 1 from pg_namespace n where n.nspname !~ '^pg_temp_' and has_schema_privilege(v_role.oid,n.oid,'CREATE')) then
+      raise exception 'Atributo, membership ou criação de schema indevida';
+    end if;
+    if exists (
+      select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace
+      where n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+        and has_schema_privilege(v_role.oid,n.oid,'USAGE') and case when c.relkind='S'
+          then has_sequence_privilege(v_role.oid,c.oid,'USAGE,SELECT,UPDATE')
+          when c.relkind in ('r','v','m','f','p') then
+            has_table_privilege(v_role.oid,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+            or has_any_column_privilege(v_role.oid,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
+          else false end
+    ) then raise exception 'Grants diretos de dados indevidos'; end if;
+    select array_agg(p.oid order by p.oid) into v_actual
+      from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+      where n.nspname not in ('pg_catalog','information_schema')
+        and has_schema_privilege(v_role.oid,n.oid,'USAGE') and has_function_privilege(v_role.oid,p.oid,'EXECUTE');
+    v_expected := case v_role.rolname
+      when 'satisfaction_ingest_login' then array[
+        'satisfaction_ingest.seal_validated_file(uuid,integer,integer,integer,bytea)'::regprocedure,
+        'satisfaction_ingest.record_verified_object(uuid,uuid,uuid,uuid,text,integer,bytea)'::regprocedure]::oid[]
+      when 'satisfaction_transfer_login' then array[
+        'satisfaction_transfer.authorize_transfer(uuid,uuid,text,text,text,uuid,uuid)'::regprocedure]::oid[]
+      else array['satisfaction_work.claim()'::regprocedure,'satisfaction_work.renew(uuid,bigint)'::regprocedure,
+        'satisfaction_work.plan_evidence(uuid,bigint,integer,text,text,text,integer,bytea)'::regprocedure,
+        'satisfaction_work.complete(uuid,bigint,jsonb)'::regprocedure,
+        'satisfaction_work.fail(uuid,bigint,text)'::regprocedure]::oid[] end;
+    if v_actual is distinct from (select array_agg(x order by x) from unnest(v_expected) x) then
+      raise exception 'Assinaturas de aplicação efetivas divergentes para %',v_role.rolname;
+    end if;
+    if exists (
+      select 1 from pg_proc p where p.pronamespace='pg_catalog'::regnamespace
+        and p.proname in ('lo_create','lo_creat','lo_from_bytea','lo_import','pg_logical_emit_message')
+        and has_function_privilege(v_role.oid,p.oid,'EXECUTE')
+    ) then raise exception 'Acesso indevido à criação de Large Objects ou mensagens no WAL'; end if;
+  end loop;
+end $$;
+\echo PASS SAT-05 ACLs: três perfis efetivos, sem grants de dados, escrita de Large Objects ou emissão no WAL.
 select satisfaction_control.bind_consumer(:'technical',:'technical_session',1) as bound \gset
 set session authorization :"worker";
 select attempt_id, fence from satisfaction_work.claim() \gset
@@ -109,5 +161,55 @@ select satisfaction_work.renew(:'attempt_id',:fence) is null as denied \gset
   do $$ begin raise exception 'Conexão antiga conservou autoridade'; end $$;
 \endif
 reset session authorization;
-\echo PASS SAT-05 ledger: abertura única, selo, reserva, débito, recibo, fila, lease e negação após revogação sintética.
+select gen_random_uuid() as next_session \gset
+insert into auth.sessions(id,user_id) values (:'next_session',:'technical');
+select satisfaction_control.bind_consumer(:'technical',:'next_session',2) as rebound \gset
+update satisfaction_control.attempts set expires_at=clock_timestamp()-interval '1 second' where id=:'attempt_id';
+select jsonb_build_object(
+  'pages',jsonb_build_array(jsonb_build_object('page',1,'status','recognized','algorithm','omr-2.5.0-hibrido-rc.2',
+    'raster_sha256',repeat('cd',32),'comment_status','none','rows',
+    (select jsonb_agg(jsonb_build_object('indicator',code,'state','blank','confirmed','[]'::jsonb) order by ordinal)
+      from satisfaction.indicators)),
+    jsonb_build_object('page',2,'status','geometry','algorithm','omr-2.5.0-hibrido-rc.2','reason','columns')),
+  'evidence','[]'::jsonb
+) as synthetic_result \gset
+set session authorization :"worker";
+select attempt_id as next_attempt, fence as next_fence from satisfaction_work.claim() \gset
+select satisfaction_work.complete(:'next_attempt',:next_fence,:'synthetic_result') as promoted \gset
+\if :promoted
+\else
+  do $$ begin raise exception 'Promoção sintética indisponível'; end $$;
+\endif
+reset session authorization;
+set constraints all immediate;
+select count(*) = 8 as atomic_answers from satisfaction.forms f join satisfaction.answers a on a.form_id=f.id
+  where f.document_id=:'file' \gset
+\if :atomic_answers
+\else
+  do $$ begin raise exception 'Promoção parcial das respostas'; end $$;
+\endif
+set constraints all deferred;
+select gen_random_uuid() as recover,gen_random_uuid() as undo,
+  jsonb_object_agg(code,jsonb_build_object('state','valid','option','satisfeito')) as recovered_answers
+  from satisfaction.indicators \gset
+set local role authenticated;
+select public.sat05_decide_page(:'file',2,0,:'recover','save',null,:'recovered_answers',null)=1 as recovered \gset
+\if :recovered
+\else
+  do $$ begin raise exception 'Recuperação sintética indisponível'; end $$;
+\endif
+select public.sat05_decide_page(:'file',2,1,:'undo','undo','Revisão de fixture',null,null)=2 as undone \gset
+\if :undone
+\else
+  do $$ begin raise exception 'Desfazer recuperação sintética indisponível'; end $$;
+\endif
+reset role;
+set constraints all immediate;
+select count(*) = 8 as retained_answers from satisfaction.forms f join satisfaction.answers a on a.form_id=f.id
+  where f.document_id=:'file' and f.page_number=2 and a.state='excluded' \gset
+\if :retained_answers
+\else
+  do $$ begin raise exception 'O desfazer não preservou o formulário e as oito respostas'; end $$;
+\endif
+\echo PASS SAT-05 ledger: abertura, selo, reserva, débito, recibo, lease, revogação, promoção, recuperação e desfazer.
 rollback;

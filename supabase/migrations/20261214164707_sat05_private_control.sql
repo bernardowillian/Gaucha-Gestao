@@ -103,6 +103,12 @@ begin
   execute pg_catalog.format(
     'create role %I nologin noinherit nocreaterole nocreatedb noreplication nobypassrls connection limit 2', p_login
   );
+  execute pg_catalog.format('grant usage on schema satisfaction_work to %I', p_login);
+  execute pg_catalog.format(
+    'grant execute on function satisfaction_work.claim(), satisfaction_work.renew(uuid,bigint),
+     satisfaction_work.plan_evidence(uuid,bigint,integer,text,text,text,integer,bytea),
+     satisfaction_work.complete(uuid,bigint,jsonb), satisfaction_work.fail(uuid,bigint,text) to %I', p_login
+  );
   select oid into strict v_oid from pg_catalog.pg_roles where rolname = p_login;
   insert into satisfaction_control.consumers(user_id, sql_role, role_oid, unit_id)
     values (p_user, p_login, v_oid, p_unit);
@@ -127,6 +133,7 @@ begin
       ) or exists (select 1 from core.user_role_assignments where user_id = p_user)
       or exists (select 1 from private.identity_credentials where user_id = p_user)
       or exists (select 1 from private.identity_admissions where user_id = p_user)
+      or exists (select 1 from pg_catalog.pg_stat_activity where usesysid = v_consumer.role_oid)
       or not exists (
         select 1 from pg_catalog.pg_roles r where r.oid = v_consumer.role_oid and r.rolname = v_consumer.sql_role
           and not (r.rolinherit or r.rolsuper or r.rolcreaterole or r.rolcreatedb or r.rolreplication or r.rolbypassrls)

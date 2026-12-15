@@ -48,7 +48,8 @@ do $acl$ begin
     revoke all on function private.sat05_origin_active(uuid,uuid,text,boolean) from service_role;
   end if;
 end $acl$;
-grant execute on function private.sat05_origin_active(uuid,uuid,text,boolean) to satisfaction_work_executor, satisfaction_transfer_executor;
+grant execute on function private.sat05_origin_active(uuid,uuid,text,boolean)
+  to satisfaction_work_executor, satisfaction_transfer_executor, satisfaction_ingest_executor;
 grant create on schema private to satisfaction_session_executor;
 alter function private.sat05_origin_active(uuid,uuid,text,boolean) owner to satisfaction_session_executor;
 revoke create on schema private from satisfaction_session_executor;
@@ -94,7 +95,7 @@ create policy sat05_evidence_worker_insert on satisfaction_control.evidence for 
 
 create function satisfaction_work.claim()
 returns table(attempt_id uuid, fence bigint, object_key text, sha256 bytea, byte_size integer,
-  page_number integer, proof uuid, expires_at timestamptz)
+  page_number integer, page_count integer, proof uuid, expires_at timestamptz)
 language plpgsql security definer set search_path = '' as $$
 declare
   v_consumer satisfaction_control.consumers%rowtype;
@@ -109,7 +110,7 @@ begin
     and sql_role = session_user and enabled;
   if not found then return; end if;
   select j.id into v_job_id from satisfaction_control.jobs j join satisfaction.researches r on r.id = j.research_id
-    where r.unit_id = v_consumer.unit_id and j.attempt_count < 3
+    where r.unit_id = v_consumer.unit_id
       and (j.state = 'queued' or j.state = 'leased' and exists (select 1 from satisfaction_control.attempts a
         where a.job_id = j.id and a.fence = j.fence and (a.state <> 'leased' or a.expires_at <= pg_catalog.clock_timestamp())))
     order by j.accepted_at,j.id limit 1 for update of r skip locked;
@@ -123,7 +124,7 @@ begin
     and sql_role = session_user and enabled for update;
   if not found or not private.bound_technical_session_live(v_consumer.user_id,v_consumer.session_id,true) then return; end if;
   select * into v_job from satisfaction_control.jobs where id = v_job_id for update skip locked;
-  if not found or v_job.state not in ('queued','leased') or v_job.attempt_count >= 3 then return; end if;
+  if not found or v_job.state not in ('queued','leased') then return; end if;
   v_clock := pg_catalog.clock_timestamp();
   if exists (select 1 from satisfaction_control.attempts a where a.job_id = v_job.id
       and a.fence = v_job.fence and a.state = 'leased' and a.expires_at > v_clock)
@@ -131,7 +132,14 @@ begin
         and a.state = 'leased' and a.expires_at > v_clock)
       or (select count(*) from satisfaction_control.attempts a where a.consumer_id = v_consumer.user_id
         and a.started_at > v_clock - interval '10 minutes') >= 60 then return; end if;
-  if not private.sat05_origin_active(v_job.accepted_by,v_consumer.unit_id,v_job.permission_key,true) then
+  if v_job.attempt_count >= 3 then
+    update satisfaction_control.attempts a set state = 'expired'
+      where a.job_id = v_job.id and a.fence = v_job.fence and a.state = 'leased';
+    update satisfaction_control.jobs j set state = 'failed', version = j.version+1, fence = j.fence+1
+      where j.id = v_job.id;
+    return;
+  end if;
+  if not private.sat05_origin_active(coalesce(v_job.resumed_by,v_job.accepted_by),v_consumer.unit_id,v_job.permission_key,true) then
     update satisfaction_control.jobs set state = 'suspended', version = version+1, fence = satisfaction_control.jobs.fence+1
       where id = v_job.id;
     return;
@@ -146,7 +154,7 @@ begin
     values (v_job.id,v_job.attempt_count,v_consumer.user_id,v_consumer.role_oid,v_consumer.session_id,v_consumer.generation,
       v_job.version,v_job.fence,v_clock + interval '120 seconds') returning a.* into v_attempt;
   return query select v_attempt.id,v_attempt.fence,v_job.document_id::text || '.pdf',v_file.sha256,v_file.bytes,
-    v_job.page_number,v_attempt.transfer_proof,v_attempt.expires_at;
+    v_job.page_number,v_file.pages,v_attempt.transfer_proof,v_attempt.expires_at;
 end
 $$;
 
@@ -175,7 +183,7 @@ begin
   select * into strict v_attempt from satisfaction_control.attempts where id = p_attempt for update;
   if v_attempt.state <> 'leased' or v_attempt.expires_at <= pg_catalog.clock_timestamp()
       or v_job.state <> 'leased' or v_job.fence <> p_fence or v_job.version <> v_attempt.job_version then return null; end if;
-  if not private.sat05_origin_active(v_job.accepted_by,v_consumer.unit_id,v_job.permission_key,true) then
+  if not private.sat05_origin_active(coalesce(v_job.resumed_by,v_job.accepted_by),v_consumer.unit_id,v_job.permission_key,true) then
     update satisfaction_control.attempts set state = 'revoked', reason = 'origin' where id = p_attempt;
     update satisfaction_control.jobs set state = 'suspended', version = version+1, fence = fence+1 where id = v_job.id;
     return null;

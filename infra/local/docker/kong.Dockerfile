@@ -10,4 +10,4 @@ USER root
 RUN chmod 0755 /gg
 USER kong
 # Falha o build caso o usuário real do serviço não consiga atravessar /gg.
-RUN test -x /gg && test -r /gg/kong.yml && test -r /gg/kong-sat05.yml && test -r /gg/kong-entrypoint.sh && test -x /gg/kong-entrypoint.sh
+RUN test -x /gg && test -r /gg/kong.yml && test -r /gg/kong-entrypoint.sh && test -x /gg/kong-entrypoint.sh && test -r /gg/kong-sat05.yml

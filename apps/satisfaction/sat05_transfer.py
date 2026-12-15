@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import hashlib
 import json
 import os
 import re
@@ -17,6 +18,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
 AUTH = "http://auth:9999/user"
+AUTH_TOKEN = "http://auth:9999/token"
 STORAGE = "http://storage:5000/object/"
 EXECUTE = "select * from satisfaction_transfer.authorize_transfer(%s,%s,%s,%s,%s,%s,%s)"
 KEY = r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
@@ -32,6 +34,12 @@ async def lifespan(application: FastAPI):
     application.state.password = Path("/run/secrets/sat05_transfer_password").read_text().strip()
     application.state.issuer = os.environ["SAT05_AUTH_ISSUER"]
     application.state.slots = asyncio.BoundedSemaphore(2)
+    application.state.auth_slot = asyncio.Lock()
+    consumers = json.loads(os.getenv("SAT05_CONSUMERS") or "{}")
+    if not isinstance(consumers, dict) or len(consumers) > 2:
+        raise RuntimeError("Lista de consumidores técnicos inválida.")
+    application.state.consumers = {email: UUID(user_id) for email, user_id in consumers.items()}
+    application.state.refresh = {}
     if not application.state.password:
         raise RuntimeError("Segredo do ingresso ausente.")
     async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=10.0) as client:
@@ -55,8 +63,7 @@ async def private_responses(request: Request, call_next):
     return response
 
 
-async def identity(request: Request):
-    authorization = request.headers.get("authorization", "")
+async def verified_claims(request: Request, authorization: str):
     match = re.fullmatch(
         r"Bearer ([A-Za-z0-9_-]+\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+)", authorization, re.IGNORECASE
     )
@@ -78,7 +85,6 @@ async def identity(request: Request):
             raise ValueError
         user = UUID(claims["sub"])
         session = UUID(claims["session_id"])
-        proof = UUID(request.headers["x-sat05-proof"])
     except ValueError, TypeError, AttributeError, KeyError:
         raise HTTPException(401, "Sessão inválida.") from None
     try:
@@ -89,7 +95,80 @@ async def identity(request: Request):
             raise HTTPException(401, "Sessão inválida.")
     except httpx.HTTPError, ValueError, AttributeError:
         raise HTTPException(503, "Autoridade de identidade indisponível.") from None
+    return user, session
+
+
+async def identity(request: Request):
+    authorization = request.headers.get("authorization", "")
+    user, session = await verified_claims(request, authorization)
+    try:
+        proof = UUID(request.headers["x-sat05-proof"])
+    except ValueError, KeyError:
+        raise HTTPException(403, "Transferência indisponível.") from None
     return user, session, proof, authorization
+
+
+@app.post("/technical-session/{grant}")
+async def technical_session(request: Request, grant: str):
+    if grant not in ("password", "refresh_token") or request.url.query:
+        raise HTTPException(404, "Sessão indisponível.")
+    payload = bytearray()
+    try:
+        async with asyncio.timeout(5):
+            async for data in request.stream():
+                if len(payload) + len(data) > 4096:
+                    raise HTTPException(413, "Credencial acima do limite.")
+                payload.extend(data)
+        body = json.loads(payload)
+    except ValueError, TimeoutError:
+        raise HTTPException(400, "Credencial inválida.") from None
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Credencial inválida.")
+    expected = None
+    async with request.app.state.auth_slot:
+        refresh = request.app.state.refresh
+        if grant == "password":
+            email, password = body.get("email"), body.get("password")
+            if (
+                set(body) != {"email", "password"}
+                or not isinstance(email, str)
+                or email not in request.app.state.consumers
+                or not isinstance(password, str)
+                or not 8 <= len(password.encode()) <= 72
+            ):
+                raise HTTPException(403, "Sessão indisponível.")
+            expected_user = request.app.state.consumers[email]
+        else:
+            token = body.get("refresh_token")
+            if (
+                set(body) != {"refresh_token"}
+                or not isinstance(token, str)
+                or not re.fullmatch(r"[a-zA-Z0-9_-]{8,2048}", token)
+            ):
+                raise HTTPException(403, "Sessão indisponível.")
+            expected = refresh.get(hashlib.sha256(token.encode()).digest())
+            if expected is None:
+                raise HTTPException(403, "Sessão indisponível.")
+            expected_user, _ = expected
+        try:
+            result = await request.app.state.client.post(
+                AUTH_TOKEN, params={"grant_type": grant}, json=body
+            )
+            if result.status_code != 200:
+                raise HTTPException(403, "Sessão indisponível.")
+            issued = result.json()
+            access, new_refresh = issued["access_token"], issued["refresh_token"]
+            user, session = await verified_claims(request, "Bearer " + access)
+            if user != expected_user or (expected is not None and expected != (user, session)):
+                raise HTTPException(403, "Sessão indisponível.")
+            new_digest = hashlib.sha256(new_refresh.encode()).digest()
+        except httpx.HTTPError, KeyError, TypeError, ValueError:
+            raise HTTPException(503, "Autoridade de identidade indisponível.") from None
+        for digest, binding in tuple(refresh.items()):
+            if binding[0] == user:
+                del refresh[digest]
+        refresh[new_digest] = (user, session)
+        return {"access_token": access, "refresh_token": new_refresh}
 
 
 async def debit(request, user, session, bucket, key, proof, finish=None):

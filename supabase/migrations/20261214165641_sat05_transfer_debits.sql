@@ -6,7 +6,9 @@ create table satisfaction_control.jobs (
   batch_id uuid not null,
   document_id uuid not null,
   page_number integer,
+  expected_page_version bigint check (expected_page_version >= 0),
   accepted_by uuid not null references core.profiles(id),
+  resumed_by uuid references core.profiles(id),
   accepted_at timestamptz not null default pg_catalog.clock_timestamp(),
   permission_key text not null check (permission_key in ('satisfaction.document.ingest', 'satisfaction.page.recover')),
   state text not null default 'queued' check (state in ('queued','leased','complete','failed','suspended','cancelled')),
@@ -14,6 +16,7 @@ create table satisfaction_control.jobs (
   fence bigint not null default 0 check (fence >= 0),
   attempt_count integer not null default 0 check (attempt_count between 0 and 3),
   request_id uuid unique,
+  check ((page_number is null) = (expected_page_version is null)),
   foreign key (research_id, batch_id, document_id) references satisfaction.documents(research_id, batch_id, id),
   foreign key (document_id, page_number) references satisfaction.pages(document_id, page_number)
 );
@@ -161,6 +164,7 @@ begin
       and o.actor_id = p_actor and o.session_id = p_session and o.closed_at is null and o.expires_at > v_clock;
     if not found or v_operation.generation is distinct from private.identity_application_generation(p_actor,p_session)
       or not private.sat05_unit_active(v_operation.unit_id)
+      or not private.sat05_origin_active(p_actor,v_operation.unit_id,'satisfaction.document.ingest',false)
       or (p_method = 'POST' and v_file.state = 'verified') then return; end if;
     v_generation := v_operation.generation;
     v_expiry := v_operation.expires_at;
@@ -173,6 +177,7 @@ begin
         and j.fence = a.fence and j.version = a.job_version and c.enabled and c.session_id = a.session_id
         and c.generation = a.generation and c.role_oid = a.role_oid
         and private.sat05_unit_active(c.unit_id)
+        and private.sat05_origin_active(coalesce(j.resumed_by,j.accepted_by),c.unit_id,j.permission_key,false)
         and (p_bucket <> 'satisfaction-originals' or (p_method = 'GET' and v_file.state = 'confirmed' and j.document_id = v_file.id));
     if not found or not private.bound_technical_session_live(p_actor,p_session,false) then return; end if;
     v_generation := v_attempt.generation;

@@ -6,6 +6,7 @@ import re
 import runpy
 import secrets
 import subprocess
+import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -32,6 +33,7 @@ def main():
     subprocess.run(base + ["up", "-d", "--build", "--wait", "db", "storage", "auth"], check=True)
     for migration in local["migrations"]():
         local["sql"](credentials, project, migration.read_text())
+    subprocess.run([sys.executable, "-B", str(HERE / "apply-sat05-acl.py"), "--project", project], check=True)
     local["sql"](credentials, project, f"alter role gg_identity login password '{db_password}';")
     subprocess.run(strict + ["up", "-d", "--build", "--wait", "kong"], check=True)
     local["sql"](credentials, project, "update private.identity_settings set enabled=true;")

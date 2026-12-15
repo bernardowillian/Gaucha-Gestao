@@ -4,7 +4,7 @@ COPY requirements.txt requirements-sat03.txt requirements-sat05.txt /app/
 RUN python -m pip install --disable-pip-version-check --no-cache-dir --require-hashes --only-binary=:all: \
       -r requirements.txt -r requirements-sat03.txt -r requirements-sat05.txt \
     && python -m pip check
-COPY sat05_upload.py sat05_transfer.py /app/
+COPY sat05_upload.py sat05_transfer.py sat05_worker.py /app/
 COPY satisfaction_domain/ /app/satisfaction_domain/
 ENV PYTHONDONTWRITEBYTECODE=1
 USER 1000:1000

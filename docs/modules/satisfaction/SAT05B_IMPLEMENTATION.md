@@ -27,11 +27,27 @@ O aceite exige preservar RLS e GG-05B, inventariar ACLs, `PUBLIC`, memberships, 
 
 ## Fronteira SQL em validação
 
-O catálogo do DEV confirmou `EXECUTE` de `PUBLIC` em `pg_catalog.lo_create(oid)`, `pg_catalog.lo_creat(integer)` e `pg_catalog.lo_from_bytea(oid,bytea)`. Logins com `CONNECT` herdam esses privilégios, inclusive com `NOINHERIT`. As funções permitem criação de objetos grandes persistentes no PostgreSQL, fora dos contratos e das cotas do módulo. A busca por chamadas a essas funções no repositório não encontrou consumidores. A decisão sobre ajuste geral de ACL aguarda autorização própria. O perfil e os logins permanecem desabilitados.
+### Aceite complementar de Large Objects
 
-As migrations candidatas registram a classificação técnica no Core, preservam o trigger `create_core_profile`, criam vínculos técnicos separados e registram o encerramento de sessões na transação Auth. O ledger de ingestão vincula abertura, selo, reserva global, comprovante de transferência, recibo, documento, página e trabalho. A reserva pendente e o documento aceito usam a mesma chave primária de `satisfaction.document_fingerprints`. A conclusão do upload do Storage v1.72.1 usa upsert interno após uma verificação de permissão revertida. A proteção de instância da candidata cobre somente os dois buckets SAT-05 e impede alteração do ID, versão e demais atributos imutáveis de um objeto existente. [Implementação da conclusão de upload](https://github.com/supabase/storage/blob/v1.72.1/src/storage/uploader.ts)
+Em 14/12/2026, o mantenedor autorizou revogar `EXECUTE` de `PUBLIC` somente em `pg_catalog.lo_create(oid)`, `pg_catalog.lo_creat(integer)` e `pg_catalog.lo_from_bytea(oid,bytea)` no DEV pessoal e na CI descartável. O aceite exige inventário de consumidores, preservação das ACLs explícitas e dos objetos existentes, manutenção das suítes em clusters reutilizados e bancos sem papéis opcionais, prova das autoridades efetivas, comparação do bootstrap com a evolução incremental e reversão documentada. A revogação usa `RESTRICT`. Esse aceite adicional preserva a proposta original fixada no SHA aprovado.
 
-O login `satisfaction_transfer_login` possui uma concessão de `EXECUTE` em `satisfaction_transfer.authorize_transfer(uuid,uuid,text,text,text,uuid,uuid)`. A função exige a prova opaca da reserva ou tentativa, identidade e sessão correspondentes, geração atual, método e chave canônicos e vínculo vigente. A função registra os débitos e limita autorizações simultâneas por chave. A prova SQL valida apenas os estados no banco. O ingresso HTTP ainda precisa validar o JWT no GoTrue, confirmar a transação antes de abrir a transferência, conferir os streams e provar a restrição de rede.
+As três funções pertencem a `supabase_admin` e tinham ACL implícita, com `EXECUTE` de `PUBLIC` e do proprietário. `postgres` não possui opção de concessão nessa ACL. A [migration administrativa](../../../infra/local/privileged-migrations/20261214173313_sat05_restrict_large_object_creation.sql) verifica o proprietário e o destino, compara os grants explícitos, remove somente as três concessões e registra as ACLs anterior e posterior em `satisfaction_control.platform_changes`. O aplicativo mantém seu ledger normal. [Funções de Large Objects no PostgreSQL 17](https://www.postgresql.org/docs/17/lo-funcs.html)
+
+O catálogo do DEV tinha zero Large Objects e nenhum objeto dependente dessas assinaturas. A busca cobriu código, scripts, rotinas de backup e restauração, testes e as fontes GoTrue v2.196.0, Storage v1.72.1 e PostgREST v16.2. Não foram encontradas chamadas de aplicação às três assinaturas. As extensões instaladas eram `btree_gist`, `pg_stat_statements`, `pgcrypto`, `plpgsql`, `supabase_vault` e `uuid-ossp`. O backup lógico do DEV usa `pg_dump -Fc` como `supabase_admin`, que conserva sua autoridade. A restauração a frio usa o volume físico PostgreSQL.
+
+### Aceite complementar de mensagens no WAL
+
+Em 15/12/2026, o mantenedor autorizou revogar exclusivamente o `EXECUTE` de `PUBLIC` nas duas assinaturas de `pg_catalog.pg_logical_emit_message`, no DEV pessoal e na CI descartável, após inventariar os consumidores e preservar os grants explícitos. As assinaturas são `(boolean,text,text,boolean)` e `(boolean,text,bytea,boolean)`. Ambas pertencem a `supabase_admin`. O DEV usa `wal_level=logical` e tinha zero slots registrados na inspeção. As funções gravam no WAL sem exigir `REPLICATION`. A busca nas fontes fixadas de GoTrue, Storage e PostgREST, nas aplicações, dependências SQL catalogadas e nos scripts versionados não encontrou consumidores. [Migration administrativa](../../../infra/local/privileged-migrations/20261215103746_sat05_restrict_wal_messages.sql) · [Código PostgreSQL 17.6](https://github.com/postgres/postgres/blob/REL_17_6/src/backend/replication/logical/logicalfuncs.c)
+
+### Inventário consolidado
+
+As ACLs de `PUBLIC` concedem `USAGE` em `pg_catalog`, `information_schema` e `public`. O banco conserva `CONNECT` e `TEMP`, com `CREATE` negado. A prova SQL verifica atributos, ausência de memberships dos logins, criação em schemas, ACLs de tabelas, views, colunas, sequências e o conjunto exato das assinaturas de aplicação de cada login. Verifica também a falta de `EXECUTE` nas cinco assinaturas aprovadas e nas variantes de `lo_import`. A inspeção contou zero Large Objects existentes. `pg_notify` e locks consultivos permanecem capacidades do PostgreSQL que podem consumir recursos de sessão. Os limites de conexão, tempo e rede continuam relevantes. O ensaio de ACL usa os papéis efetivos em transação revertida. A prova de conexão e tráfego do perfil é separada.
+
+As migrations preservam o trigger `create_core_profile`. O GoTrue v2.196.0 aplica `app_metadata` depois do `INSERT` na mesma transação administrativa. A intenção prévia do operador, com o UUID exato e prazo de cinco minutos no Core, produz o perfil inativo desde o primeiro `INSERT`. O marcador administrativo confirma a intenção antes do commit pelo controle diferido. Metadados editáveis pelo usuário são irrelevantes para a classificação. A revogação de uma sessão vinculada atualiza sua referência bloqueável dentro da transação Auth. [Criação administrativa no GoTrue v2.196.0](https://github.com/supabase/auth/blob/v2.196.0/internal/api/admin.go#L387)
+
+O ledger de ingestão vincula abertura, selo, reserva global, comprovante de transferência, recibo, documento, páginas e trabalho. A reserva pendente e o documento aceito usam a mesma chave primária de `satisfaction.document_fingerprints`. O Storage v1.72.1 conclui o upload com upsert interno após uma verificação de permissão revertida. O trigger restrito aos dois buckets SAT-05 preserva o ID, a versão e os atributos imutáveis de objetos já escritos. [Implementação da conclusão de upload](https://github.com/supabase/storage/blob/v1.72.1/src/storage/uploader.ts)
+
+O login `satisfaction_transfer_login` possui uma concessão de `EXECUTE` em `satisfaction_transfer.authorize_transfer(uuid,uuid,text,text,text,uuid,uuid)`. A função exige a prova opaca da reserva ou tentativa, identidade e sessão correspondentes, geração atual, método e chave canônicos e vínculo vigente. A função registra os débitos e limita autorizações simultâneas por chave. O ingresso valida o JWT no GoTrue e abre a transferência depois da confirmação em autocommit. O FastAPI e o worker conferem os bytes até EOF e associam a conferência ao ID e versão da instância. A prova transacional do ledger não transfere bytes.
 
 ## Subprocesso OMR e pré-validação local
 
@@ -50,11 +66,11 @@ flowchart LR
 
 | Bloco | Estado no checkpoint |
 | --- | --- |
-| B1 — Identidade e isolamento | Confinamento do subprocesso exercitado. Classificação, vínculo persistente e revogação em migrations candidatas. Isolamento de rede, ACL efetiva com conexão real e operação de rotação pendentes. |
-| B2 — Ingestão | Pré-validação do PDF local e transições SQL exercitadas. Rota HTTP, políticas por operação, releitura efetiva de bytes, integração do ingresso e reconciliação pendentes. |
-| B3 — Fila e OMR | Leitura isolada de dois modelos, ledger de tentativas e contratos de aquisição, renovação, falha e planejamento de evidências. Orquestrador, promoção e provas de concorrência pendentes. |
-| B4 — Domínio | Recuperação, fechamento concorrente, retomada e preservação histórica precisam dos contratos integrados e das provas de paridade. |
-| B5 — Validação | Evidências do subprocesso nesta etapa. Matriz de segurança integrada, medição de capacidade e homologação da SAT-05B pendentes. |
+| B1 — Identidade e isolamento | Provisionamento GoTrue exercitado na CI do checkpoint de transporte. Confinamento local comprovado, HBA restrito e teste de topologia versionados. Concorrência, revogação de conexões TCP e rotação exigem provas adicionais. |
+| B2 — Ingestão | Rota, ingresso privado, RLS, reservas, recibos e reconciliação versionados. A prova de transporte ponta a ponta com papéis ativos e o ensaio de falhas coordenadas continuam pendentes. |
+| B3 — Fila e OMR | Worker, leases, fencing, releitura de originais e PNG, e promoção versionados. SQL comprovou a promoção sintética de oito respostas. Provas de processamento pelo worker no Compose e corrida entre sessões exigem validação própria. |
+| B4 — Domínio | Fechamento com pendências, cancelamento, retomada explícita e recuperação versionados. A prova transacional recuperou e desfez uma página preservando o formulário e oito respostas. A matriz de concorrência e paridade permanece incompleta. |
+| B5 — Validação | Há provas do subprocesso, do spool próximo ao teto e do ledger SQL. As provas integradas da candidata e a homologação funcional continuam pendentes. |
 
 ## Evidências deste checkpoint
 
@@ -63,7 +79,38 @@ flowchart LR
 | OMR fora do confinamento × OMR isolado | Resultado integral idêntico para dois modelos sintéticos, tanto na suíte com o motor incorporado quanto na comparação local com o legado no SHA fixado. PDF colorido de 10.341 bytes e monocromático de 10.281 bytes. Uma página de cada, com leitura isolada em 566 ms e 466 ms, respectivamente, na execução de comparação. |
 | Subprocesso Linux | Os testes permitiram ler o PDF exato e negaram gravar sobre ele, ler um arquivo vizinho e criar sockets IPv4, IPv6 e Unix. Verificaram descritor e variável de ambiente sintéticos ausentes, criação de processo negada, limite de memória e de saída, término por limite de CPU, timeout de parede e JSON malformado. |
 | Container descartável | Dez casos do executor passaram com Docker padrão, usuário 65532, raiz somente leitura, `cap_drop=ALL`, `no-new-privileges`, rede desabilitada e `/tmp` com `noexec`. O primeiro ensaio não carregou bibliotecas nativas devido à instalação do venv no tmpfs `noexec`. O segundo instalou os mesmos locks na imagem descartável e manteve o tmpfs `noexec`. |
-| Pré-validação | O executor negou PDF truncado sem marcador final, entrada em texto e PDF com segunda página abaixo do limite dimensional. O maior PDF sintético comparado com o legado foi de 10.341 bytes. Os limites de 64 MiB, 1.000 páginas, cota por operação e desempenho perto do teto permanecem sem medição de capacidade. |
+| Pré-validação | O executor negou PDF truncado sem marcador final, entrada em texto e PDF com segunda página abaixo do limite dimensional. O maior PDF comparado com o legado foi de 10.341 bytes. No ensaio de capacidade local, dois PDFs sintéticos de uma página preenchidos artificialmente somaram 94.908.864 bytes, com 273 bytes de multipart. O maior PDF tinha 67.108.864 bytes. Spool e pré-validação consumiram 0,827 s de parede, 0,307 s de CPU de usuário do processo pai e RSS observado de 58.620 KiB. A medição não passou por Kong, Storage, PostgreSQL ou fila. |
 | Prova SQL transacional | Abertura idempotente com um único corpo, selo, reserva, conflito uniforme de hash, débito, imutabilidade do objeto sintético, recibo e confirmação de um trabalho com uma página passaram em transação revertida contra a baseline do DEV. A fixture de catálogo exclui o transporte de bytes desta prova. |
 
-Os ensaios desta etapa usam arquivos temporários sintéticos. A remoção ocorre pelo fechamento do arquivo temporário do executor e pelo descarte do ambiente de teste. Nenhuma fixture PostgreSQL, conta, segredo, papel SQL ou objeto Storage foi criado. O checkout serve o Vite no notebook, com **homologação SAT-05B pendente**. A revisão efetiva deste diff é do agente. Não houve segunda revisão humana independente.
+Os ensaios locais usam arquivos temporários e transações revertidas. O ensaio GoTrue verifica a exclusão das contas e da trilha sintética que criou. O checkout serve o Vite no notebook, com **homologação SAT-05B pendente**. A revisão efetiva deste diff é do agente. Não houve segunda revisão humana independente.
+
+## Operação delimitada no DEV
+
+O perfil [Compose SAT-05](../../../infra/local/compose.sat05.yaml) acrescenta FastAPI, ingresso privado e worker, sem publicar portas. O Kong recebe a rota de upload já no ingresso de loopback do DEV. O upload fala com o PostgREST pelo Kong e acessa o Storage somente via ingresso privado. O worker alcança PostgreSQL e ingresso privado. Apenas o ingresso e o Identity dispõem de caminhos autorizados para Auth e Storage. A HBA limita cada login SAT-05 ao endereço do serviço correspondente.
+
+```mermaid
+flowchart LR
+  H[Operador ou titular humano] --> K[Kong local]
+  K --> A[FastAPI de ingestão]
+  K --> I[Identity]
+  A --> K
+  A --> P[PostgreSQL]
+  A --> T[Ingresso privado]
+  W[Worker] --> P
+  W --> T
+  W --> C[Subprocesso OMR confinado]
+  T --> G[GoTrue]
+  T --> S[Storage]
+  T --> P
+  I --> G
+  I --> S
+  S --> P
+```
+
+O provisionamento autorizado reserva um UUID novo em `private.technical_provision_intents` antes do `POST /admin/users` com `app_metadata.gg_identity_kind=technical`. O operador registra o consumidor com o mesmo UUID e o papel individual, confirma a sessão pelo GoTrue interno e executa `satisfaction_control.bind_consumer` com a geração vigente. O processo do worker recebe a sessão técnica em memória por stdin. Os segredos SQL permanecem em arquivos privados separados. A renovação usa o canal interno limitado ao consumidor cadastrado. Após perda da memória do canal, uma nova sessão exige novo vínculo autorizado.
+
+Para revogar, o operador confirma `disable_consumer` e então executa `drain_consumer`. A primeira operação avança a geração, invalida o vínculo e os refreshes por meio da sessão Auth e bloqueia conexões futuras. A segunda encerra conexões anteriores ao commit. A rotação troca os segredos individuais fora do Git e exige sessão vinculada de novo antes do retorno. Os catálogos, a sessão vinculada e o fence são conferidos no banco.
+
+Em reconciliação, use somente a chave exata e aguarde o fim da janela de transferência. Um original divergente fica fora da fila. `reconcile_original` serializa a inspeção, conserva o fingerprint quando existe objeto ou falta evidência da ausência física, e registra a observação do operador. A liberação exige confirmação da ausência física ou limpeza específica autorizada. `reconcile_evidence` inventaria a instância de uma tentativa encerrada sem excluir arquivos. Interrompa o perfil e desabilite os consumidores antes de uma intervenção.
+
+As mudanças privilegiadas têm trilha separada em `satisfaction_control.platform_changes`. A reversão operacional começa pelo perfil desabilitado e pelos logins em `NOLOGIN`. Um retorno autorizado das ACLs compara `acl_before` com o catálogo e restaura somente a concessão de `PUBLIC` nas assinaturas registradas, preservando os grants explícitos e os objetos. Com essas concessões presentes, a condição de habilitação SQL falha.

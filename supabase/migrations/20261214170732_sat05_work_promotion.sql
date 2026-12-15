@@ -128,7 +128,8 @@ begin
       pg_catalog.jsonb_build_object('execution_attempt',v_attempt.id,'rows',coalesce(v_rows,'[]'::jsonb)));
     select id into v_form from satisfaction.forms where document_id = v_job.document_id and page_number = v_number;
     -- Decisões e formulários existentes nunca são regravados pela releitura.
-    if v_form is not null or v_page.disposition is not null or v_page.recovery_version <> 0 then continue; end if;
+    if v_form is not null or v_page.disposition is not null
+        or v_page.recovery_version <> coalesce(v_job.expected_page_version,0) then continue; end if;
     update satisfaction.pages set status = v_status, raster_sha256 = v_raster, reason_code = v_reason,
       comment_possible = coalesce(v_entry->>'comment_status' = 'possible', false),
       recovery_state = case when v_status = 'recognized' then null else 'pending' end

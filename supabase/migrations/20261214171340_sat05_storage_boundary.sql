@@ -66,7 +66,7 @@ language sql security definer set search_path = '' as $$
       and c.role_oid = a.role_oid and a.state = 'leased' and j.state = 'leased'
       and a.expires_at > pg_catalog.clock_timestamp() and j.version = a.job_version and j.fence = a.fence and d.fence = a.fence
       and private.bound_technical_session_live(c.user_id,c.session_id,false)
-      and private.sat05_origin_active(j.accepted_by,c.unit_id,j.permission_key,false)
+      and private.sat05_origin_active(coalesce(j.resumed_by,j.accepted_by),c.unit_id,j.permission_key,false)
       and (
         p_bucket = 'satisfaction-originals' and d.method = 'GET'
           and storage.allow_only_operation('storage.object.get_authenticated') and p_name = j.document_id::text || '.pdf'
