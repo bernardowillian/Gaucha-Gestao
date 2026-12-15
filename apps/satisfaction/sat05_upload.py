@@ -81,7 +81,7 @@ async def rpc(request: Request, token: str, operation: str, payload: dict):
 async def database(request: Request, query: str, arguments: tuple):
     try:
         async with await psycopg.AsyncConnection.connect(
-            host="db",
+            host="sat05-db",
             user="satisfaction_ingest_login",
             dbname="postgres",
             connect_timeout=3,

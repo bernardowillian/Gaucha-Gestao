@@ -78,8 +78,13 @@ def main():
         probe(project, "satisfaction-worker", "satisfaction-transfer", 8080, True)
         probe(project, "satisfaction-transfer", "auth", 9999, True)
         probe(project, "satisfaction-transfer", "storage", 5000, True)
+        for service in ("satisfaction-upload", "satisfaction-worker", "satisfaction-transfer"):
+            ip = run(["docker", "exec", f"{project}-{service}-1", "python", "-B", "-c",
+                      "import socket; print(socket.gethostbyname('sat05-db'))"], capture_output=True)
+            if ip.stdout.strip() != "172.30.248.5":
+                raise SystemExit("SAT-05 rede: destino do PostgreSQL fora da rede privada.")
+            probe(project, service, "sat05-db", 5432, True)
         for consumer in ("satisfaction-upload", "satisfaction-worker"):
-            probe(project, consumer, "db", 5432, True)
             probe(project, consumer, "storage", 5000, False)
             probe(project, consumer, "auth", 9999, False)
             for protected, port in (("storage", 5000), ("auth", 9999), ("rest", 3000)):

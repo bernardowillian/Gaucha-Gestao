@@ -334,7 +334,7 @@ def main():
                     initial = False
                 refresh_if_due(client, tokens)
                 with psycopg.connect(
-                    host="db",
+                    host="sat05-db",
                     user=role,
                     dbname="postgres",
                     password=password,

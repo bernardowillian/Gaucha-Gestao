@@ -23,6 +23,7 @@ services:
       default:
       sat05-runtime:
         ipv4_address: 172.30.248.5
+        aliases: [sat05-db]
   kong:
     environment:
       GG_SAT05_INGRESS: "true"

@@ -186,7 +186,7 @@ async def debit(request, user, session, bucket, key, proof, finish=None):
     try:
         # A primeira chamada já está confirmada quando o cliente recebe a decisão.
         async with await psycopg.AsyncConnection.connect(
-            host="db",
+            host="sat05-db",
             user="satisfaction_transfer_login",
             dbname="postgres",
             connect_timeout=3,

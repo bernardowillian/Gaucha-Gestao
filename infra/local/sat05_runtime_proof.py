@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 
 SOURCE = Path(__file__).resolve().parents[2] / "apps/satisfaction/tests/synthetic_pdf.py"
 WORKER_ROLE = "satisfaction_consumer_local"
+SERVICES = ("satisfaction-upload", "satisfaction-transfer", "satisfaction-worker")
 
 
 def docker(project, service, argv, source=b""):
@@ -125,12 +126,28 @@ def upload(research, token, pdfs, key):
     return result, len(body)
 
 
+def metrics(project):
+    source = """
+import json,os
+from pathlib import Path
+cgroup=Path('/sys/fs/cgroup')
+cpu=dict(line.split() for line in (cgroup/'cpu.stat').read_text().splitlines())
+io=[item for line in (cgroup/'io.stat').read_text().splitlines() for item in line.split()[1:]]
+fs=os.statvfs('/tmp')
+print(json.dumps(dict(cpu_us=int(cpu['usage_usec']),peak_bytes=int((cgroup/'memory.peak').read_text()),
+  io_bytes=sum(int(item.split('=')[1]) for item in io if item.startswith(('rbytes=','wbytes='))),
+  tmp_bytes=(fs.f_blocks-fs.f_bavail)*fs.f_frsize)))
+"""
+    return {service: json.loads(docker(project, service, ["python", "-B", "-c", source])) for service in SERVICES}
+
+
 def assert_capacity(project, research, token, pdf):
     size = 10 * 1024 * 1024 - 1
     start = pdf.rindex(b"startxref")
     samples = [pdf[:start] + b"%" + bytes([index]) * (size - len(pdf) - 2) + b"\n" + pdf[start:]
                for index in range(ord("A"), ord("J"))]
-    after = int(sql(project, "select pg_database_size(current_database())"))
+    baseline = int(sql(project, "select pg_database_size(current_database())"))
+    before = metrics(project)
     started = time.monotonic()
     result, body_bytes = upload(research, token, samples, str(uuid4()))
     accepted = time.monotonic()
@@ -153,9 +170,14 @@ def assert_capacity(project, research, token, pdf):
         time.sleep(1)
     else:
         raise SystemExit("SAT-05 runtime: lote de capacidade não terminou no prazo.")
-    growth = int(sql(project, "select pg_database_size(current_database())")) - after
+    growth = int(sql(project, "select pg_database_size(current_database())")) - baseline
     print(f"PASS SAT-05 capacidade: objeto={size} B, multipart={body_bytes} B, framing={body_bytes-stored} B,",
           f"Storage={stored} B, ingestão={accepted-started:.3f} s, jornada={time.monotonic()-started:.3f} s, ΔPG={growth} B.")
+    for service, after in metrics(project).items():
+        print(f"SAT-05 capacidade {service}: pico cgroup={after['peak_bytes']} B,",
+              f"ΔCPU={after['cpu_us']-before[service]['cpu_us']} μs,",
+              f"ΔI/O em bloco={after['io_bytes']-before[service]['io_bytes']} B,",
+              f"tmpfs final={after['tmp_bytes']} B.")
 
 
 def assert_storage_boundary(doc, token, technical_token):
@@ -189,7 +211,7 @@ import json, sys
 import psycopg
 role,password=json.load(sys.stdin)
 try:
-    with psycopg.connect(host='db',dbname='postgres',user=role,password=password,connect_timeout=3):
+    with psycopg.connect(host='sat05-db',dbname='postgres',user=role,password=password,connect_timeout=3):
         raise SystemExit(1)
 except psycopg.OperationalError as error:
     if 'pg_hba.conf rejects' not in str(error):
@@ -209,7 +231,7 @@ def assert_revocation(project, technical_id, session):
 from pathlib import Path
 import psycopg,sys
 password=Path('/run/secrets/sat05_worker_password').read_text().strip()
-config=dict(host='db',dbname='postgres',password=password,connect_timeout=3,application_name='sat05-revocation-ci')
+config=dict(host='sat05-db',dbname='postgres',password=password,connect_timeout=3,application_name='sat05-revocation-ci')
 with psycopg.connect(user=sys.argv[1],autocommit=True,**config) as connection:
     if connection.execute('select session_user').fetchone()[0] != sys.argv[1]:
         raise SystemExit(1)
@@ -264,7 +286,7 @@ from pathlib import Path
 import psycopg
 op=sys.stdin.read()
 p=Path('/run/secrets/sat05_ingest_password').read_text().strip()
-with psycopg.connect(host='db',dbname='postgres',user='satisfaction_ingest_login',password=p,autocommit=True) as c:
+with psycopg.connect(host='sat05-db',dbname='postgres',user='satisfaction_ingest_login',password=p,autocommit=True) as c:
     row=c.execute('select satisfaction_ingest.seal_validated_file(%s,1,3,1,%s)',(op,hashlib.sha256(b'abc').digest())).fetchone()
     print(row[0])
 """], operation.encode())

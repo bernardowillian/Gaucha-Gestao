@@ -92,10 +92,52 @@ Os ensaios locais usam arquivos temporários e transações revertidas. O ensaio
 - A impressão do contrato `f97878b` foi idêntica na instalação limpa da CI e na evolução provisória a partir do DEV pessoal com 64 migrations, em transação revertida. SHA-256 `596689b9bfdb1642881c581bd0831600691f10ceb1a65302aac851049c115048`. A regra de cota em `44cfb67` alterou a impressão para `9ea9d797b93c09e99e0c575a4ba96d962eca7171f2f3890497c448d838bb84f9`, também idêntica nos dois percursos.
 - No SHA `44cfb67`, o perfil iniciou e comprovou a separação de Auth, REST e Storage brutos via DNS e IP e a ausência de portas novas. A jornada funcional desse SHA parou antes do primeiro upload devido a um conflito de nomes no cliente HTTP do próprio ensaio Python. A nova execução precisa demonstrar a jornada completa, o débito persistente e a negação concorrente na mesma chave.
 - No checkout do notebook passaram 1.270 testes Vitest, 114 Pytest, quatro testes `unittest`, TypeScript, ESLint, Ruff, build e `verify:build`, `pip check`, auditorias npm e Python sem vulnerabilidades conhecidas e a verificação documental de 59 diagramas. O Vite respondeu HTTP 200 em `127.0.0.1:5173`. O acesso à aplicação SAT-05B depende do perfil local e das provas da candidata.
+- A atualização efetiva do DEV pessoal conservou o mesmo fingerprint `9ea9d797b93c09e99e0c575a4ba96d962eca7171f2f3890497c448d838bb84f9`, chegou a **77 migrations** e registrou as duas alterações administrativas. O catálogo conservou zero Large Objects e as cinco funções ficaram executáveis apenas por `supabase_admin`. A validação pós-migration passou em SAT-02, SAT-04, identidade SAT-05 e ledger, com limpeza das fixtures e trilhas próprias. O ledger também confirmou a negação de `SET ROLE authenticated`, escrita direta de dados, parâmetro de replicação e prova ou sessão divergentes. A tabela temporária de mesmo nome e as claims de teste não alteraram a autoridade do login.
+- O SHA `1b3de60` corrigiu o cliente HTTP do ensaio. A [execução da CI](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/49523576640) chegou à rota real de upload, que retornou HTTP 409. No notebook, a reprodução mostrou o arquivo reservado sem débito e sem objeto. O ingresso usava o IP do PostgreSQL na rede padrão e recebia a recusa prevista do HBA. O alias `sat05-db` existe exclusivamente na rede privada e os três runtimes o usam. A verificação de rede passou a exigir a resolução para o IP autorizado. O HBA preserva os endereços de origem e o SCRAM.
+
+## Contratos e transições a conferir na homologação
+
+| Fronteira | Contrato e efeito esperado |
+| --- | --- |
+| Operador humano | `POST /api/satisfaction/v1/researches/{uuid}/uploads`, bearer de finalidade `application`, `If-Match` com versão da pesquisa, `Idempotency-Key` UUID e partes multipart `files`. `X-Batch-Id` e `X-Batch-Version` acompanham uma complementação. A repetição da mesma abertura recebe `202` e referencia a operação original. |
+| Ingestão | `public.sat05_begin`, `sat05_reserve` e `sat05_confirm` revalidam a autoridade e a versão. `satisfaction_ingest.seal_validated_file` registra os bytes medidos, as páginas e o hash. `record_verified_object` aceita somente a conferência vinculada à instância de Storage e ao débito de leitura. O primeiro documento confirmado materializa o lote, se necessário. |
+| Leitura humana | `public.sat05_progress` consulta o progresso da pesquisa autorizada. Identity libera GET autenticado da chave exata apenas para original confirmado ou PNG verificado e promovido. `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff` e o download usam a chave canônica. |
+| Ingresso privado | `satisfaction_transfer.authorize_transfer` aceita ator, sessão, bucket, chave, método e prova opaca. O retorno informa ID de débito, comprimento e identidade mínimos do objeto. A chave tem uma transferência em curso e até três aquisições por método e vínculo. |
+| Consumidor | `satisfaction_work.claim`, `renew`, `plan_evidence`, `complete` e `fail` exigem login autenticado e vínculo ativo. Uma tentativa usa geração, versão e fence vigentes. A aquisição posterior invalida o fence anterior. A promoção valida a identidade dos objetos e grava cada formulário de oito respostas na mesma transação. |
+| Operador de banco | `register_consumer`, `bind_consumer`, `disable_consumer`, `drain_consumer`, `reconcile_original` e `reconcile_evidence` exigem autoridade de operação separada. A conciliação usa unicamente a chave inventariada, após cessar a transferência. |
+
+```mermaid
+stateDiagram-v2
+  state "Na fila" as queued
+  state "Com lease" as leased
+  state "Suspenso" as suspended
+  state "Concluído" as complete
+  state "Falhou" as failed
+  state "Cancelado" as cancelled
+  [*] --> queued: documento confirmado
+  queued --> leased: adquirir
+  leased --> leased: renovar ou readquirir após vencimento
+  leased --> complete: promover com fence vigente
+  leased --> queued: falha recuperável
+  leased --> failed: limite de tentativas
+  queued --> suspended: perda de autoridade da origem
+  leased --> suspended: perda de autoridade da origem
+  suspended --> queued: retomada humana autorizada
+  queued --> cancelled: cancelamento humano
+  leased --> cancelled: cancelamento humano
+```
+
+| Evento | Efeito esperado |
+| --- | --- |
+| Revogação de grant, da sessão humana ou inativação | Aberturas e confirmações avaliam a versão, a admissão, o escopo e o estado persistido. Antes da ingestão confirmada, o original exige reconciliação se faltar prova de ausência. O trabalho aceito é suspenso quando a autoridade de origem se torna insuficiente. |
+| Revogação do consumidor | Primeiro confirma `disable_consumer`, que avança geração e revoga sessões e login. Depois `drain_consumer` encerra as conexões residuais. O lease, o JWT e o fence antigos deixam de autorizar transferências ou promoção. |
+| Recuperação humana | `public.sat05_decide_page` aceita a versão da recuperação e um UUID de idempotência. Salvar ou desfazer preserva o número da página, o ID do formulário e o histórico. Ações de recuperação e OCR posterior mantêm a revisão humana como decisão de domínio. |
+
+Para a homologação, use uma pesquisa em unidade sintética e sessão `application` de um Manager dessa unidade. Envie um PDF de uma página, confirme o recibo pelo retorno do upload e repita o mesmo UUID para verificar a abertura idempotente. Um segundo UUID com o mesmo PDF deve produzir conflito genérico de hash. Consulte `sat05_progress` até a conclusão, compare o SHA-256 do GET autenticado do original e abra uma evidência PNG publicada. Confira os oito indicadores no formulário e teste a negação com uma sessão de outra unidade. Por fim, remova apenas as fixtures inventariadas ou descarte o ambiente efêmero que contém a execução.
 
 ## Operação delimitada no DEV
 
-O perfil [Compose SAT-05](../../../infra/local/compose.sat05.yaml) acrescenta FastAPI, ingresso privado e worker, sem publicar portas. O Kong recebe a rota de upload já no ingresso de loopback do DEV. O upload fala com o PostgREST pelo Kong e acessa o Storage somente via ingresso privado. O worker alcança PostgreSQL e ingresso privado. Apenas o ingresso e o Identity dispõem de caminhos autorizados para Auth e Storage. A HBA limita cada login SAT-05 ao endereço do serviço correspondente.
+O perfil [Compose SAT-05](../../../infra/local/compose.sat05.yaml) acrescenta FastAPI, ingresso privado e worker, sem publicar portas. O Kong recebe a rota de upload já no ingresso de loopback do DEV. O upload fala com o PostgREST pelo Kong e acessa o Storage somente via ingresso privado. O worker alcança PostgreSQL e ingresso privado. Apenas o ingresso e o Identity dispõem de caminhos autorizados para Auth e Storage. O alias `sat05-db` restringe o destino à rede privada. O HBA limita cada login SAT-05 ao endereço do serviço correspondente.
 
 ```mermaid
 flowchart LR
