@@ -526,7 +526,7 @@ class Proof:
             "PASS R02: conclusão, rejeição, falha, expiração final, cancelamento, complementação e recuperação."
         )
 
-    def competing_claims(self, first, second):
+    def competing_claims(self, first, second, *, expired_first):
         doc, _, _ = self.fixture()
         first.query("begin")
         lease = self.claim(first)
@@ -538,10 +538,20 @@ class Proof:
         self.sql(
             f"update satisfaction_control.attempts set expires_at=clock_timestamp()-interval '1 second' where id='{lease[0]}'"
         )
-        second.query("begin")
-        retry = self.claim(second)
-        assert retry and retry[1] > lease[1]
-        assert self.race(second, first, self.promote(lease)) is False
+        if expired_first:
+            first.query("begin")
+            try:
+                assert first.query(self.promote(lease)) is False
+                assert self.claim(second) is None
+            finally:
+                first.query("commit")
+            retry = self.claim(second)
+            assert retry and retry[1] > lease[1]
+        else:
+            second.query("begin")
+            retry = self.claim(second)
+            assert retry and retry[1] > lease[1]
+            assert self.race(second, first, self.promote(lease)) is False
         assert second.query(self.promote(retry))
         assert (
             self.sql(
@@ -772,8 +782,8 @@ def verify_r01(project):
             proof.authority(first)
             proof.terminal(first)
             proof.administrative_rollback(human, other)
-            proof.competing_claims(first, second)
-            proof.competing_claims(second, first)
+            proof.competing_claims(first, second, expired_first=True)
+            proof.competing_claims(second, first, expired_first=False)
             for order in (True, False):
                 proof.closing(human, other, order)
                 if not order:
