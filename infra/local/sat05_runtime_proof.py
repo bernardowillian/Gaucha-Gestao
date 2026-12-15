@@ -47,7 +47,17 @@ def http(path, *, method="GET", payload=None, token=None, headers=None):
 
 def expect(result, status, phase):
     if result[0] != status:
-        raise SystemExit(f"SAT-05 runtime: {phase}, HTTP {result[0]}, esperado {status}.")
+        safe_messages = {
+            "Operação de ingestão indisponível.", "Fronteira de ingestão indisponível.",
+            "Original pendente de reconciliação.", "Original divergente da reserva.",
+            "Representação de objeto inesperada.", "PDF rejeitado pela validação.",
+        }
+        try:
+            detail = json.loads(result[1]).get("detail")
+        except (ValueError, AttributeError):
+            detail = None
+        reason = f" {detail}" if isinstance(detail, str) and detail in safe_messages else ""
+        raise SystemExit(f"SAT-05 runtime: {phase}, HTTP {result[0]}, esperado {status}.{reason}")
     return result[1]
 
 
@@ -99,12 +109,53 @@ sys.stdout.buffer.write(ns['pdf_bytes']([page]))
 """], SOURCE.read_bytes())
 
 
-def upload(research, token, pdf, key):
+def multipart(pdfs):
     boundary = "SAT05FixtureRuntime"
-    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"sintetico.pdf\"\r\n"
-            "Content-Type: application/pdf\r\n\r\n").encode() + pdf + f"\r\n--{boundary}--\r\n".encode()
-    return http(f"/api/satisfaction/v1/researches/{research}/uploads", method="POST", token=token, payload=body,
-                headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "If-Match": "1", "Idempotency-Key": key})
+    part = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"sintetico.pdf\"\r\n"
+            "Content-Type: application/pdf\r\n\r\n").encode()
+    items = [item for pdf in pdfs for item in (part, pdf, b"\r\n")]
+    body = b"".join([*items, f"--{boundary}--\r\n".encode()])
+    return body, f"multipart/form-data; boundary={boundary}"
+
+
+def upload(research, token, pdfs, key):
+    body, content_type = multipart(pdfs)
+    result = http(f"/api/satisfaction/v1/researches/{research}/uploads", method="POST", token=token, payload=body,
+                  headers={"Content-Type": content_type, "If-Match": "1", "Idempotency-Key": key})
+    return result, len(body)
+
+
+def assert_capacity(project, research, token, pdf):
+    size = 10 * 1024 * 1024 - 1
+    start = pdf.rindex(b"startxref")
+    samples = [pdf[:start] + b"%" + bytes([index]) * (size - len(pdf) - 2) + b"\n" + pdf[start:]
+               for index in range(ord("A"), ord("J"))]
+    after = int(sql(project, "select pg_database_size(current_database())"))
+    started = time.monotonic()
+    result, body_bytes = upload(research, token, samples, str(uuid4()))
+    accepted = time.monotonic()
+    files = json.loads(expect(result, 200, "upload próximo ao teto do perfil"))["files"]
+    if len(files) != len(samples) or any(file["status"] != "confirmed" for file in files):
+        raise SystemExit("SAT-05 runtime: lote de capacidade não foi confirmado integralmente.")
+    ids = ",".join(f"'{UUID(file['document_id'])}'" for file in files)
+    stored = int(sql(project, f"""select coalesce(sum((o.metadata->>'size')::bigint),0)
+      from storage.objects o join satisfaction_control.files f on o.name = f.id::text || '.pdf'
+      where f.id in ({ids}) and o.bucket_id='satisfaction-originals'"""))
+    if stored != len(samples) * size or body_bytes > 95_000_000:
+        raise SystemExit("SAT-05 runtime: volume armazenado ou multipart divergente do ensaio.")
+    for _ in range(150):
+        state = sql(project, f"select count(*) filter(where state='complete'),count(*) filter(where state in ('failed','suspended','cancelled')) from satisfaction_control.jobs where document_id in ({ids})")
+        complete, failed = map(int, state.split("|"))
+        if failed:
+            raise SystemExit("SAT-05 runtime: falha ao consumir lote de capacidade.")
+        if complete == len(samples):
+            break
+        time.sleep(1)
+    else:
+        raise SystemExit("SAT-05 runtime: lote de capacidade não terminou no prazo.")
+    growth = int(sql(project, "select pg_database_size(current_database())")) - after
+    print(f"PASS SAT-05 capacidade: objeto={size} B, multipart={body_bytes} B, framing={body_bytes-stored} B,",
+          f"Storage={stored} B, ingestão={accepted-started:.3f} s, jornada={time.monotonic()-started:.3f} s, ΔPG={growth} B.")
 
 
 def assert_storage_boundary(doc, token, technical_token):
@@ -130,6 +181,76 @@ def assert_storage_boundary(doc, token, technical_token):
     denied(http(f"{objects}/authenticated/satisfaction-originals/{uuid4()}.pdf", token=token),
            "leitura de UUID sem vínculo")
     print("PASS SAT-05 Storage: acesso público, assinatura, listagem, aliases, mutações e URL técnica negados.")
+
+
+def assert_hba(project, credentials):
+    exercise = """
+import json, sys
+import psycopg
+role,password=json.load(sys.stdin)
+try:
+    with psycopg.connect(host='db',dbname='postgres',user=role,password=password,connect_timeout=3):
+        raise SystemExit(1)
+except psycopg.OperationalError as error:
+    if 'pg_hba.conf rejects' not in str(error):
+        raise SystemExit(2)
+"""
+    for role, kind, origin in (
+        ("satisfaction_ingest_login", "ingest", "satisfaction-worker"),
+        ("satisfaction_transfer_login", "transfer", "satisfaction-worker"),
+        (WORKER_ROLE, "worker", "satisfaction-upload"),
+    ):
+        docker(project, origin, ["python", "-B", "-c", exercise], json.dumps((role, credentials[kind])).encode())
+    print("PASS SAT-05 HBA: as três senhas válidas foram recusadas na origem incorreta.")
+
+
+def assert_revocation(project, technical_id, session):
+    exercise = """
+from pathlib import Path
+import psycopg,sys
+password=Path('/run/secrets/sat05_worker_password').read_text().strip()
+config=dict(host='db',dbname='postgres',password=password,connect_timeout=3,application_name='sat05-revocation-ci')
+with psycopg.connect(user=sys.argv[1],autocommit=True,**config) as connection:
+    if connection.execute('select session_user').fetchone()[0] != sys.argv[1]:
+        raise SystemExit(1)
+    sys.stdin.buffer.readline()
+    try:
+        connection.execute('select session_user').fetchone()
+    except psycopg.OperationalError:
+        pass
+    else:
+        raise SystemExit(2)
+try:
+    with psycopg.connect(user=sys.argv[1], **config):
+        raise SystemExit(3)
+except psycopg.OperationalError as error:
+    if 'not permitted to log in' not in str(error):
+        raise SystemExit(4)
+"""
+    command = ["docker", "exec", "-i", f"{project}-satisfaction-worker-1", "python", "-B", "-c", exercise, WORKER_ROLE]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as test:
+        try:
+            for _ in range(30):
+                ready = sql(project, "select count(*) from pg_stat_activity where application_name='sat05-revocation-ci'")
+                if ready == "1":
+                    break
+                time.sleep(0.1)
+            else:
+                raise SystemExit("SAT-05 runtime: conexão anterior à revogação ausente.")
+            if sql(project, f"select satisfaction_control.disable_consumer('{technical_id}',1)") != "2":
+                raise SystemExit("SAT-05 runtime: revogação não avançou a geração.")
+            if sql(project, f"select satisfaction_control.drain_consumer('{technical_id}',2)") != "t":
+                raise SystemExit("SAT-05 runtime: conexão anterior não foi drenada.")
+            test.communicate(input=b"revogado\n", timeout=10)
+        finally:
+            if test.poll() is None:
+                test.kill()
+    revoked = sql(project, f"""select not exists(select from auth.sessions where id='{session}')
+      and not exists(select from auth.refresh_tokens where session_id='{session}')
+      and not exists(select from pg_stat_activity where usename='{WORKER_ROLE}')""")
+    if test.returncode != 0 or revoked != "t":
+        raise SystemExit("SAT-05 runtime: sessão, refresh ou conexão SQL conservou autoridade.")
+    print("PASS SAT-05 revogação: sessão e refresh removidos, conexão anterior encerrada e novo login SQL negado.")
 
 
 def assert_durable_debit(project, research, token):
@@ -246,14 +367,24 @@ def verify_runtime(project, credentials, technical):
                                        f"{project}-satisfaction-worker-1"], stdin=subprocess.PIPE)
         attachment.stdin.write(worker_tokens + b"\n")
         attachment.stdin.close()
+        assert_hba(project, credentials)
         key = str(uuid4())
-        uploaded = json.loads(expect(upload(research, token, pdf, key), 200, "upload autenticado"))
+        result, _ = upload(research, token, [pdf], key)
+        if result[0] != 200:
+            states = sql(project, f"""select coalesce(string_agg(concat_ws(':',f.state,d.method,d.finished_at is not null,
+              o.id is not null),',' order by d.started_at),'sem-selo')
+              from satisfaction_control.operations i join satisfaction_control.files f on f.operation_id=i.id
+              left join satisfaction_control.transfer_debits d on d.file_id=f.id
+              left join storage.objects o on o.bucket_id='satisfaction-originals' and o.name=f.id::text||'.pdf'
+              where i.research_id='{research}'""")
+            print(f"SAT-05 diagnóstico da fixture: estado:método:finalizado:objeto = {states}.")
+        uploaded = json.loads(expect(result, 200, "upload autenticado"))
         documents = uploaded.get("files", [])
         if len(documents) != 1 or documents[0].get("status") != "confirmed":
             raise SystemExit("SAT-05 runtime: documento não confirmado.")
         doc = str(UUID(documents[0]["document_id"]))
-        expect(upload(research, token, b"ignorado", key), 202, "repetição da abertura")
-        duplicate = json.loads(expect(upload(research, token, pdf, str(uuid4())), 200, "deduplicação"))
+        expect(upload(research, token, [b"ignorado"], key)[0], 202, "repetição da abertura")
+        duplicate = json.loads(expect(upload(research, token, [pdf], str(uuid4()))[0], 200, "deduplicação"))
         if duplicate.get("files") != [{"ordinal": 1, "status": "duplicate"}]:
             raise SystemExit("SAT-05 runtime: conflito de hash divergente.")
         raw_path = f"/storage/v1/object/authenticated/satisfaction-originals/{doc}.pdf"
@@ -281,13 +412,16 @@ def verify_runtime(project, credentials, technical):
             raise SystemExit("SAT-05 runtime: evidência fora do formato PNG.")
         print("PASS SAT-05 runtime: PDF integral, deduplicação, fila, worker, oito respostas e evidência PNG autorizada.")
         assert_durable_debit(project, research, token)
+        assert_capacity(project, research, token, pdf)
+        assert_revocation(project, technical_id, session)
     finally:
         if attachment is not None:
             attachment.terminate()
             attachment.wait(timeout=10)
         sql(project, f"""begin;
           update satisfaction_control.settings set enabled=false;
-          select satisfaction_control.disable_consumer('{technical_id}',1);
+          select case when enabled then satisfaction_control.disable_consumer(user_id,generation) else generation end
+            from satisfaction_control.consumers where user_id='{technical_id}';
           alter role satisfaction_ingest_login nologin;
           alter role satisfaction_transfer_login nologin;
           commit;""")

@@ -43,10 +43,48 @@ select status='duplicate' and object_key is null and transfer_proof is null as g
 \endif
 reset role;
 set session authorization satisfaction_transfer_login;
+create temporary table files(id uuid primary key);
+insert into pg_temp.files values (:'file');
+set local search_path = pg_temp, public;
+select pg_catalog.set_config('request.jwt.claims', '{"role":"service_role"}', true) as spoofed_claims \gset
+do $$ begin
+  begin
+    set role authenticated;
+    raise exception 'Login privado pôde assumir papel humano';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    set session_replication_role = replica;
+    raise exception 'Login privado pôde alterar o modo de replicação';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform 1 from storage.objects;
+    raise exception 'Login privado pôde ler diretamente storage.objects';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+select not exists (select from satisfaction_transfer.authorize_transfer(
+    :'actor',:'sess','satisfaction-originals',:'object_key','POST',pg_catalog.gen_random_uuid()))
+  and not exists (select from satisfaction_transfer.authorize_transfer(
+    :'actor',pg_catalog.gen_random_uuid(),'satisfaction-originals',:'object_key','POST',:'transfer_proof')) as denied_binding \gset
+\if :denied_binding
+\else
+  do $$ begin raise exception 'Prova ou sessão divergente autorizou transferência'; end $$;
+\endif
 select transfer_id as post_id from satisfaction_transfer.authorize_transfer(:'actor',:'sess','satisfaction-originals',:'object_key','POST',:'transfer_proof') \gset
+select pg_catalog.set_config('request.jwt.claims', :'claims', true) as restored_claims \gset
+reset search_path;
+reset session authorization;
+set local role authenticated;
+set local storage.operation = 'storage.object.upload';
+insert into storage.objects(bucket_id,name,version,owner_id)
+  values ('satisfaction-originals',:'object_key','sat05-synthetic-version',:'actor');
+reset role;
+set session authorization satisfaction_transfer_login;
 select transfer_id from satisfaction_transfer.authorize_transfer(:'actor',:'sess','satisfaction-originals',:'object_key','POST',:'transfer_proof',:'post_id') \gset
 reset session authorization;
-insert into storage.objects(bucket_id,name,version) values ('satisfaction-originals',:'object_key','sat05-synthetic-version') returning id as object_id \gset
+select id as object_id from storage.objects where bucket_id='satisfaction-originals' and name=:'object_key' \gset
 select set_config('sat05_fixture.object_id', :'object_id', true) as fixture_object \gset
 do $$ begin
   begin
@@ -58,6 +96,16 @@ do $$ begin
 end $$;
 set session authorization satisfaction_transfer_login;
 select transfer_id as get_id from satisfaction_transfer.authorize_transfer(:'actor',:'sess','satisfaction-originals',:'object_key','GET',:'transfer_proof') \gset
+reset session authorization;
+set local role authenticated;
+set local storage.operation = 'storage.object.get_authenticated';
+select count(*)=1 as allowed_bytes_read from storage.objects where bucket_id='satisfaction-originals' and name=:'object_key' \gset
+\if :allowed_bytes_read
+\else
+  do $$ begin raise exception 'RLS do Storage negou a conferência com débito ativo'; end $$;
+\endif
+reset role;
+set session authorization satisfaction_transfer_login;
 select transfer_id from satisfaction_transfer.authorize_transfer(:'actor',:'sess','satisfaction-originals',:'object_key','GET',:'transfer_proof',:'get_id') \gset
 reset session authorization;
 set session authorization satisfaction_ingest_login;
@@ -100,7 +148,11 @@ begin
   loop
     if v_role.rolcanlogin or v_role.rolconnlimit <> 2 or v_role.rolinherit
         or v_role.rolsuper or v_role.rolcreaterole or v_role.rolcreatedb or v_role.rolreplication or v_role.rolbypassrls
-        or exists (select 1 from pg_auth_members m where m.member=v_role.oid)
+        or exists (select 1 from pg_auth_members m where m.member=v_role.oid or (
+          m.roleid=v_role.oid and (m.member <> 'postgres'::regrole
+            or m.inherit_option or m.set_option or not m.admin_option)))
+        or not has_database_privilege(v_role.oid,current_database(),'CONNECT')
+        or not has_database_privilege(v_role.oid,current_database(),'TEMP')
         or has_database_privilege(v_role.oid,current_database(),'CREATE')
         or exists (select 1 from pg_namespace n where n.nspname !~ '^pg_temp_' and has_schema_privilege(v_role.oid,n.oid,'CREATE')) then
       raise exception 'Atributo, membership ou criação de schema indevida';
