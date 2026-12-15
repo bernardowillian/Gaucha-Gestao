@@ -10,7 +10,7 @@ import struct
 import sys
 import tempfile
 from pathlib import Path
-from time import sleep
+from time import sleep, time
 from uuid import UUID
 
 import httpx
@@ -70,12 +70,25 @@ def read_tokens(data):
 
 def rotate(client, tokens):
     response = client.post(
-        INGRESS + "technical-session/refresh", json={"refresh_token": tokens["refresh_token"]}
+        INGRESS + "technical-session/refresh_token", json={"refresh_token": tokens["refresh_token"]}
     )
     if response.status_code != 200:
         raise WorkError("transport")
     replacement = read_tokens(response.content)
     tokens.update(replacement)
+
+
+def refresh_if_due(client, tokens):
+    try:
+        payload = tokens["access_token"].split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        expires = claims["exp"]
+        if type(expires) is not int:
+            raise ValueError
+    except KeyError, IndexError, ValueError, TypeError, RecursionError:
+        raise WorkError("malformed") from None
+    if time() >= expires - 120:
+        rotate(client, tokens)
 
 
 def headers(tokens, job):
@@ -148,6 +161,7 @@ def evidence(connection, client, job, tokens, page, kind, indicator, encoded):
     if encoded is None:
         return None
     data = png_bytes(encoded)
+    refresh_if_due(client, tokens)
     renew(connection, job)
     digest = hashlib.sha256(data).digest()
     evidence_id = scalar(
@@ -267,6 +281,7 @@ def process(connection, client, job, tokens):
             raise WorkError("integrity")
         pages = [job["page_number"]] if job["page_number"] else range(1, job["page_count"] + 1)
         for page in pages:
+            refresh_if_due(client, tokens)
             renew(connection, job)
             result = read_isolated(path, page, png_evidence=True)
             item = page_result(result, page)
@@ -286,6 +301,24 @@ def process(connection, client, job, tokens):
     return output
 
 
+def process_next(connection, client, tokens):
+    job = connection.execute(CLAIM).fetchone()
+    if not job:
+        return False
+    try:
+        result = process(connection, client, job, tokens)
+        if not scalar(connection, COMPLETE, (*lease_args(job), Jsonb(result))):
+            raise WorkError("transport")
+    except (WorkError, IsolatedPdfError, httpx.HTTPError) as error:
+        reason = (
+            error.code
+            if isinstance(error, WorkError)
+            else ("processing" if isinstance(error, IsolatedPdfError) else "transport")
+        )
+        scalar(connection, FAIL, (*lease_args(job), reason))
+    return True
+
+
 def main():
     role = os.environ["SAT05_CONSUMER_ROLE"]
     if not re.fullmatch(r"satisfaction_consumer_[a-z0-9_]{1,32}", role):
@@ -293,33 +326,28 @@ def main():
     password = Path("/run/secrets/sat05_worker_password").read_text().strip()
     tokens = read_tokens(sys.stdin.buffer.readline(16_385))
     with httpx.Client(trust_env=False, follow_redirects=False, timeout=30.0) as client:
+        initial = True
         while True:
-            with psycopg.connect(
-                host="db",
-                user=role,
-                dbname="postgres",
-                password=password,
-                connect_timeout=3,
-                autocommit=True,
-                row_factory=dict_row,
-            ) as connection:
-                job = connection.execute(CLAIM).fetchone()
-                if job:
-                    try:
-                        rotate(client, tokens)
-                        result = process(connection, client, job, tokens)
-                        if not scalar(connection, COMPLETE, (*lease_args(job), Jsonb(result))):
-                            raise WorkError("transport")
-                    except (WorkError, IsolatedPdfError, httpx.HTTPError) as error:
-                        reason = (
-                            error.code
-                            if isinstance(error, WorkError)
-                            else (
-                                "processing" if isinstance(error, IsolatedPdfError) else "transport"
-                            )
-                        )
-                        scalar(connection, FAIL, (*lease_args(job), reason))
-            if not job:
+            try:
+                if initial:
+                    rotate(client, tokens)
+                    initial = False
+                refresh_if_due(client, tokens)
+                with psycopg.connect(
+                    host="db",
+                    user=role,
+                    dbname="postgres",
+                    password=password,
+                    connect_timeout=3,
+                    autocommit=True,
+                    row_factory=dict_row,
+                ) as connection:
+                    worked = process_next(connection, client, tokens)
+            except psycopg.Error, httpx.HTTPError, WorkError:
+                # O lease vence no banco se a conexão falhar. Uma sessão vencida
+                # impede novas aquisições até que a autenticação seja retomada.
+                worked = False
+            if not worked:
                 sleep(2)
 
 

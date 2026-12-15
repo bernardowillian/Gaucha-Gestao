@@ -218,7 +218,11 @@ jobs:
         run: |
           docker exec -i "$GG_IDENTITY_CI_PROJECT-db-1" psql -XqAt -U supabase_admin -d postgres \
             < tests/integration/sat05-ledger.sql
-      - name: Isolamento de rede SAT-05 com logins desabilitados
+      - name: Impressão do contrato SAT-05 após instalação limpa
+        run: |
+          docker exec -i "$GG_IDENTITY_CI_PROJECT-db-1" psql -XqAt -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+            < tests/integration/sat05-schema-fingerprint.sql
+      - name: Isolamento de rede e jornada sintética SAT-05 no Compose descartável
         run: python3 -B infra/local/rehearse-sat05-network.py
       - name: Remover exclusivamente o Compose descartável da CI
         if: always()

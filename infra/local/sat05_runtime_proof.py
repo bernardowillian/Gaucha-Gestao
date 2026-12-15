@@ -1,0 +1,226 @@
+"""Ensaio ponta a ponta com credenciais efêmeras no Compose descartável da CI."""
+
+import base64
+import hashlib
+import http.client
+import json
+import os
+import re
+import secrets
+import subprocess
+import time
+from pathlib import Path
+from uuid import UUID, uuid4
+
+SOURCE = Path(__file__).resolve().parents[2] / "apps/satisfaction/tests/synthetic_pdf.py"
+WORKER_ROLE = "satisfaction_consumer_local"
+
+
+def docker(project, service, argv, source=b""):
+    result = subprocess.run(["docker", "exec", "-i", f"{project}-{service}-1", *argv], input=source,
+                            capture_output=True, timeout=20)
+    if result.returncode != 0:
+        raise SystemExit(f"SAT-05 runtime: operação de fixture falhou no serviço {service}.")
+    return result.stdout
+
+
+def sql(project, command):
+    return docker(project, "db", ["psql", "-XqAt", "-U", "supabase_admin", "-d", "postgres",
+                                 "-v", "ON_ERROR_STOP=1"], command.encode()).decode().strip()
+
+
+def http(path, *, method="GET", payload=None, token=None, headers=None):
+    connection = http.client.HTTPConnection("127.0.0.1", 54321, timeout=45)
+    headers = dict(headers or {})
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    if isinstance(payload, dict):
+        headers["Content-Type"] = "application/json"
+        payload = json.dumps(payload).encode()
+    try:
+        connection.request(method, path, body=payload, headers=headers)
+        result = connection.getresponse()
+        return result.status, result.read(), dict(result.getheaders())
+    finally:
+        connection.close()
+
+
+def expect(result, status, phase):
+    if result[0] != status:
+        raise SystemExit(f"SAT-05 runtime: {phase}, HTTP {result[0]}, esperado {status}.")
+    return result[1]
+
+
+def account(project, user_id, email, password, *, technical=False):
+    payload = {"id": user_id, "email": email, "password": password, "email_confirm": True}
+    if technical:
+        sql(project, f"insert into private.technical_provision_intents(user_id) values ('{user_id}')")
+        payload["app_metadata"] = {"gg_identity_kind": "technical"}
+    result = docker(project, "identity", ["node", "--input-type=module", "-e", """
+import {readFileSync} from 'node:fs';
+const response = await fetch('http://auth:9999/admin/users', {
+  method:'POST', redirect:'error', headers:{Authorization:'Bearer '+process.env.GG_IDENTITY_AUTH_ADMIN_KEY,
+    'Content-Type':'application/json'}, body:readFileSync(0)
+});
+process.stdout.write(String(response.status));
+"""], json.dumps(payload).encode())
+    if result not in (b"200", b"201"):
+        raise SystemExit("SAT-05 runtime: criação administrativa da fixture recusada.")
+
+
+def technical_session(project, email, password):
+    result = docker(project, "satisfaction-worker", ["python", "-B", "-c", """
+import http.client, sys
+c=http.client.HTTPConnection('satisfaction-transfer',8080,timeout=10)
+c.request('POST','/technical-session/password',sys.stdin.buffer.read(),{'Content-Type':'application/json'})
+r=c.getresponse()
+if r.status != 200:
+    sys.exit(1)
+sys.stdout.buffer.write(r.read())
+"""], json.dumps({"email": email, "password": password}).encode())
+    tokens = json.loads(result)
+    payload = tokens["access_token"].split(".")[1]
+    claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    return result, str(UUID(claims["sub"])), str(UUID(claims["session_id"]))
+
+
+def fixture_pdf(project):
+    return docker(project, "satisfaction-worker", ["python", "-B", "-c", """
+import sys
+ns={'__name__':'sat05_pdf_fixture'}
+exec(compile(sys.stdin.buffer.read(),'synthetic_pdf.py','exec'),ns)
+page=ns['form']([(0,0,ns['BLUE'],'x')],comment=True)
+sys.stdout.buffer.write(ns['pdf_bytes']([page]))
+"""], SOURCE.read_bytes())
+
+
+def upload(research, token, pdf, key):
+    boundary = "SAT05FixtureRuntime"
+    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"sintetico.pdf\"\r\n"
+            "Content-Type: application/pdf\r\n\r\n").encode() + pdf + f"\r\n--{boundary}--\r\n".encode()
+    return http(f"/api/satisfaction/v1/researches/{research}/uploads", method="POST", token=token, payload=body,
+                headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "If-Match": "1", "Idempotency-Key": key})
+
+
+def assert_durable_debit(project, research, token):
+    opened = expect(http("/rest/v1/rpc/sat05_begin", method="POST", token=token, payload={
+        "p_research": research, "p_research_version": 1, "p_request": str(uuid4()),
+    }), 200, "abertura para stream incompleto")
+    operation = str(UUID(json.loads(opened)[0]["operation_id"]))
+    sealed = docker(project, "satisfaction-upload", ["python", "-B", "-c", """
+import hashlib, sys
+from pathlib import Path
+import psycopg
+op=sys.stdin.read()
+p=Path('/run/secrets/sat05_ingest_password').read_text().strip()
+with psycopg.connect(host='db',dbname='postgres',user='satisfaction_ingest_login',password=p,autocommit=True) as c:
+    row=c.execute('select satisfaction_ingest.seal_validated_file(%s,1,3,1,%s)',(op,hashlib.sha256(b'abc').digest())).fetchone()
+    print(row[0])
+"""], operation.encode())
+    file_id = str(UUID(sealed.decode().strip()))
+    reserved = expect(http("/rest/v1/rpc/sat05_reserve", method="POST", token=token, payload={
+        "p_operation": operation, "p_file": file_id,
+    }), 200, "reserva para stream incompleto")
+    proof = str(UUID(json.loads(reserved)[0]["transfer_proof"]))
+    request = json.dumps({"key": f"{file_id}.pdf", "proof": proof, "token": token}).encode()
+    transferred = docker(project, "satisfaction-upload", ["python", "-B", "-c", """
+import http.client,json,sys
+v=json.load(sys.stdin)
+for _ in range(4):
+    c=http.client.HTTPConnection('satisfaction-transfer',8080,timeout=10)
+    c.request('POST','/transfer/satisfaction-originals/'+v['key'],b'x',{'Authorization':'Bearer '+v['token'],
+        'X-SAT05-Proof':v['proof'],'Content-Type':'application/pdf'})
+    r=c.getresponse(); print(r.status); r.read(); c.close()
+"""], request)
+    if transferred.splitlines() != [b"409", b"409", b"409", b"403"]:
+        raise SystemExit("SAT-05 runtime: limites divergentes no stream incompleto.")
+    valid = sql(project, f"""select (select count(*) from satisfaction_control.transfer_debits where file_id='{file_id}' and method='POST')=3
+      and not exists (select 1 from storage.objects where bucket_id='satisfaction-originals' and name='{file_id}.pdf')
+      and not exists (select 1 from satisfaction_control.jobs where document_id='{file_id}')""")
+    if valid != "t":
+        raise SystemExit("SAT-05 runtime: stream incompleto afetou a custódia ou a fila.")
+    expect(http("/rest/v1/rpc/sat05_confirm", method="POST", token=token, payload={"p_operation": operation}),
+           200, "encerramento da fixture de stream")
+    print("PASS SAT-05 runtime: três débitos persistiram após falha; quarta transferência recusada, sem objeto ou trabalho.")
+
+
+def verify_runtime(project, credentials, technical):
+    if (os.environ.get("CI") != "true" or os.environ.get("GITHUB_ACTIONS") != "true"
+            or not re.fullmatch(r"gg-identity-ci-\d+-\d+", project)):
+        raise SystemExit("Ensaio funcional permitido somente no Compose descartável da CI.")
+    technical_id, technical_email = technical
+    technical_password = secrets.token_hex(20)
+    account(project, technical_id, technical_email, technical_password, technical=True)
+    worker_tokens, authenticated_user, session = technical_session(project, technical_email, technical_password)
+    if authenticated_user != technical_id:
+        raise SystemExit("SAT-05 runtime: titularidade técnica divergente.")
+    unit, research = str(uuid4()), str(uuid4())
+    manager, manager_email, manager_password = str(uuid4()), f"sat05-{uuid4()}@example.test", secrets.token_hex(20)
+    account(project, manager, manager_email, manager_password)
+    sql(project, f"""begin;
+      insert into core.units(id,code,name) values ('{unit}','SAT05-RUNTIME','Unidade sintética SAT-05');
+      insert into satisfaction.researches(id,unit_id,name,competence) values ('{research}','{unit}','Pesquisa sintética SAT-05','2097-01-01');
+      insert into private.identity_credentials(user_id,state) values ('{manager}','active');
+      insert into core.user_role_assignments(user_id,role_id,scope_type,unit_id)
+        select '{manager}',id,'unit','{unit}' from core.roles where key='satisfaction_manager';
+      select satisfaction_control.register_consumer('{technical_id}','{WORKER_ROLE}','{unit}');
+      alter role {WORKER_ROLE} password '{credentials['worker']}';
+      alter role satisfaction_ingest_login password '{credentials['ingest']}' login;
+      alter role satisfaction_transfer_login password '{credentials['transfer']}' login;
+      update satisfaction_control.settings set enabled=true;
+      select satisfaction_control.bind_consumer('{technical_id}','{session}',1);
+      commit;""")
+    result = expect(http("/auth/v1/token?grant_type=password", method="POST", payload={
+        "email": manager_email, "password": manager_password,
+    }), 200, "sessão humana")
+    token = json.loads(result)["access_token"]
+    pdf = fixture_pdf(project)
+    attachment = subprocess.Popen(["docker", "attach", "--no-stdout", "--no-stderr", "--sig-proxy=false",
+                                   f"{project}-satisfaction-worker-1"], stdin=subprocess.PIPE)
+    try:
+        attachment.stdin.write(worker_tokens + b"\n")
+        attachment.stdin.close()
+        key = str(uuid4())
+        uploaded = json.loads(expect(upload(research, token, pdf, key), 200, "upload autenticado"))
+        documents = uploaded.get("files", [])
+        if len(documents) != 1 or documents[0].get("status") != "confirmed":
+            raise SystemExit("SAT-05 runtime: documento não confirmado.")
+        doc = str(UUID(documents[0]["document_id"]))
+        expect(upload(research, token, b"ignorado", key), 202, "repetição da abertura")
+        duplicate = json.loads(expect(upload(research, token, pdf, str(uuid4())), 200, "deduplicação"))
+        if duplicate.get("files") != [{"ordinal": 1, "status": "duplicate"}]:
+            raise SystemExit("SAT-05 runtime: conflito de hash divergente.")
+        raw_path = f"/storage/v1/object/authenticated/satisfaction-originals/{doc}.pdf"
+        if hashlib.sha256(expect(http(raw_path, token=token), 200, "download confirmado")).digest() != hashlib.sha256(pdf).digest():
+            raise SystemExit("SAT-05 runtime: original armazenado diverge da fixture.")
+        for _ in range(60):
+            state = sql(project, f"select state from satisfaction_control.jobs where document_id='{doc}'")
+            if state == "complete":
+                break
+            if state in {"failed", "suspended", "cancelled"}:
+                reason = sql(project, f"select coalesce(a.reason,'-') from satisfaction_control.attempts a join satisfaction_control.jobs j on j.id=a.job_id where j.document_id='{doc}' order by a.ordinal desc limit 1")
+                raise SystemExit(f"SAT-05 runtime: estado {state}, motivo {reason}.")
+            time.sleep(1)
+        else:
+            raise SystemExit("SAT-05 runtime: worker não concluiu a fixture no prazo.")
+        shape = sql(project, f"""select count(*)=8 and count(*) filter (where a.indicator='pratos_dia' and a.final_option='muito_satisfeito')=1
+          from satisfaction.answers a join satisfaction.forms f on f.id=a.form_id where f.document_id='{doc}'""")
+        if shape != "t":
+            raise SystemExit("SAT-05 runtime: promoção não conservou os oito indicadores esperados.")
+        png = sql(project, f"select id from satisfaction_control.evidence where document_id='{doc}' and verified_at is not null order by id limit 1")
+        png = str(UUID(png))
+        evidence = expect(http(f"/storage/v1/object/authenticated/satisfaction-evidence/{png}.png", token=token), 200, "leitura de evidência")
+        if not evidence.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise SystemExit("SAT-05 runtime: evidência fora do formato PNG.")
+        print("PASS SAT-05 runtime: PDF integral, deduplicação, fila, worker, oito respostas e evidência PNG autorizada.")
+        assert_durable_debit(project, research, token)
+    finally:
+        attachment.terminate()
+        attachment.wait(timeout=10)
+        sql(project, f"""begin;
+          update satisfaction_control.settings set enabled=false;
+          select satisfaction_control.disable_consumer('{technical_id}',1);
+          alter role satisfaction_ingest_login nologin;
+          alter role satisfaction_transfer_login nologin;
+          commit;""")
+        sql(project, f"select satisfaction_control.drain_consumer('{technical_id}',2)")
