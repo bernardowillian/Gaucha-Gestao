@@ -135,7 +135,8 @@ stateDiagram-v2
 
 | Evento | Efeito esperado |
 | --- | --- |
-| Revogação de grant, da sessão humana ou inativação | Aberturas e confirmações avaliam a versão, a admissão, o escopo e o estado persistido. Antes da ingestão confirmada, o original exige reconciliação se faltar prova de ausência. O trabalho aceito é suspenso quando a autoridade de origem se torna insuficiente. |
+| Perda de autoridade efetiva | O Core registra a perda na transação que a produz. A próxima verificação da fila suspende o trabalho e revoga o lease. Reconcessão exige retomada humana registrada. |
+| Logout, expiração ou perda exclusiva de leitura | Operações humanas revalidam a sessão e a capacidade pertinente. A fila já aceita permanece sob a autoridade de ingestão ou recuperação que lhe deu origem. |
 | Revogação do consumidor | Primeiro confirma `disable_consumer`, que avança geração e revoga sessões e login. Depois `drain_consumer` encerra as conexões residuais. O lease, o JWT e o fence antigos deixam de autorizar transferências ou promoção. |
 | Recuperação humana | `public.sat05_decide_page` aceita a versão da recuperação e um UUID de idempotência. Salvar ou desfazer preserva o número da página, o ID do formulário e o histórico. Ações de recuperação e OCR posterior mantêm a revisão humana como decisão de domínio. |
 
@@ -171,3 +172,45 @@ Para revogar, o operador confirma `disable_consumer` e então executa `drain_con
 Em reconciliação, use somente a chave exata e aguarde o fim da janela de transferência. Um original divergente fica fora da fila. `reconcile_original` serializa a inspeção, conserva o fingerprint quando existe objeto ou falta evidência da ausência física, e registra a observação do operador. A liberação exige confirmação da ausência física ou limpeza específica autorizada. `reconcile_evidence` inventaria a instância de uma tentativa encerrada sem excluir arquivos. Interrompa o perfil e desabilite os consumidores antes de uma intervenção.
 
 As mudanças privilegiadas têm trilha separada em `satisfaction_control.platform_changes`. A reversão operacional começa pelo perfil desabilitado e pelos logins em `NOLOGIN`. Um retorno autorizado das ACLs compara `acl_before` com o catálogo e restaura somente a concessão de `PUBLIC` nas assinaturas registradas, preservando os grants explícitos e os objetos. Com essas concessões presentes, a condição de habilitação SQL falha.
+
+
+## SAT-05B-R01 — Revisão dos estados, da autoridade e das provas
+
+A revisão partiu de `d2c2de0977a87117cde36f1835338996fbbdf855`, com a PR #150 em rascunho e dez jobs aprovados nesse SHA. As migrations anteriores e os três aceites complementares de ingresso privado, Large Objects e WAL permanecem como registrados.
+
+### Aceite complementar do registro de perdas no Core
+
+Em 15/12/2026, o mantenedor autorizou, exclusivamente no DEV pessoal e na CI descartável, o registro privado e transacional de perdas efetivas de `satisfaction.document.ingest` e `satisfaction.page.recover` por titular e unidade. Autorizou a geração durável e sua serialização com a aquisição, a renovação e a promoção. A decisão exige considerar atribuições alternativas, preservar os contratos de leitura e sessão humana, manter a retomada humana explícita e provar rollback, concorrência e atomicidade. O Core opera apenas sobre suas fontes de autoridade e o registro privado. Os grants de negócio e a autenticação humana mantêm seus contratos.
+
+### Aceite complementar do nome original no selo
+
+Em 15/12/2026, o mantenedor autorizou o nome sanitizado como metadado descritivo limitado a 255 caracteres no selo privado. Ele fica vinculado à operação e ao ordinal, preserva a idempotência e segue para o documento. O multipart remove caminhos, controles e símbolos inseguros, usando `documento.pdf` quando não sobra um nome. A assinatura antiga foi retirada. O UUID do objeto, o hash de deduplicação e a resposta uniforme preservam o contrato anterior. Selos e documentos históricos mantêm os metadados registrados anteriormente.
+
+### R01 — Suspensão durável
+
+O trabalho guarda a geração observada da autoridade efetiva. Uma perda incrementa a geração e insere um evento em `private.sat05_authority_losses` na mesma transação. Uma atribuição alternativa válida mantém a geração. A reativação recupera a capacidade corrente, enquanto o trabalho guarda a geração anterior. Aquisição, renovação, promoção e débito técnico bloqueiam a tupla específica da autoridade. A RLS de Storage também compara a geração do vínculo. A próxima verificação muda o trabalho para `suspended` e encerra o lease em curso. A retomada exige capacidade de gestão do trabalho, a capacidade de origem no escopo e uma decisão idempotente com ator, motivo e versão. O limite de tentativas continua em vigor.
+
+O guard privado serializa o cadastro da tupla e as alterações administrativas que podem modificar a autorização. O consumidor técnico bloqueia apenas a tupla usada pelo trabalho. Transações administrativas devem encerrar rapidamente. Uma perda seguida de recuperação em duas instruções da mesma transação deixa trilha se houver commit. O rollback descarta a mudança e a trilha. Trabalhos ativos anteriores à migration, sem geração verificável, entram em suspensão para decisão explícita.
+
+### R02 — Estado do lote e conferência
+
+Os caminhos de conclusão, falha definitiva, esgotamento e cancelamento recalculam o lote na transação do trabalho. Com lease ativo, o lote está em processamento. Com fila ou suspensão sem lease ativo, fica pendente. Uma vez resolvidos todos os trabalhos, o lote fica `completed` se houver página reconhecida, recuperada, de referência ou desconsiderada. Fica `failed` quando nenhuma dessas condições ocorre. O critério segue `refresh_batch_page_status` do legado fixado. Páginas inéditas de um trabalho definitivamente encerrado ficam como falha de execução e pendentes de recuperação. Uma releitura encerrada sem promoção devolve a página à pendência quando sua versão ainda coincide. As projeções e a RPC de conferência da SAT-04 conservam os critérios de publicação. A complementação reabre a conferência. A recuperação recalcula o resultado, inclusive em lote antes concluído ou sem página útil.
+
+### R03 — Recuperação, releitura e origem
+
+Uma releitura após desfazer a primeira recuperação pode preencher o mesmo formulário quando os oito votos continuam excluídos e as versões coincidem com a decisão de desfazer. A nova promoção avança as versões e conserva a trilha das decisões manuais e das tentativas. A releitura de recuperação ainda vigente mantém formulário, votos, autoria e transcrição e registra a tentativa automática. O estado da página e a publicação seguem a SAT-04. O ensaio do ledger verifica o nome de origem, a chave canônica, a imutabilidade do selo, a rejeição, a recuperação, o desfazer e a promoção do mesmo formulário.
+
+### R04 — Corridas e limites da prova
+
+[Ensaio de concorrência](../../../infra/local/sat05_r01_proof.py) · [Prova do ledger](../../../tests/integration/sat05-ledger.sql). O ensaio abre duas conexões TCP com logins, consumidores e sessões vinculadas distintos. A barreira consulta `pg_blocking_pids` antes de liberar o primeiro commit. A disputa de claim usa `SKIP LOCKED`. A disputa administrativa sintética entre o lock de papel e a alteração de atribuição registrou `40P01`. O PostgreSQL abortou uma transação, as duas foram revertidas e uma nova decisão foi aceita com a geração anterior intacta. Em caso de `40P01`, descarte a transação e repita a operação completa com estado e versões atuais. Confirmação e fechamento, cancelamento e promoção, revisão humana e releitura, revogação do consumidor e promoção, e revogação da origem e promoção são exercitados nas duas ordens. As sessões Auth e os recibos no ensaio de concorrência são fixtures de catálogo. A jornada de transporte independente passa por GoTrue, Kong, FastAPI, Storage e worker com bytes sintéticos.
+
+### Homologação sintética no notebook
+
+1. Confirme o checkout principal na branch da PR, o Vite em `http://127.0.0.1:5173`, o ledger incremental e as duas ACLs administrativas separadas. O perfil fica desabilitado ao terminar a validação.
+2. Para a matriz automatizada, mantenha os serviços SAT-05 preparados no Compose local e habilite o runtime somente pelo próprio ensaio. Execute `python3 -B infra/local/sat05_r01_proof.py gaucha-gestao-local` na raiz. Ele controla os commits e remove as próprias fixtures.
+3. Para aceite funcional, use a unidade e a pesquisa sintéticas de uma sessão Manager autorizada. Envie um PDF sintético com acentos no nome. Confira o nome sanitizado, a chave UUID, a repetição idempotente e o conflito genérico em nova operação. Verifique o original e a evidência conforme o roteiro de custódia acima.
+4. Em lote com uma página reconhecida e uma rejeitada, confira a pendência e a justificativa de conferência. Recupere a rejeitada, registre uma revisão humana e confira a preservação na releitura. Em outra página rejeitada, salve, desfaça e autorize uma nova leitura. Compare formulário, versões e histórico.
+5. Revogue e reconceda o grant de ingestão antes da próxima verificação da fila. Confira o trabalho suspenso, registre uma retomada explícita e confira o novo fence. Repita a verificação com logout para observar a continuidade do trabalho já aceito.
+6. Desabilite o perfil, coloque os logins fixos em `NOLOGIN`, encerre as sessões técnicas do ensaio e exclua apenas as fixtures inventariadas. Registre a revisão do mantenedor na PR #150.
+
+A capacidade segue dividida por teto. O maior arquivo sintético medido na custódia foi de 67.108.863 bytes. O maior multipart medido na jornada integrada teve 94.373.026 bytes, com nove PDFs. A pré-validação testou 1.000 páginas e a rejeição de 1.001, sem demonstrar o processamento OMR integral de 1.000 páginas. As corridas comprovam invariantes com duas conexões técnicas. Vazão sustentada, múltiplos uploads com OMR simultâneo e impacto prolongado nos outros módulos exigem ensaio de carga. Mantêm-se a inferência residual de existência por deduplicação e os limites de revogação de streams em curso. **PROD NO-GO.**

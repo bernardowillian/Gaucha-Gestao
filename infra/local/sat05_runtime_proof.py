@@ -345,7 +345,7 @@ import psycopg
 op=sys.stdin.read()
 p=Path('/run/secrets/sat05_ingest_password').read_text().strip()
 with psycopg.connect(host='sat05-db',dbname='postgres',user='satisfaction_ingest_login',password=p,autocommit=True) as c:
-    row=c.execute('select satisfaction_ingest.seal_validated_file(%s,1,3,1,%s)',(op,hashlib.sha256(b'abc').digest())).fetchone()
+    row=c.execute("select satisfaction_ingest.seal_validated_file(%s,1,3,1,%s,'falha-sintetica.pdf')",(op,hashlib.sha256(b'abc').digest())).fetchone()
     print(row[0])
 """], operation.encode())
     file_id = str(UUID(sealed.decode().strip()))
@@ -466,6 +466,9 @@ def verify_runtime(project, credentials, technical):
         if len(documents) != 1 or documents[0].get("status") != "confirmed":
             raise SystemExit("SAT-05 runtime: documento não confirmado.")
         doc = str(UUID(documents[0]["document_id"]))
+        if sql(project, f"""select original_name='sintetico.pdf' and object_key='{doc}.pdf'
+          from satisfaction.documents where id='{doc}'""") != "t":
+            raise SystemExit("SAT-05 runtime: nome de origem ou chave do objeto divergente.")
         assert_claim_race(project, doc)
         attachment = subprocess.Popen(["docker", "attach", "--sig-proxy=false", f"{project}-satisfaction-worker-1"],
                                       stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

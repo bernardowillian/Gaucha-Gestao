@@ -30,8 +30,28 @@ select not body_started as repeat_no_body from public.sat05_begin(:'research',1,
 \endif
 reset role;
 set session authorization satisfaction_ingest_login;
-select satisfaction_ingest.seal_validated_file(:'operation_id',1,3,2,decode(repeat('ab',32),'hex')) as file \gset
-select satisfaction_ingest.seal_validated_file(:'operation_id',2,3,1,decode(repeat('ab',32),'hex')) as duplicate_file \gset
+select satisfaction_ingest.seal_validated_file(:'operation_id',1,3,2,decode(repeat('ab',32),'hex'),'Pesquisa de satisfação.pdf') as file \gset
+select satisfaction_ingest.seal_validated_file(:'operation_id',2,3,1,decode(repeat('ab',32),'hex'),'Arquivo duplicado.pdf') as duplicate_file \gset
+select satisfaction_ingest.seal_validated_file(:'operation_id',1,3,2,decode(repeat('ab',32),'hex'),'Pesquisa de satisfação.pdf') = :'file' as same_seal \gset
+\if :same_seal
+\else
+  do $$ begin raise exception 'Selo idempotente trocou a identidade do arquivo'; end $$;
+\endif
+select set_config('sat05_fixture.operation', :'operation_id', true) as operation_for_test \gset
+do $$ begin
+  begin
+    perform satisfaction_ingest.seal_validated_file(current_setting('sat05_fixture.operation')::uuid,
+      1,3,2,decode(repeat('ab',32),'hex'),'Outro nome.pdf');
+    raise exception 'Selo aceitou troca de nome';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform satisfaction_ingest.seal_validated_file(current_setting('sat05_fixture.operation')::uuid,
+      1,3,2,decode(repeat('ab',32),'hex'),'../Outro nome.pdf');
+    raise exception 'Selo aceitou componente de caminho';
+  exception when invalid_parameter_value then null;
+  end;
+end $$;
 reset session authorization;
 set local role authenticated;
 select * from public.sat05_reserve(:'operation_id',:'file') \gset
@@ -123,7 +143,9 @@ select public.sat05_confirm(:'operation_id',:'file') = :'file'::uuid as confirme
 \endif
 reset role;
 select (select count(*) from satisfaction_control.jobs where document_id = :'file') = 1
-  and (select count(*) from satisfaction.pages where document_id = :'file') = 2 as one_job \gset
+  and (select count(*) from satisfaction.pages where document_id = :'file') = 2
+  and (select original_name = 'Pesquisa de satisfação.pdf' and object_key = :'file' || '.pdf'
+       from satisfaction.documents where id = :'file') as one_job \gset
 \if :one_job
 \else
   do $$ begin raise exception 'Fila e páginas divergentes'; end $$;
@@ -173,7 +195,7 @@ begin
         and has_schema_privilege(v_role.oid,n.oid,'USAGE') and has_function_privilege(v_role.oid,p.oid,'EXECUTE');
     v_expected := case v_role.rolname
       when 'satisfaction_ingest_login' then array[
-        'satisfaction_ingest.seal_validated_file(uuid,integer,integer,integer,bytea)'::regprocedure,
+        'satisfaction_ingest.seal_validated_file(uuid,integer,integer,integer,bytea,text)'::regprocedure,
         'satisfaction_ingest.record_verified_object(uuid,uuid,uuid,uuid,text,integer,bytea)'::regprocedure]::oid[]
       when 'satisfaction_transfer_login' then array[
         'satisfaction_transfer.authorize_transfer(uuid,uuid,text,text,text,uuid,uuid)'::regprocedure]::oid[]
@@ -257,11 +279,41 @@ select public.sat05_decide_page(:'file',2,1,:'undo','undo','Revisão de fixture'
 \endif
 reset role;
 set constraints all immediate;
-select count(*) = 8 as retained_answers from satisfaction.forms f join satisfaction.answers a on a.form_id=f.id
+select count(*) = 8 and min(f.id::text)=max(f.id::text) as retained_answers from satisfaction.forms f join satisfaction.answers a on a.form_id=f.id
   where f.document_id=:'file' and f.page_number=2 and a.state='excluded' \gset
 \if :retained_answers
 \else
   do $$ begin raise exception 'O desfazer não preservou o formulário e as oito respostas'; end $$;
 \endif
-\echo PASS SAT-05 ledger: abertura, selo, reserva, débito, recibo, lease, revogação, promoção, recuperação e desfazer.
+select id as retained_form from satisfaction.forms where document_id=:'file' and page_number=2 \gset
+select gen_random_uuid() as rescan, jsonb_build_object('pages', jsonb_build_array(
+   (:'synthetic_result'::jsonb #> '{pages,0}') || '{"page":2}'::jsonb), 'evidence','[]'::jsonb) as reread_result \gset
+set local role authenticated;
+select public.sat05_decide_page(:'file',2,2,:'rescan','rescan','Releitura da página desfeita') = 3 as rescanned \gset
+\if :rescanned
+\else
+  do $$ begin raise exception 'Releitura da página desfeita não foi autorizada'; end $$;
+\endif
+reset role;
+set session authorization :"worker";
+select attempt_id as rescan_attempt, fence as rescan_fence from satisfaction_work.claim() \gset
+select satisfaction_work.complete(:'rescan_attempt',:rescan_fence,:'reread_result') as reread \gset
+\if :reread
+\else
+  do $$ begin raise exception 'Releitura não concluiu o trabalho'; end $$;
+\endif
+reset session authorization;
+set constraints all immediate;
+select
+  (select f.published and f.page_status='recognized' and f.recovery_version=3 from satisfaction.form_scope f where f.id=:'retained_form')
+  and (select count(*)=8 and bool_and(a.state='blank' and a.version=3) from satisfaction.answers a where a.form_id=:'retained_form')
+  and (select count(*)=8 from satisfaction.answer_readings a where a.form_id=:'retained_form')
+  and (select count(*)=8 from satisfaction.answer_revisions a where a.form_id=:'retained_form')
+  and (select count(*)=3 from satisfaction.page_decisions where document_id=:'file' and page_number=2)
+  and (select count(*)=2 from satisfaction.page_attempts where document_id=:'file' and page_number=2) as preserved \gset
+\if :preserved
+\else
+  do $$ begin raise exception 'Releitura não preservou identidade, histórico, versões ou publicação'; end $$;
+\endif
+\echo PASS SAT-05 ledger: abertura, selo, reserva, débito, recibo, lease, revogação, promoção, recuperação, desfazer e releitura.
 rollback;

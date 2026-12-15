@@ -1,6 +1,7 @@
 """Recebimento incremental de PDFs SAT-05 em diretório temporário privado."""
 
 import hashlib
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
@@ -13,6 +14,7 @@ MAX_BODY_BYTES = 95_000_000
 MAX_FILES = 40
 MAX_HEADER_BYTES = 8192
 MAX_HEADER_COUNT = 12
+MAX_ORIGINAL_NAME = 255
 
 
 class UploadError(ValueError):
@@ -26,6 +28,21 @@ class SpooledPdf:
     path: Path
     size: int
     sha256: bytes
+    original_name: str
+
+
+def original_pdf_name(filename: bytes) -> str:
+    name = unicodedata.normalize("NFC", filename.decode("utf-8", errors="replace"))
+    name = name.replace("\\", "/").rsplit("/", 1)[-1]
+    name = "".join(
+        char
+        for char in name
+        if char not in '<>:"|?*'
+        and unicodedata.category(char) not in {"Cc", "Cf", "Cs", "Zl", "Zp"}
+    ).strip(" .")
+    if len(name) > MAX_ORIGINAL_NAME and name.lower().endswith(".pdf"):
+        return name[: MAX_ORIGINAL_NAME - 4].rstrip(" .") + name[-4:]
+    return name[:MAX_ORIGINAL_NAME].rstrip(" .") or "documento.pdf"
 
 
 class UploadSpool:
@@ -91,10 +108,9 @@ class UploadSpool:
         filename = options.get(b"filename", b"")
         if disposition != b"form-data" or options.get(b"name") != b"files":
             raise UploadError(400, "Parte multipart não reconhecida.")
-        if not 5 <= len(filename) <= 255 or not filename.lower().endswith(b".pdf"):
-            raise UploadError(415, "Nome de arquivo PDF inválido.")
         if self.headers.get(b"content-type", b"").lower() != b"application/pdf":
             raise UploadError(415, "Tipo de arquivo PDF inválido.")
+        self.original_name = original_pdf_name(filename)
         self.path = self.directory / f"{len(self.files) + 1}.pdf"
         self.stream = self.path.open("xb")
 
@@ -112,7 +128,9 @@ class UploadSpool:
         if self.stream is None or not self.size:
             raise UploadError(400, "PDF vazio.")
         self.close()
-        self.files.append(SpooledPdf(self.path, self.size, self.digest.digest()))
+        self.files.append(
+            SpooledPdf(self.path, self.size, self.digest.digest(), self.original_name)
+        )
 
     def end(self):
         self.finished = True

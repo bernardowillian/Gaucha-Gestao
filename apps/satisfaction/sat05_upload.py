@@ -19,7 +19,7 @@ from satisfaction_domain.upload_spool import UploadError, UploadSpool
 
 REST = "http://kong:8000/rest/v1/rpc/"
 INGRESS = "http://satisfaction-transfer:8080/transfer/satisfaction-originals/"
-SEAL = "select satisfaction_ingest.seal_validated_file(%s,%s,%s,%s,%s)"
+SEAL = "select satisfaction_ingest.seal_validated_file(%s,%s,%s,%s,%s,%s)"
 RECEIPT = "select satisfaction_ingest.record_verified_object(%s,%s,%s,%s,%s,%s,%s)"
 PRIVATE = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
 
@@ -130,7 +130,9 @@ async def verify_object(client, path, headers, size, sha256):
 
 
 async def upload_file(request, token, operation, ordinal, pdf, pages):
-    file_id = await database(request, SEAL, (operation, ordinal, pdf.size, pages, pdf.sha256))
+    file_id = await database(
+        request, SEAL, (operation, ordinal, pdf.size, pages, pdf.sha256, pdf.original_name)
+    )
     response = await rpc(
         request, token, "sat05_reserve", {"p_operation": str(operation), "p_file": str(file_id)}
     )

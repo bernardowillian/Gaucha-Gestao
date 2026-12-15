@@ -5,7 +5,8 @@ with relevant as (
   from pg_class c join pg_namespace n on n.oid=c.relnamespace
   where c.relkind in ('r','p','v','m','S') and (
     n.nspname like 'satisfaction%' or (n.nspname='private' and c.relname in (
-      'technical_identities','technical_provision_intents','bound_technical_sessions'))
+      'technical_identities','technical_provision_intents','bound_technical_sessions',
+      'sat05_authority_guard','sat05_authority_watch','sat05_authority_losses'))
   )
 ), catalog as (
   select 'relation' as kind, nspname || '.' || relname as item, concat_ws('|',owner,relrowsecurity,relforcerowsecurity,relacl) as value from relevant

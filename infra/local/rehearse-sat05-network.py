@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
+from sat05_r01_proof import verify_r01
 from sat05_runtime_proof import verify_runtime
 
 HERE = Path(__file__).resolve().parent
@@ -95,6 +96,7 @@ def main():
             if ports.strip():
                 raise SystemExit("Uma porta SAT-05 foi publicada.")
         print("PASS SAT-05 rede: conexões necessárias acessíveis, Auth/REST/Storage brutos isolados por DNS e IP, sem portas novas.")
+        verify_r01(project)
         verify_runtime(project, passwords, (technical_id, technical_email))
     except subprocess.CalledProcessError:
         result = subprocess.run(["docker", "logs", "--tail", "35", f"{project}-db-1"], capture_output=True, text=True)
