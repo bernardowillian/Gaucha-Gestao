@@ -246,6 +246,44 @@ except psycopg.OperationalError as error:
     print("PASS SAT-05 HBA: as três senhas válidas foram recusadas na origem incorreta.")
 
 
+def assert_claim_race(project, doc):
+    exercise = """
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Barrier
+import psycopg,sys
+password=Path('/run/secrets/sat05_worker_password').read_text().strip()
+barrier=Barrier(2,timeout=5)
+def claim():
+    with psycopg.connect(host='sat05-db',dbname='postgres',user=sys.argv[1],password=password,
+                         connect_timeout=3,autocommit=True) as connection:
+        barrier.wait()
+        return len(connection.execute('select * from satisfaction_work.claim()').fetchall())
+with ThreadPoolExecutor(max_workers=2) as execution:
+    results=[execution.submit(claim) for _ in range(2)]
+    if sorted(item.result() for item in results) != [0,1]:
+        raise SystemExit(1)
+"""
+    docker(project, "satisfaction-worker", ["python", "-B", "-c", exercise, WORKER_ROLE])
+    old = sql(project, f"""update satisfaction_control.attempts a set expires_at=clock_timestamp()-interval '1 second'
+       from satisfaction_control.jobs j where j.id=a.job_id and j.document_id='{doc}' and a.state='leased'
+       returning a.id,a.fence""")
+    attempt, fence = old.split("|")
+    data = json.dumps({"attempt": str(UUID(attempt)), "fence": int(fence)}).encode()
+    renew = """
+import json,sys
+from pathlib import Path
+import psycopg
+args=json.load(sys.stdin)
+p=Path('/run/secrets/sat05_worker_password').read_text().strip()
+with psycopg.connect(host='sat05-db',dbname='postgres',user=sys.argv[1],password=p,autocommit=True) as c:
+    if c.execute('select satisfaction_work.renew(%s,%s)',(args['attempt'],args['fence'])).fetchone()[0] is not None:
+        raise SystemExit(1)
+"""
+    docker(project, "satisfaction-worker", ["python", "-B", "-c", renew, WORKER_ROLE], data)
+    print("PASS SAT-05 fila: duas conexões disputaram o mesmo trabalho, uma adquiriu e o lease vencido não foi renovado.")
+
+
 def assert_revocation(project, technical_id, session):
     exercise = """
 from pathlib import Path
@@ -369,7 +407,14 @@ for _ in range(3):
         raise SystemExit("SAT-05 runtime: stream incompleto afetou a custódia ou a fila.")
     expect(http("/rest/v1/rpc/sat05_confirm", method="POST", token=token, payload={"p_operation": operation}),
            200, "encerramento da fixture de stream")
+    reconciled = sql(project, f"""select satisfaction_control.reconcile_original('{file_id}',false,'Fixture encerrada com stream incompleto');
+      select count(*) from satisfaction.document_fingerprints where reservation_id='{file_id}';
+      select satisfaction_control.reconcile_original('{file_id}',true,'Fixture: ingresso interrompido antes do Storage');
+      select count(*) from satisfaction.document_fingerprints where reservation_id='{file_id}';""")
+    if reconciled.splitlines() != ["expired", "1", "released", "0"]:
+        raise SystemExit("SAT-05 runtime: a reconciliação perdeu ou reteve indevidamente o fingerprint da fixture.")
     print("PASS SAT-05 runtime: concorrência negada, três débitos persistentes, quarta aquisição recusada e custódia intacta.")
+    print("PASS SAT-05 reconciliação: expiração reteve o fingerprint, liberado após confirmação específica da ausência.")
 
 
 def verify_runtime(project, credentials, technical):
@@ -405,10 +450,6 @@ def verify_runtime(project, credentials, technical):
         }), 200, "sessão humana")
         token = json.loads(result)["access_token"]
         pdf = fixture_pdf(project)
-        attachment = subprocess.Popen(["docker", "attach", "--sig-proxy=false", f"{project}-satisfaction-worker-1"],
-                                      stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        attachment.stdin.write(worker_tokens + b"\n")
-        attachment.stdin.close()
         assert_hba(project, credentials)
         key = str(uuid4())
         result, _ = upload(research, token, [pdf], key)
@@ -425,6 +466,11 @@ def verify_runtime(project, credentials, technical):
         if len(documents) != 1 or documents[0].get("status") != "confirmed":
             raise SystemExit("SAT-05 runtime: documento não confirmado.")
         doc = str(UUID(documents[0]["document_id"]))
+        assert_claim_race(project, doc)
+        attachment = subprocess.Popen(["docker", "attach", "--sig-proxy=false", f"{project}-satisfaction-worker-1"],
+                                      stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        attachment.stdin.write(worker_tokens + b"\n")
+        attachment.stdin.close()
         expect(upload(research, token, [b"ignorado"], key)[0], 202, "repetição da abertura")
         duplicate = json.loads(expect(upload(research, token, [pdf], str(uuid4()))[0], 200, "deduplicação"))
         if duplicate.get("files") != [{"ordinal": 1, "status": "duplicate"}]:
@@ -443,6 +489,11 @@ def verify_runtime(project, credentials, technical):
             time.sleep(1)
         else:
             raise SystemExit("SAT-05 runtime: worker não concluiu a fixture no prazo.")
+        retry = sql(project, f"""select count(*)=2 and count(*) filter(where a.state='expired')=1
+          and max(a.fence) filter (where a.state='complete') > min(a.fence)
+          from satisfaction_control.attempts a join satisfaction_control.jobs j on j.id=a.job_id where j.document_id='{doc}'""")
+        if retry != "t":
+            raise SystemExit("SAT-05 runtime: retomada sem o fence avançado e o histórico esperado.")
         shape = sql(project, f"""select count(*)=8 and count(*) filter (where a.indicator='pratos_dia' and a.final_option='muito_satisfeito')=1
           from satisfaction.answers a join satisfaction.forms f on f.id=a.form_id where f.document_id='{doc}'""")
         if shape != "t":
