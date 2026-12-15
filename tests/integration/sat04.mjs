@@ -584,6 +584,66 @@ try {
   sql(`insert into satisfaction.batches(research_id,status,is_empty) values ('${empty}','failed',true)`);
   await expect(close(global, empty, 1), 409);
   await expect(close(global, empty, 1, true), 200).then((version) => assert.equal(version, 2));
+  phase = "projeções humanas SAT-06";
+  const sat06 = (name, person, args = {}) => http(`/rest/v1/rpc/sat06_${name}`, person?.token, args);
+  assert.equal(sql(`select count(*)=9 and bool_and(p.prosecdef and
+    'search_path=""'=any(p.proconfig) and has_function_privilege('authenticated',p.oid,'execute')
+    and not has_function_privilege('anon',p.oid,'execute')
+    and not has_function_privilege('service_role',p.oid,'execute')
+    and not has_function_privilege('satisfaction_ingest_login',p.oid,'execute')
+    and not has_function_privilege('satisfaction_transfer_login',p.oid,'execute'))
+    from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'sat06_%';`), "t");
+  const sat06Manager = await actor("sat06-manager", { role: manager });
+  for (const person of [sat06Manager, viewerA]) {
+    assert.deepEqual((await expect(sat06("units", person), 200)).map(row => row.id), [unitA]);
+    const batches = await expect(sat06("batches", person, { p_research: researchA }), 200);
+    assert.ok(batches.some(row => row.id === completed && row.version >= 4));
+    const pages = await expect(sat06("pages", person, {
+      p_research: researchA, p_batch: completed, p_after_document: doc, p_after_page: 3,
+    }), 200);
+    assert.deepEqual(pages.map(row => row.page_number), [4, 5]);
+    assert.deepEqual(pages.map(row => row.disposition), ["disregarded", null]);
+    const events = await expect(sat06("page_history", person, { p_research: researchA, p_document: doc, p_page: 2 }), 200);
+    assert.equal(events[0].version, 1);
+    assert.equal(events[0].actor_id, global.id);
+    assert.ok(!("details" in events[0]) && !("request_id" in events[0]));
+  }
+  const guesses = { p_research: researchB, p_document: otherDoc, p_page: 1 };
+  const unknown = { p_research: randomUUID(), p_document: randomUUID(), p_page: 1 };
+  for (const target of [guesses, unknown]) {
+    for (const name of ["pages", "page_history", "evidence"]) {
+      assert.deepEqual(await expect(sat06(name, viewerA, target), 200), []);
+    }
+    for (const [name, additional] of [
+      ["batches", {}], ["runtime", {}], ["jobs", {}],
+      ["job_history", { p_job: randomUUID() }], ["upload_receipt", { p_request: randomUUID() }],
+    ]) {
+      assert.deepEqual(await expect(sat06(name, viewerA, { p_research: target.p_research, ...additional }), 200), []);
+    }
+  }
+  for (const person of [sectorOnly, noRole]) {
+    assert.deepEqual(await expect(sat06("units", person), 200), []);
+    assert.deepEqual(await expect(sat06("pages", person, { p_research: researchA }), 200), []);
+  }
+  await expect(sat06("units", inactive), 200, 403).then(data => {
+    if (Array.isArray(data)) assert.deepEqual(data, []);
+  });
+  for (const person of [unadmitted, temporary]) await expect(sat06("units", person), 401, 403);
+  const sat06Admin = await actor("sat06-admin", { role: "platform_administrator", scope: "global" });
+  assert.deepEqual(await expect(sat06("units", sat06Admin), 200), []);
+  grant(sat06Admin, manager, "unit", unitB);
+  assert.deepEqual((await expect(sat06("units", sat06Admin), 200)).map(row => row.id), [unitB]);
+  assert.deepEqual(await expect(sat06("batches", sat06Admin, { p_research: researchA }), 200), []);
+  assert.ok((await expect(sat06("batches", sat06Admin, { p_research: researchB }), 200)).length > 0);
+  sql(`update core.units set active=false where id='${unitA}';`);
+  assert.equal((await expect(sat06("units", viewerA), 200))[0].active, false);
+  assert.ok((await expect(sat06("pages", viewerA, { p_research: researchA }), 200)).length > 0);
+  sql(`update core.user_role_assignments set active=false where user_id='${viewerA.id}';`);
+  assert.deepEqual(await expect(sat06("pages", viewerA, { p_research: researchA }), 200), []);
+  await expect(http("/auth/v1/logout?scope=local", sat06Manager.token), 204);
+  await expect(sat06("units", sat06Manager), 401, 403);
+  await expect(sat06("units"), 401, 403, 404);
+  console.log("PASS SAT-06: ACLs, Manager, Viewer, admin explícito, setor, duas unidades, histórico inativo, revogação e logout.");
   console.log("PASS SAT-04 R01: autoria manual, revisão de outro titular, perfil inativo e lote esvaziado.");
   console.log("PASS SAT-04: Auth, escopos, privilégios, integridade, autoria, concorrência e publicação.");
 } catch (error) {

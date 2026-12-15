@@ -36,7 +36,7 @@ A navegação **não** representa a estrutura de diretórios do repositório.
 | Qualidade → Auditorias | Módulo Audit |
 | Qualidade → Planos de Ação | Módulo transversal Action Plans |
 | Qualidade → Registros ISO | Módulo futuro ISO |
-| Qualidade → Satisfação | Módulo futuro Satisfação |
+| Qualidade → Pesquisa de Satisfação | Módulo Satisfação. A candidata SAT-06 abre visão geral, pesquisas e comentários. Digitalização, conferência e lançamento manual ficam no contexto da pesquisa. |
 | Custos → Curva ABC | Módulo ABC |
 | Custos → Planejado × Realizado | Módulo futuro Planejado × Realizado |
 | Administrativo → Contratos | Módulo futuro Contratos |

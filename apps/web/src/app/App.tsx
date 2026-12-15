@@ -39,6 +39,7 @@ const RoomsPage = lazy(() => import("../modules/rooms/RoomsPage").then(module =>
 const AbcModule = lazy(() => import("../modules/abc/AbcModule").then(module => ({ default: module.AbcModule })));
 const AnnouncementsPage = lazy(() => import("../modules/announcements/AnnouncementsPage").then(module => ({ default: module.AnnouncementsPage })));
 const FeedbackPage = lazy(() => import("../modules/feedback/FeedbackPage").then(module => ({ default: module.FeedbackPage })));
+const SatisfactionModule = lazy(() => import("../modules/satisfaction/SatisfactionModule").then(module => ({ default: module.SatisfactionModule })));
 const SalesModule = lazy(() => import("../modules/sales/SalesModule").then(module => ({ default: module.SalesModule })));
 
 function Logout({ compact = false }: { compact?: boolean }) {
@@ -354,7 +355,13 @@ function Avatar({ name }: { name?: string }) {
 }
 function Breadcrumbs({ current }: { current?: Destination }) {
   const { pathname } = useLocation();
-  const salesChild = current?.path === "/sales" ? current.children?.find(c => c.path === pathname) : undefined;
+  const child = current?.path === "/satisfaction" || current?.path === "/sales"
+    ? current.children?.find(c => c.path === pathname || pathname.startsWith(c.path + "/"))
+    : undefined;
+  const satDetail = child?.path === "/satisfaction/researches" && pathname !== child.path
+    ? ({ digitization: "Digitalização", review: "Conferência e recuperação", forms: "Formulário",
+        pages: "Página digitalizada", manual: "Lançamento manual" } as Record<string, string>)[pathname.split("/")[4]] ?? "Pesquisa"
+    : null;
   return (
     <nav className="crumbs" aria-label="Você está em">
       <ol>
@@ -377,7 +384,8 @@ function Breadcrumbs({ current }: { current?: Destination }) {
                 <Link to={current.path}>{current.label}</Link>
               )}
             </li>
-            {salesChild && <li><span aria-current="page">{salesChild.label}</span></li>}
+            {child && <li>{child.path === pathname ? <span aria-current="page">{child.label}</span> : <Link to={child.path}>{child.label}</Link>}</li>}
+            {satDetail && <li><span aria-current="page">{satDetail}</span></li>}
           </>
         )}
       </ol>
@@ -524,6 +532,7 @@ function Shell() {
   }, [location.pathname]);
   const pages: Record<string, ReactNode> = {
     "/sales": <SalesModule />,
+    "/satisfaction": <SatisfactionModule />,
     "/audit": <AuditModule />,
     "/action-plans": <ActionPlansModule />,
     "/abc": <AbcModule />,

@@ -279,7 +279,9 @@ try {
   const [h, p, s] = a.token.split(".");
   status(await http(api, resources, [h, p, (s[0] === "a" ? "b" : "a") + s.slice(1)].join(".")), 401);
   if (ci) {
-    status(await http(api, resources, expiredCiFixture(a.token)), 401);
+    const expired = expiredCiFixture(a.token);
+    status(await http(api, resources, expired), 401);
+    status(await http(gateway, "/rest/v1/rpc/sat06_units", expired, { method: "POST", json: {} }), 401);
     console.log("PASS SAT-02: JWT assinado e expirado rejeitado na CI descartável.");
   }
   for (const denied of [temporary, unadmitted]) {

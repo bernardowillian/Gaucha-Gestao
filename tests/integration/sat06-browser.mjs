@@ -1,0 +1,254 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
+import { join } from "node:path";
+import { chromium } from "playwright";
+
+const origin = "http://127.0.0.1:5173";
+const gateway = "http://127.0.0.1:54321";
+const project = process.argv[2];
+assert.ok(project === "gaucha-gestao-local" || process.env.GITHUB_ACTIONS === "true" &&
+  /^gg-identity-ci-\d+-\d+$/.test(project ?? ""), "Destino SAT-06 não autorizado");
+const input = JSON.parse(readFileSync(0, "utf8"));
+const researchName = `SAT-06 Sintética ${randomUUID().slice(0, 8)}`;
+const pdf = Buffer.concat([Buffer.from(input.pdf, "base64"), Buffer.from(`\n% SAT06-${randomUUID()}\n%%EOF\n`)]);
+const viewport = { width: 1366, height: 900 };
+let vite, browser, phase = "configuração";
+
+async function waitFor(check, message) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (await check()) return;
+    await delay(150);
+  }
+  throw new Error(message);
+}
+
+async function actorPage(actor, screen = viewport) {
+  const page = await browser.newPage({ viewport: screen, hasTouch: screen.width < 600 });
+  page.setDefaultTimeout(20000);
+  await page.goto(origin);
+  await page.getByLabel(/^E-mail$/).fill(actor.email);
+  await page.getByLabel(/^Senha$/).fill(actor.password);
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await page.locator("main#main").waitFor();
+  return page;
+}
+function capture(page, name) {
+  if (input.screenshots) return page.screenshot({
+    path: join(input.screenshots, name + ".png"), fullPage: true,
+    style: ".announcement-slot { display: none !important; }",
+  });
+}
+async function token(actor) {
+  const response = await fetch(gateway + "/auth/v1/token?grant_type=password", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: actor.email, password: actor.password }),
+  });
+  assert.equal(response.status, 200);
+  return (await response.json()).access_token;
+}
+async function rpc(name, bearer, payload) {
+  const response = await fetch(gateway + "/rest/v1/rpc/" + name, {
+    method: "POST", signal: AbortSignal.timeout(8000),
+    headers: { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json().catch(() => null);
+  assert.equal(response.status, 200, `RPC ${name} HTTP ${response.status} (${data?.code ?? "-"})`);
+  return data;
+}
+const click = (page, name) => page.getByRole("button", { name, exact: true }).click();
+
+try {
+  if (project !== "gaucha-gestao-local") {
+    vite = spawn(process.execPath, ["node_modules/vite/bin/vite.js", "apps/web", "--config", "apps/web/vite.config.ts",
+      "--strictPort", "--host", "127.0.0.1"], {
+      env: { ...process.env, VITE_SUPABASE_URL: gateway, VITE_GG_IDENTITY_ENABLED: "true",
+        VITE_SUPABASE_PUBLISHABLE_KEY: input.anon },
+      stdio: "ignore",
+    });
+  }
+  await waitFor(async () => (await fetch(origin).catch(() => null))?.ok, "Vite SAT-06 indisponível");
+  browser = await chromium.launch();
+
+  phase = "menu, estado vazio e criação";
+  const manager = await actorPage(input.manager);
+  const menu = manager.getByRole("navigation", { name: "Navegação principal" });
+  await menu.getByRole("button", { name: "Qualidade", exact: true }).press("Enter");
+  await menu.getByRole("button", { name: "Pesquisa de Satisfação", exact: true }).press("Enter");
+  await menu.getByRole("link", { name: "Pesquisas", exact: true }).press("Enter");
+  await manager.getByRole("heading", { name: "Pesquisas", exact: true }).waitFor();
+  const month = manager.getByLabel("Competência", { exact: true });
+  await month.fill("2096-03");
+  await manager.getByRole("heading", { name: "Nenhuma pesquisa" }).waitFor();
+  await capture(manager, "01-pesquisas-vazio");
+  await month.fill("");
+  await click(manager, "Nova pesquisa");
+  const drawer = manager.getByRole("dialog", { name: "Nova pesquisa" });
+  await drawer.getByLabel("Nome da pesquisa").fill(researchName);
+  await drawer.getByLabel("Competência").fill("2096-02");
+  const response = manager.waitForResponse(res => res.url().endsWith("/sat04_save_research"));
+  await drawer.getByRole("button", { name: "Salvar", exact: true }).press("Enter");
+  assert.equal((await response).status(), 200);
+  await manager.getByRole("heading", { name: researchName, exact: true }).waitFor();
+  const root = new URL(manager.url()).pathname;
+  const research = root.split("/").at(-1);
+  const bearer = await token(input.manager);
+
+  phase = "lançamento manual e conflito real de versão";
+  await manager.getByRole("link", { name: "Lançamento manual", exact: true }).click();
+  await manager.getByLabel(/Satisfação com os pratos/).selectOption("satisfeito");
+  await manager.getByLabel("Comentário opcional").fill("Comentário inicial sintético");
+  await click(manager, "Registrar formulário");
+  await manager.getByRole("heading", { name: "Formulário manual" }).waitFor();
+  const manualPath = new URL(manager.url()).pathname;
+  const form = manualPath.split("/").at(-1);
+  await click(manager, "Revisar comentário");
+  const comment = manager.getByRole("dialog", { name: "Revisar comentário" });
+  await comment.getByRole("textbox", { name: "Transcrição", exact: true }).fill("Rascunho sintético preservado");
+  await rpc("sat04_review_comment", bearer, { p_form: form, p_version: 1, p_state: "transcribed", p_text: "Alteração concorrente sintética" });
+  await comment.getByRole("button", { name: "Salvar", exact: true }).click();
+  await manager.getByText(/operação encontrou um conflito/).waitFor();
+  assert.equal(await comment.getByRole("textbox", { name: "Transcrição", exact: true }).inputValue(), "Rascunho sintético preservado");
+  await comment.getByRole("button", { name: "Recarregar estado atual" }).click();
+  await manager.getByText(/Comentário vigente.*Alteração concorrente/).waitFor();
+  await comment.getByRole("button", { name: "Salvar e próximo" }).click();
+  await manager.getByText("Rascunho sintético preservado", { exact: true }).first().waitFor();
+  await capture(manager, "02-formulario-manual");
+
+  phase = "filtros, resultado e falha de rede";
+  await manager.route("**/rest/v1/rpc/sat04_dashboard", route => route.abort(), { times: 1 });
+  await manager.goto(origin + "/satisfaction/overview?research=" + research);
+  await manager.getByText(/conexão com o servidor falhou/).waitFor();
+  await click(manager, "Tentar novamente");
+  await manager.getByText("Satisfação geral", { exact: true }).waitFor();
+  assert.equal(await manager.getByRole("combobox", { name: /^Pesquisa/ }).inputValue(), research);
+  assert.match(await manager.getByText("Satisfação geral", { exact: true }).locator("..").innerText(), /100%/);
+  await capture(manager, "03-visao-geral");
+
+  phase = "upload real com perda de resposta, recibo, worker e duplicidade";
+  await manager.goto(origin + root + "/digitization");
+  await manager.getByRole("heading", { name: "Enviar PDFs" }).waitFor();
+  const file = { name: "SAT-06 Sintética.pdf", mimeType: "application/pdf", buffer: pdf };
+  await manager.getByLabel("Arquivos PDF").setInputFiles(file);
+  await manager.route("**/api/satisfaction/v1/researches/*/uploads", async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    const result = await route.fetch();
+    assert.equal(result.status(), 200);
+    await route.abort();
+  });
+  await click(manager, "Enviar PDFs");
+  await manager.getByText(/envio ficou sem confirmação/i).waitFor();
+  await manager.unroute("**/api/satisfaction/v1/researches/*/uploads");
+  await click(manager, "Consultar recibo");
+  await manager.getByText("Arquivo 1 · Recebido para processamento").waitFor();
+  await manager.getByLabel("Arquivos PDF").setInputFiles(file);
+  await click(manager, "Enviar PDFs");
+  await manager.getByText("Arquivo 1 · PDF duplicado").waitFor();
+  await manager.getByRole("cell", { name: /Processado/ }).first().waitFor({ timeout: 65000 });
+  const [initialBatch] = await rpc("sat06_batches", bearer, { p_research: research });
+  await manager.getByLabel("Destino").selectOption(initialBatch.id);
+  const additional = Buffer.concat([pdf, Buffer.from(`\n% complementacao-${randomUUID()}\n%%EOF\n`)]);
+  await manager.getByLabel("Arquivos PDF").setInputFiles({ ...file, name: "Complemento sintético.pdf", buffer: additional });
+  await click(manager, "Enviar PDFs");
+  await manager.getByText("Arquivo 1 · Recebido para processamento").waitFor();
+  await waitFor(async () => (await rpc("sat06_jobs", bearer, { p_research: research }))
+    .filter(job => job.batch_id === initialBatch.id && job.state === "complete").length === 2,
+  "Complementação do lote SAT-06 não concluída");
+  assert.equal((await rpc("sat06_batches", bearer, { p_research: research })).length, 1);
+  await capture(manager, "04-digitalizacao");
+
+  phase = "conferência, recuperação, custódia e releitura";
+  const pages = await rpc("sat06_pages", bearer, { p_research: research });
+  const original = pages.find(page => page.page_number === 1);
+  const rejected = pages.find(page => page.page_number === 2);
+  assert.ok(original?.form_id && rejected && ["failed", "geometry"].includes(rejected.status));
+  const firstPage = `${root}/pages/${original.document_id}/${original.page_number}`;
+  await manager.goto(origin + firstPage);
+  await click(manager, "Consultar PDF original");
+  const download = manager.getByRole("link", { name: "Abrir PDF original em outra aba" });
+  await download.waitFor();
+  assert.match(await download.getAttribute("href"), /^blob:/);
+  const evidenceName = manager.getByRole("button", { name: /Recorte do comentário/ }).first();
+  await evidenceName.click();
+  await manager.getByRole("img", { name: /Recorte do comentário/ }).waitFor();
+  await capture(manager, "05-evidencias");
+  await manager.getByRole("link", { name: "Conferir formulário" }).click();
+  await manager.getByRole("heading", { name: "Formulário digitalizado" }).waitFor();
+  await capture(manager, "06-conferencia");
+  await manager.goto(origin + `${root}/pages/${rejected.document_id}/${rejected.page_number}`);
+  await click(manager, "Recuperar respostas");
+  const recovery = manager.getByRole("dialog", { name: "Salvar recuperação" });
+  await recovery.getByLabel(/Satisfação com os pratos/).selectOption("satisfeito");
+  await recovery.getByRole("button", { name: "Salvar", exact: true }).click();
+  await manager.getByText("Recuperada", { exact: true }).waitFor();
+  await capture(manager, "07-recuperacao");
+  await click(manager, "Desfazer recuperação");
+  const undo = manager.getByRole("dialog", { name: "Desfazer recuperação" });
+  await undo.getByLabel("Justificativa").fill("Revisão sintética pelo ensaio");
+  await undo.getByRole("button", { name: "Salvar", exact: true }).click();
+  await manager.getByText("Pendente", { exact: true }).waitFor();
+  await click(manager, "Solicitar nova leitura");
+  const reading = manager.getByRole("dialog", { name: "Solicitar nova leitura" });
+  await reading.getByLabel("Justificativa").fill("Nova leitura de página sintética");
+  await reading.getByRole("button", { name: "Salvar", exact: true }).click();
+  await waitFor(async () => (await rpc("sat06_jobs", bearer, { p_research: research }))
+    .some(job => job.page_number === 2 && job.state === "complete"), "Releitura SAT-06 não concluída");
+  await manager.goto(origin + `${root}/review?batch=${original.batch_id}&mode=pages`);
+  await click(manager, "Finalizar conferência");
+  const confirmBatch = manager.getByRole("dialog", { name: /Finalizar conferência do lote/ });
+  if (await confirmBatch.getByLabel("Justificativa").count()) await confirmBatch.getByLabel("Justificativa").fill("Lote sintético conferido com pendência registrada");
+  await confirmBatch.getByRole("button", { name: "Confirmar", exact: true }).click();
+  await manager.getByText(/Finalizado em/).waitFor();
+
+  phase = "conclusão, reabertura e comentários";
+  await manager.goto(origin + root);
+  await click(manager, "Concluir pesquisa");
+  const close = manager.getByRole("dialog", { name: "Concluir pesquisa" });
+  await close.getByRole("button", { name: "Confirmar", exact: true }).click();
+  const next = manager.getByText(/Existem pendências/);
+  await waitFor(async () => await next.isVisible() || await manager.getByRole("button", { name: "Reabrir pesquisa" }).isVisible(),
+    "Conclusão não refletida na interface");
+  if (await next.isVisible()) await close.getByRole("button", { name: "Confirmar", exact: true }).click();
+  await click(manager, "Reabrir pesquisa");
+  await manager.getByRole("dialog", { name: "Reabrir pesquisa" }).getByRole("button", { name: "Confirmar", exact: true }).click();
+  await manager.goto(origin + "/satisfaction/comments?research=" + research);
+  await manager.getByText("Rascunho sintético preservado", { exact: true }).waitFor();
+  await capture(manager, "08-comentarios");
+
+  if (input.viewer && input.other) {
+    phase = "Viewer, outra unidade e celular";
+    const viewer = await actorPage(input.viewer, { width: 375, height: 812 });
+    await viewer.goto(origin + manualPath);
+    await viewer.getByRole("heading", { name: "Formulário manual" }).waitFor();
+    assert.equal(await viewer.getByRole("button", { name: "Revisar comentário" }).count(), 0);
+    assert.ok(await viewer.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await capture(viewer, "09-leitor-celular");
+    const other = await actorPage(input.other);
+    await other.goto(origin + firstPage);
+    await other.getByRole("heading", { name: "Registro indisponível" }).waitFor();
+    assert.equal(await other.getByRole("button", { name: "Consultar PDF original" }).count(), 0);
+  }
+
+  phase = "sessão encerrada";
+  const logout = await manager.request.post(gateway + "/auth/v1/logout?scope=global", {
+    headers: { Authorization: `Bearer ${bearer}` },
+  });
+  assert.equal(logout.status(), 204);
+  await manager.goto(origin + manualPath);
+  await waitFor(async () => await manager.getByRole("button", { name: "Entrar", exact: true }).isVisible()
+    || await manager.getByRole("heading", { name: /Acesso não autorizado|Registro indisponível/ }).isVisible()
+    || await manager.locator("main.center-state").getByRole("alert").isVisible(), "Interface reteve a sessão encerrada");
+  assert.equal(await manager.getByRole("heading", { name: "Formulário manual" }).count(), 0);
+  console.log("PASS SAT-06 navegador: Elo, teclado, filtros, conflito, ingresso real, recibo, duplicidade, complemento, OMR, PDF/PNG, recuperação, conferência, comentários e sessão encerrada.");
+} catch (error) {
+  // O log omite URLs, credenciais, tokens, identificadores e o conteúdo das telas.
+  console.error(`SAT-06 navegador falhou em ${phase} (${error.name}).`);
+  if (process.env.SAT06_DEBUG === "true" && project === "gaucha-gestao-local") console.error(error.message);
+  process.exitCode = 1;
+} finally {
+  await browser?.close();
+  vite?.kill();
+}

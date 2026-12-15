@@ -86,6 +86,14 @@ try {
     ...authorization, "Content-Type": "application/json",
   }, {});
   assert.equal(rest.status, 403);
+  for (const [projection, input] of [["units", {}], ["jobs", { p_research: randomUUID() }],
+    ["evidence", { p_research: randomUUID(), p_document: randomUUID(), p_page: 1 }]]) {
+    const humanRead = await request(`/rest/v1/rpc/sat06_${projection}`, "POST", {
+      ...authorization, "Content-Type": "application/json",
+    }, input);
+    assert.equal(humanRead.status, 403);
+  }
+  console.log("PASS SAT-06: JWT técnico genuíno permanece inelegível para as projeções humanas.");
   const session = JSON.parse(Buffer.from(token.data.access_token.split(".")[1], "base64url")).session_id;
   assert.match(session, /^[a-f0-9-]{36}$/);
   assert.equal(sql(`begin;

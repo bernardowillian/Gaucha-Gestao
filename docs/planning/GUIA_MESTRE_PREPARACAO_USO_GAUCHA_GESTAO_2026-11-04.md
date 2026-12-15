@@ -339,6 +339,8 @@ Cada módulo incluído no piloto deve ter uma pequena matriz de **fluxos felizes
 
 ---
 
+A SAT-05B integrou a fundação da Pesquisa de Satisfação após aceite sintético no notebook. A candidata SAT-06 tem homologação de interface e revisão próprias. A SAT-09 conserva a prova de processamento integral de 1.000 páginas e de carga concorrente sustentada. [Continuidade da Pesquisa de Satisfação](../modules/satisfaction/SAT06_NATIVE_FRONTEND.md)
+
 ## 8. Matriz de testes críticos (mínimo sugerido)
 
 | Área | Caso positivo | Caso negativo / falha | Evidência necessária |
