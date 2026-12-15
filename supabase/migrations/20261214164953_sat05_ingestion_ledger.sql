@@ -178,6 +178,13 @@ create policy sat05_fingerprint_insert on satisfaction.document_fingerprints for
   with check (document_id is null and exists (select 1 from satisfaction_control.files f where f.id = reservation_id));
 grant insert (sha256, reservation_id) on satisfaction.document_fingerprints to satisfaction_human_ingest_executor;
 
+create policy sat05_quota_documents_read on satisfaction.documents for select to satisfaction_human_ingest_executor
+  using (exists (select 1 from satisfaction.researches r where r.id = research_id));
+create policy sat05_quota_pages_read on satisfaction.pages for select to satisfaction_human_ingest_executor
+  using (exists (select 1 from satisfaction.researches r where r.id = research_id));
+grant select (research_id,batch_id,byte_size) on satisfaction.documents to satisfaction_human_ingest_executor;
+grant select (research_id,batch_id) on satisfaction.pages to satisfaction_human_ingest_executor;
+
 create function satisfaction_control.human_actor_id() returns uuid
 language sql stable set search_path = '' return auth.uid();
 create function satisfaction_control.human_session_id() returns uuid
@@ -322,17 +329,26 @@ language plpgsql security definer set search_path = '' as $$
 declare
   v_operation satisfaction_control.operations%rowtype := satisfaction_control.lock_ingestion(p_operation);
   v_file satisfaction_control.files%rowtype;
+  v_queued_pages bigint;
+  v_queued_bytes bigint;
+  v_document_bytes bigint;
+  v_sizes_complete boolean;
 begin
   select * into v_file from satisfaction_control.files where id = p_file and operation_id = p_operation for update;
   if not found then raise exception 'Selo indisponível' using errcode = '42501'; end if;
   if v_file.state = 'sealed' then
     if v_operation.closed_at is not null then raise exception 'Abertura encerrada' using errcode = 'PT409'; end if;
-    if exists (
-      select 1 from satisfaction_control.operations o join satisfaction_control.files f on f.operation_id = o.id
-      where o.batch_id = v_operation.batch_id and f.state in ('reserved', 'uncertain', 'verified', 'confirmed')
-        and (f.state = 'confirmed' or (o.expires_at > pg_catalog.clock_timestamp() and o.closed_at is null))
-      having sum(f.pages) + v_file.pages > 1000 or sum(f.bytes) + v_file.bytes > 536870912
-    ) then raise exception 'Cota acumulada do lote indisponível' using errcode = 'PT429'; end if;
+    select coalesce(sum(f.pages),0),coalesce(sum(f.bytes),0) into v_queued_pages,v_queued_bytes
+    from satisfaction_control.operations o join satisfaction_control.files f on f.operation_id = o.id
+    where o.batch_id = v_operation.batch_id and f.state in ('reserved','uncertain','verified')
+      and o.expires_at > pg_catalog.clock_timestamp() and o.closed_at is null;
+    select coalesce(sum(d.byte_size),0),count(d.byte_size) = count(*) into v_document_bytes,v_sizes_complete
+    from satisfaction.documents d where d.batch_id = v_operation.batch_id;
+    if not v_sizes_complete or v_document_bytes + v_queued_bytes + v_file.bytes > 536870912
+        or (select count(*) from satisfaction.pages p where p.batch_id = v_operation.batch_id)
+          + v_queued_pages + v_file.pages > 1000 then
+      raise exception 'Cota acumulada do lote indisponível' using errcode = 'PT429';
+    end if;
     insert into satisfaction.document_fingerprints(sha256, reservation_id) values (v_file.sha256, v_file.id)
       on conflict do nothing;
     v_file.state := case when found then 'reserved' else 'duplicate' end;

@@ -7,9 +7,10 @@ import json
 import os
 import re
 import tempfile
+from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
-from time import time
+from time import monotonic, time
 from uuid import UUID
 
 import httpx
@@ -35,6 +36,7 @@ async def lifespan(application: FastAPI):
     application.state.issuer = os.environ["SAT05_AUTH_ISSUER"]
     application.state.slots = asyncio.BoundedSemaphore(2)
     application.state.auth_slot = asyncio.Lock()
+    application.state.rejected = deque()
     consumers = json.loads(os.getenv("SAT05_CONSUMERS") or "{}")
     if not isinstance(consumers, dict) or len(consumers) > 2:
         raise RuntimeError("Lista de consumidores técnicos inválida.")
@@ -58,7 +60,16 @@ app = FastAPI(
 
 @app.middleware("http")
 async def private_responses(request: Request, call_next):
-    response = await call_next(request)
+    rejected = request.app.state.rejected
+    now = monotonic()
+    while rejected and rejected[0] <= now - 60:
+        rejected.popleft()
+    if len(rejected) >= 300:
+        response = Response(status_code=429)
+    else:
+        response = await call_next(request)
+        if 400 <= response.status_code < 500:
+            rejected.append(monotonic())
     response.headers.update(PRIVATE)
     return response
 
@@ -213,7 +224,12 @@ async def chunks(stream):
 @app.api_route("/transfer/{bucket}/{key}", methods=["GET", "POST"])
 async def transfer(request: Request, bucket: str, key: str):
     config = OBJECTS.get(bucket)
-    if config is None or request.url.query or not re.fullmatch(KEY + r"\." + config[0], key):
+    if (
+        config is None
+        or request.url.query
+        or not re.fullmatch(KEY + r"\." + config[0], key)
+        or request.scope.get("raw_path") != f"/transfer/{bucket}/{key}".encode()
+    ):
         raise HTTPException(404, "Objeto indisponível.")
     if any(name in request.headers for name in ("range", "if-range", "if-none-match", "x-upsert")):
         raise HTTPException(400, "Cabeçalho de objeto não permitido.")

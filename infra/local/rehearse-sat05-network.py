@@ -91,6 +91,12 @@ def main():
                 raise SystemExit("Uma porta SAT-05 foi publicada.")
         print("PASS SAT-05 rede: conexões necessárias acessíveis, Auth/REST/Storage brutos isolados por DNS e IP, sem portas novas.")
         verify_runtime(project, passwords, (technical_id, technical_email))
+    except subprocess.CalledProcessError:
+        result = subprocess.run(["docker", "logs", "--tail", "35", f"{project}-db-1"], capture_output=True, text=True)
+        for line in (result.stdout + result.stderr).splitlines():
+            if any(marker in line for marker in ("pg_hba.conf", "gg-sat05-pg-hba.conf", "invalid regular expression")):
+                print(line)
+        raise
     finally:
         run(compose + ["down", "-v", "--remove-orphans"])
         for kind in ("ingest", "transfer", "worker"):

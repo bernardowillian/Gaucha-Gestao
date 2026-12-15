@@ -47,6 +47,8 @@ const buckets = {
   'audit-evidence-thumbnails': [1048576, ['image/jpeg', 'image/png']],
   'abc-source-files': [10485760, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
   'satisfaction-sat02': [65536, ['application/pdf']],
+  'satisfaction-originals': [67108864, ['application/pdf']],
+  'satisfaction-evidence': [16777216, ['image/png']],
 };
 const tag = randomBytes(8).toString('hex');
 const email = `infra-${tag}@example.invalid`;
