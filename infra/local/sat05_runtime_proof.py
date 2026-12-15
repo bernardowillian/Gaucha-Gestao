@@ -2,13 +2,13 @@
 
 import base64
 import hashlib
-import http.client
 import json
 import os
 import re
 import secrets
 import subprocess
 import time
+from http.client import HTTPConnection
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -30,7 +30,7 @@ def sql(project, command):
 
 
 def http(path, *, method="GET", payload=None, token=None, headers=None):
-    connection = http.client.HTTPConnection("127.0.0.1", 54321, timeout=45)
+    connection = HTTPConnection("127.0.0.1", 54321, timeout=45)
     headers = dict(headers or {})
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -49,6 +49,11 @@ def expect(result, status, phase):
     if result[0] != status:
         raise SystemExit(f"SAT-05 runtime: {phase}, HTTP {result[0]}, esperado {status}.")
     return result[1]
+
+
+def denied(result, phase):
+    if result[0] not in (400, 401, 403, 404, 405):
+        raise SystemExit(f"SAT-05 runtime: {phase}, esperava negação e recebeu HTTP {result[0]}.")
 
 
 def account(project, user_id, email, password, *, technical=False):
@@ -102,6 +107,31 @@ def upload(research, token, pdf, key):
                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "If-Match": "1", "Idempotency-Key": key})
 
 
+def assert_storage_boundary(doc, token, technical_token):
+    objects = "/storage/v1/object"
+    key = f"satisfaction-originals/{doc}.pdf"
+    authenticated = f"{objects}/authenticated/{key}"
+    for method, path in (
+        ("GET", f"{objects}/public/{key}"),
+        ("GET", f"{objects}/{key}"),
+        ("GET", authenticated + "?download=1"),
+        ("GET", authenticated.replace(".pdf", "%2epdf")),
+        ("HEAD", authenticated),
+        ("POST", f"{objects}/list/satisfaction-originals"),
+        ("POST", f"{objects}/sign/{key}"),
+        ("POST", f"{objects}/{key}"),
+        ("PUT", f"{objects}/{key}"),
+        ("DELETE", f"{objects}/{key}"),
+    ):
+        denied(http(path, method=method, token=token), f"fronteira de Storage ({method})")
+    denied(http(authenticated), "leitura sem sessão")
+    denied(http(authenticated, token=technical_token), "leitura pública com sessão de serviço")
+    denied(http(authenticated, token=token, headers={"Range": "bytes=0-1"}), "leitura parcial no proxy")
+    denied(http(f"{objects}/authenticated/satisfaction-originals/{uuid4()}.pdf", token=token),
+           "leitura de UUID sem vínculo")
+    print("PASS SAT-05 Storage: acesso público, assinatura, listagem, aliases, mutações e URL técnica negados.")
+
+
 def assert_durable_debit(project, research, token):
     opened = expect(http("/rest/v1/rpc/sat05_begin", method="POST", token=token, payload={
         "p_research": research, "p_research_version": 1, "p_request": str(uuid4()),
@@ -122,18 +152,53 @@ with psycopg.connect(host='db',dbname='postgres',user='satisfaction_ingest_login
         "p_operation": operation, "p_file": file_id,
     }), 200, "reserva para stream incompleto")
     proof = str(UUID(json.loads(reserved)[0]["transfer_proof"]))
+    denied(http(f"/storage/v1/object/authenticated/satisfaction-originals/{file_id}.pdf", token=token),
+           "leitura humana da reserva pendente")
     request = json.dumps({"key": f"{file_id}.pdf", "proof": proof, "token": token}).encode()
-    transferred = docker(project, "satisfaction-upload", ["python", "-B", "-c", """
+    exercise = r"""
 import http.client,json,sys
-v=json.load(sys.stdin)
-for _ in range(4):
+v=json.loads(sys.stdin.buffer.readline())
+path='/transfer/satisfaction-originals/'+v['key']
+h={'Authorization':'Bearer '+v['token'],'X-SAT05-Proof':v['proof'],'Content-Type':'application/pdf'}
+def post(data):
     c=http.client.HTTPConnection('satisfaction-transfer',8080,timeout=10)
-    c.request('POST','/transfer/satisfaction-originals/'+v['key'],b'x',{'Authorization':'Bearer '+v['token'],
-        'X-SAT05-Proof':v['proof'],'Content-Type':'application/pdf'})
+    c.request('POST',path,data,h)
+    return c
+def status(c):
     r=c.getresponse(); print(r.status); r.read(); c.close()
-"""], request)
-    if transferred.splitlines() != [b"409", b"409", b"409", b"403"]:
-        raise SystemExit("SAT-05 runtime: limites divergentes no stream incompleto.")
+first=http.client.HTTPConnection('satisfaction-transfer',8080,timeout=10)
+first.putrequest('POST',path)
+for name,value in h.items():
+    first.putheader(name,value)
+first.putheader('Transfer-Encoding','chunked')
+first.endheaders(b'1\x0d\x0ax\x0d\x0a')
+sys.stdin.buffer.readline()
+status(post(b'abc'))
+first.send(b'0\x0d\x0a\x0d\x0a')
+status(first)
+for _ in range(3):
+    status(post(b'x'))
+"""
+    command = ["docker", "exec", "-i", f"{project}-satisfaction-upload-1", "python", "-B", "-c", exercise]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as test:
+        try:
+            test.stdin.write(request + b"\n")
+            test.stdin.flush()
+            for _ in range(30):
+                active = sql(project, f"select count(*) from satisfaction_control.transfer_debits where file_id='{file_id}' and finished_at is null")
+                if active == "1":
+                    break
+                time.sleep(0.1)
+            else:
+                raise SystemExit("SAT-05 runtime: o débito da primeira transferência não confirmou durante o envio.")
+            transferred, _ = test.communicate(input=b"next\n", timeout=12)
+        finally:
+            if test.poll() is None:
+                test.kill()
+    if test.returncode != 0:
+        raise SystemExit("SAT-05 runtime: ensaio concorrente de transferência interrompido.")
+    if transferred.splitlines() != [b"403", b"409", b"409", b"409", b"403"]:
+        raise SystemExit("SAT-05 runtime: exclusão por chave ou limite de transferências divergente.")
     valid = sql(project, f"""select (select count(*) from satisfaction_control.transfer_debits where file_id='{file_id}' and method='POST')=3
       and not exists (select 1 from storage.objects where bucket_id='satisfaction-originals' and name='{file_id}.pdf')
       and not exists (select 1 from satisfaction_control.jobs where document_id='{file_id}')""")
@@ -141,7 +206,7 @@ for _ in range(4):
         raise SystemExit("SAT-05 runtime: stream incompleto afetou a custódia ou a fila.")
     expect(http("/rest/v1/rpc/sat05_confirm", method="POST", token=token, payload={"p_operation": operation}),
            200, "encerramento da fixture de stream")
-    print("PASS SAT-05 runtime: três débitos persistiram após falha; quarta transferência recusada, sem objeto ou trabalho.")
+    print("PASS SAT-05 runtime: concorrência negada, três débitos persistentes, quarta aquisição recusada e custódia intacta.")
 
 
 def verify_runtime(project, credentials, technical):
@@ -170,14 +235,15 @@ def verify_runtime(project, credentials, technical):
       update satisfaction_control.settings set enabled=true;
       select satisfaction_control.bind_consumer('{technical_id}','{session}',1);
       commit;""")
-    result = expect(http("/auth/v1/token?grant_type=password", method="POST", payload={
-        "email": manager_email, "password": manager_password,
-    }), 200, "sessão humana")
-    token = json.loads(result)["access_token"]
-    pdf = fixture_pdf(project)
-    attachment = subprocess.Popen(["docker", "attach", "--no-stdout", "--no-stderr", "--sig-proxy=false",
-                                   f"{project}-satisfaction-worker-1"], stdin=subprocess.PIPE)
+    attachment = None
     try:
+        result = expect(http("/auth/v1/token?grant_type=password", method="POST", payload={
+            "email": manager_email, "password": manager_password,
+        }), 200, "sessão humana")
+        token = json.loads(result)["access_token"]
+        pdf = fixture_pdf(project)
+        attachment = subprocess.Popen(["docker", "attach", "--no-stdout", "--no-stderr", "--sig-proxy=false",
+                                       f"{project}-satisfaction-worker-1"], stdin=subprocess.PIPE)
         attachment.stdin.write(worker_tokens + b"\n")
         attachment.stdin.close()
         key = str(uuid4())
@@ -193,6 +259,7 @@ def verify_runtime(project, credentials, technical):
         raw_path = f"/storage/v1/object/authenticated/satisfaction-originals/{doc}.pdf"
         if hashlib.sha256(expect(http(raw_path, token=token), 200, "download confirmado")).digest() != hashlib.sha256(pdf).digest():
             raise SystemExit("SAT-05 runtime: original armazenado diverge da fixture.")
+        assert_storage_boundary(doc, token, json.loads(worker_tokens)["access_token"])
         for _ in range(60):
             state = sql(project, f"select state from satisfaction_control.jobs where document_id='{doc}'")
             if state == "complete":
@@ -215,8 +282,9 @@ def verify_runtime(project, credentials, technical):
         print("PASS SAT-05 runtime: PDF integral, deduplicação, fila, worker, oito respostas e evidência PNG autorizada.")
         assert_durable_debit(project, research, token)
     finally:
-        attachment.terminate()
-        attachment.wait(timeout=10)
+        if attachment is not None:
+            attachment.terminate()
+            attachment.wait(timeout=10)
         sql(project, f"""begin;
           update satisfaction_control.settings set enabled=false;
           select satisfaction_control.disable_consumer('{technical_id}',1);

@@ -1,6 +1,6 @@
 # SAT-05B — Aceite, implementação e evidências
 
-**14/12/2026 · Implementação parcial · DEV pessoal e CI descartável · PROD NO-GO**
+**Atualizado em 15/12/2026 · Candidata em validação · DEV pessoal e CI descartável · PROD NO-GO**
 
 ## Aceite do mantenedor e baseline
 
@@ -83,6 +83,15 @@ flowchart LR
 | Prova SQL transacional | Abertura idempotente com um único corpo, selo, reserva, conflito uniforme de hash, débito, imutabilidade do objeto sintético, recibo e confirmação de um trabalho com uma página passaram em transação revertida contra a baseline do DEV. A fixture de catálogo exclui o transporte de bytes desta prova. |
 
 Os ensaios locais usam arquivos temporários e transações revertidas. O ensaio GoTrue verifica a exclusão das contas e da trilha sintética que criou. O checkout serve o Vite no notebook, com **homologação SAT-05B pendente**. A revisão efetiva deste diff é do agente. Não houve segunda revisão humana independente.
+
+## Checkpoint de retomada em 15/12/2026
+
+- A [PR #150](https://github.com/bernardowillian/Gaucha-Gestao/pull/150) permanece em rascunho na branch `codex/sat-05-omr-storage`. A proposta aprovada e as quatro revisões documentais foram preservadas. As duas migrations administrativas abrangem apenas as cinco assinaturas autorizadas e ficam separadas das 13 migrations incrementais do aplicativo.
+- A [CI de infraestrutura do SHA `f97878b`](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/49521848239) passou por GG-05B, SAT-02, SAT-04, identidade técnica e ledger SAT-05 no Compose descartável. O perfil SAT-05 ainda falhou ao iniciar o PostgreSQL, pois a vírgula da expressão regular em `pg_hba.conf` foi interpretada como separador de nomes. O smoke de infraestrutura manteve a comparação exata da lista de buckets e falhou quando a lista esperada não incluía os dois novos buckets.
+- `44cfb671b1879f16c96e511b0ba5b3d227b1de73` corrigiu a sintaxe do HBA, atualizou a lista exata esperada e incluiu documentos SAT-04 e reservas ativas na cota acumulada do lote. O job `infra-validate` passou na [CI desse SHA](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/49522348587). O ensaio integrado de transferências e promoção usa o mesmo Compose descartável de GG-05B. Os papéis são habilitados para o ensaio somente após as provas de ACL e rede.
+- A impressão do contrato `f97878b` foi idêntica na instalação limpa da CI e na evolução provisória a partir do DEV pessoal com 64 migrations, em transação revertida. SHA-256 `596689b9bfdb1642881c581bd0831600691f10ceb1a65302aac851049c115048`. A regra de cota em `44cfb67` alterou a impressão para `9ea9d797b93c09e99e0c575a4ba96d962eca7171f2f3890497c448d838bb84f9`, também idêntica nos dois percursos.
+- No SHA `44cfb67`, o perfil iniciou e comprovou a separação de Auth, REST e Storage brutos via DNS e IP e a ausência de portas novas. A jornada funcional desse SHA parou antes do primeiro upload devido a um conflito de nomes no cliente HTTP do próprio ensaio Python. A nova execução precisa demonstrar a jornada completa, o débito persistente e a negação concorrente na mesma chave.
+- No checkout do notebook passaram 1.270 testes Vitest, 114 Pytest, quatro testes `unittest`, TypeScript, ESLint, Ruff, build e `verify:build`, `pip check`, auditorias npm e Python sem vulnerabilidades conhecidas e a verificação documental de 59 diagramas. O Vite respondeu HTTP 200 em `127.0.0.1:5173`. O acesso à aplicação SAT-05B depende do perfil local e das provas da candidata.
 
 ## Operação delimitada no DEV
 
