@@ -42,6 +42,8 @@ Uma pessoa pode ter Qualidade em uma unidade e Vendas em outra. Cada operação 
 
 No perfil Identity estrito da SAT-04, Viewer lê e Manager opera conforme capacidade e unidade. O Platform Administrator usa uma atribuição expressa. O esquema privado mantém RLS e os clientes usam apenas RPCs dedicadas. [Matriz da candidata SAT-04](../modules/satisfaction/SAT04_POSTGRESQL.md#autorização-e-fronteira)
 
+Na candidata SAT-05B, o trabalho fica vinculado à geração de autoridade efetiva de ingestão ou recuperação por titular e unidade. A perda registrada persiste após reconcessão e exige retomada humana no fluxo da fila. [Contrato e aceites da SAT-05B](../modules/satisfaction/SAT05B_IMPLEMENTATION.md#r01--suspensão-durável)
+
 ## Perfis institucionais de Vendas — GG-04
 
 | Capacidade | Sales Manager (`sales_manager`) | Sales Viewer (`sales_viewer`) | Platform Administrator |

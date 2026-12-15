@@ -85,7 +85,7 @@ A análise SAT-01 inventariou 68 operações do legado. O mapa abaixo aponta os 
 | SAT-02 — fronteira | Integrada, homologada e aprovada. Matriz sintética Auth/PostgreSQL/Storage no DEV e na CI. |
 | SAT-03 — incorporação controlada | Aprovada e integrada, com paridade sintética, proveniência, CI e auditoria Python. |
 | SAT-04 — fundação do domínio PostgreSQL | Contrato de pesquisa, lotes, documentos, páginas, formulários, votos, comentários e histórico, em [candidata para homologação sintética](SAT04_POSTGRESQL.md), com [critérios de aceite](SAT03_INCORPORATION.md#critérios-para-sat-04). |
-| SAT-05 — PDFs, fila e processamento OMR | Limites efetivos confirmados, fila retomável, complementação, paridade OMR sintética e preservação das decisões humanas. |
+| SAT-05 — PDFs, fila e processamento OMR | [Aceite e checkpoint SAT-05B](SAT05B_IMPLEMENTATION.md). O aceite funcional exige limites efetivos confirmados, fila retomável, complementação, paridade OMR sintética e preservação das decisões humanas. |
 | SAT-06 — frontend nativo e jornadas operacionais | Navegação Qualidade, Elo, filtros, revisão, comentários, recuperação e acessibilidade com aceite de operador e leitor. |
 | SAT-07 — migração das pesquisas históricas | ZIP v1/v2 sintético, recibo, remapeamento e zero divergência inexplicada. |
 | SAT-08 — arquivamento, restauração e continuidade | Política aceita, custódia, restauração por hash e ensaio independente GG-02/GG-03. |

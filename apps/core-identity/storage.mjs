@@ -7,7 +7,17 @@ const buckets = new Set([
 ]);
 const feedbackObject = /^feedback-attachments\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:png|jpg)$/;
 const satisfactionProbeDocument = /^authenticated\/satisfaction-sat02\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.pdf$/;
+const satisfactionOriginal = /^(satisfaction-originals)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.pdf)$/;
+const satisfactionEvidence = /^(satisfaction-evidence)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.png)$/;
 const readableHeaders = ["content-type", "content-length", "content-range", "accept-ranges", "etag"];
+
+export function satisfactionObject(path) {
+  const base = "/object/authenticated/";
+  if (!path.startsWith(base)) return null;
+  const rest = path.slice(base.length);
+  const match = satisfactionOriginal.exec(rest) ?? satisfactionEvidence.exec(rest);
+  return match ? { bucket: match[1], key: match[2] } : null;
+}
 
 export function storagePath(request) {
   // Trabalha com o caminho recebido, antes da normalização de URL do Node.
@@ -16,6 +26,10 @@ export function storagePath(request) {
   if (!match) return null;
   const [, kind, rest] = match;
   if (kind === "object" && request.method === "GET" && query === undefined && satisfactionProbeDocument.test(rest)) {
+    return path.slice("/storage".length);
+  }
+  if (kind === "object" && request.method === "GET" && query === undefined
+      && request.headers?.range === undefined && satisfactionObject(path.slice("/storage".length))) {
     return path.slice("/storage".length);
   }
   // Relatos usa upload sem upsert e download direto pelo SDK. O domínio autoriza no Storage.
@@ -72,6 +86,8 @@ export async function proxyStorage(request, response, path, token) {
       request.pipe(outgoing);
     });
     const output = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" };
+    const object = satisfactionObject(path);
+    if (object && upstream.statusCode === 200) output["content-disposition"] = `attachment; filename="${object.key}"`;
     for (const name of readableHeaders) {
       if (upstream.headers[name] !== undefined) output[name] = upstream.headers[name];
     }

@@ -26,5 +26,9 @@ awk '
     print
   }
 ' /gg/kong.yml > "$KONG_DECLARATIVE_CONFIG"
+if [ "${GG_SAT05_INGRESS:-false}" = "true" ]; then
+  test "${GG_IDENTITY_INGRESS:-false}" = "true"
+  cat /gg/kong-sat05.yml >> "$KONG_DECLARATIVE_CONFIG"
+fi
 unset GG_AUTHORIZATION expression key
 exec /docker-entrypoint.sh kong docker-start

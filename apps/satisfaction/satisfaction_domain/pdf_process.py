@@ -62,10 +62,15 @@ def run(path: Path, page_number: int, original=False, rotation=0):
                 return read_bitmap(bitmap)
 
 
-def render_page(page, dpi=300, rotation=0):
+def page_dimensions(page):
     width, height = page.get_size()
     if not all(math.isfinite(side) and 40 <= side <= 2000 for side in (width, height)):
         raise ValueError("Dimensões da página fora do limite do piloto.")
+    return width, height
+
+
+def render_page(page, dpi=300, rotation=0):
+    width, height = page_dimensions(page)
     scale = min(
         dpi / 72,
         (MAX_RASTER_SIDE - 1) / max(width, height),
