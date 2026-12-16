@@ -71,6 +71,23 @@ async def rpc(request: Request, token: str, operation: str, payload: dict):
             headers={"Authorization": f"Bearer {token}"},
         )
         if response.status_code in (401, 403, 409, 429):
+            if operation == "sat05_begin":
+                # Um PT409 de abertura existente/vencida nunca prova ausência.
+                error = response.json()
+                if isinstance(error, dict) and (
+                    (response.status_code == 401 and error.get("code") in ("PGRST301", "PGRST303"))
+                    or (response.status_code == 403 and error.get("code") == "42501")
+                    or (response.status_code == 429 and error.get("code") == "PT429")
+                    or (
+                        response.status_code == 409
+                        and error.get("code") == "PT409"
+                        and error.get("message") == "Pesquisa ou lote alterado"
+                    )
+                ):
+                    raise HTTPException(
+                        response.status_code,
+                        {"code": "sat05_begin_rejected", "request_id": payload["p_request"]},
+                    )
             raise HTTPException(response.status_code, "Operação de ingestão indisponível.")
         response.raise_for_status()
         return response.json()
@@ -229,7 +246,7 @@ async def upload(
             outcomes = []
             for ordinal, (file, pages) in enumerate(zip(files, page_counts, strict=True), start=1):
                 outcomes.append(await upload_file(request, token, operation, ordinal, file, pages))
-            return {"operation_id": str(operation), "files": outcomes}
+            result = {"operation_id": str(operation), "files": outcomes}
     except UploadError as error:
         raise HTTPException(error.status, str(error)) from None
     except TimeoutError:
@@ -242,5 +259,10 @@ async def upload(
                 request, token, "sat05_confirm", {"p_operation": str(operation), "p_file": None}
             )
         except HTTPException:
-            # A abertura continua debitada até vencer e pode exigir reconciliação.
-            pass
+            # Não entregar sucesso terminal sem confirmação de encerramento.
+            closed = False
+        else:
+            closed = True
+    if not closed:
+        raise HTTPException(503, "Encerramento pendente de reconciliação.")
+    return result

@@ -66,7 +66,7 @@ function ResearchWorkspace({ research, unit, reload }: { research: Research; uni
     <Routes>
       <Route index element={<ResearchHome research={research} unit={unit} reload={reload}/>}/>
       <Route path="digitization" element={<Result query={batches} label="Carregando lotes…">{rows =>
-        <Digitization research={research} batches={rows} refreshed={batches.reload}/>}</Result>}/>
+        <Digitization research={research} batches={rows} refreshed={() => { batches.reload(); reload(); }}/>}</Result>}/>
       <Route path="review" element={<Result query={batches} label="Carregando lotes…">{rows =>
         <Review research={research} batches={rows} reload={batches.reload}/>}</Result>}/>
       <Route path="manual" element={manual ? <Manual research={research}/> : <Missing to={root}/>}/>

@@ -6,17 +6,23 @@ import { errorText, rpc, SAT_ROOT, SatisfactionError, type Batch, type Job, type
 import { formatNumber, formatTimestamp } from "./format";
 import { stateLabel } from "./model";
 import { History, OperationError, PageButtons, Result, useData, useOperation } from "./shared";
-import { MAX_MULTIPART, MAX_PDF, multipart, upload, uploadIntent, type UploadIntent, type UploadOutcome } from "./upload";
+import { completeFiles, OpeningRejected, MAX_MULTIPART, MAX_PDF, multipart, upload, uploadIntent, type UploadIntent, type UploadOutcome } from "./upload";
 
 function UploadPanel({ research, batches, refreshed }: { research: Research; batches: Batch[]; refreshed: () => void }) {
   const { session } = useAuth();
   const key = `sat06-upload:${session?.user.id}:${research.id}`;
-  const [pending, setPending] = useState<UploadIntent | undefined>(() => {
-    try { return JSON.parse(sessionStorage.getItem(key) ?? "null") ?? undefined; } catch { return undefined; }
+  const [pending, setPending] = useState<UploadIntent | undefined | null>(() => {
+    try {
+      const stored = sessionStorage.getItem(key);
+      if (stored === null) return undefined;
+      const intent = JSON.parse(stored);
+      return intent?.research === research.id && typeof intent.key === "string" &&
+        Number.isInteger(intent.count) && intent.count > 0 && intent.count <= 40 ? intent : null;
+    } catch { return null; }
   });
   const [result, setResult] = useState<UploadOutcome>();
   const [receiptClear, setReceiptClear] = useState(false);
-  const [batch, setBatch] = useState("");
+  const [batch, setBatch] = useState(pending?.batch?.id ?? "");
   const [files, setFiles] = useState<File[]>([]);
   const [inputKey, setInputKey] = useState(0);
   const [progress, setProgress] = useState<number | null>(null);
@@ -25,37 +31,46 @@ function UploadPanel({ research, batches, refreshed }: { research: Research; bat
   useEffect(() => () => abort.current?.abort(), []);
 
   function persist(value: UploadIntent | undefined) {
-    setPending(value);
     try {
       if (value) sessionStorage.setItem(key, JSON.stringify(value));
       else sessionStorage.removeItem(key);
-    } catch { /* O navegador ainda preserva a operação durante a jornada atual. */ }
+    } catch {
+      throw new SatisfactionError("Armazenamento da aba indisponível. Não inicie outro envio. Confira o recibo.", "other");
+    }
+    setPending(value);
   }
 
   function send() {
+    if (pending === null) return;
     void op.run(async () => {
       setProgress(null);
       setReceiptClear(false);
       setResult(undefined);
-      if (pending && pending.count !== files.length) {
-        throw new SatisfactionError("Selecione novamente os mesmos PDFs da operação anterior.", "input");
-      }
       const body = multipart(files);
       const target = batches.find(row => row.id === batch);
       if (!pending && batch && !target) throw new SatisfactionError("Lote indisponível.", "conflict");
-      const opening = pending ?? uploadIntent(research, files, target);
-      persist(opening);
+
       const controller = new AbortController();
       abort.current = controller;
       try {
+        const opening = await uploadIntent(research, files, target, pending);
+        controller.signal.throwIfAborted();
+        persist(opening);
         const outcome = await upload(opening, body, setProgress, controller.signal);
         setResult(outcome);
-        if (outcome.files?.length === opening.count) {
+        if (outcome.files) {
           persist(undefined);
           setFiles([]);
           setInputKey(n => n + 1);
         }
         refreshed();
+      } catch (error) {
+        // A recusa de uma repetição não esclarece uma tentativa anterior sem resposta.
+        if (!pending && error instanceof OpeningRejected) {
+          persist(undefined);
+          if (error.kind === "conflict") refreshed();
+        }
+        throw error;
       } finally {
         abort.current = null;
       }
@@ -66,22 +81,23 @@ function UploadPanel({ research, batches, refreshed }: { research: Research; bat
     if (!pending) return;
     void op.run(async () => {
       const rows = await rpc("sat06_upload_receipt", { p_research: research.id, p_request: pending.key });
-      const confirmed = rows.filter(row => row.state === "confirmed" || row.state === "duplicate");
-      if (confirmed.length === pending.count) {
-        setResult({ operation_id: pending.key, files: confirmed.map(row => ({
-          ordinal: row.ordinal as number, status: row.state === "confirmed" ? "confirmed" : "duplicate",
-        })) });
+      const confirmed = rows.flatMap(row => row.ordinal !== null && (row.state === "confirmed" || row.state === "duplicate")
+        ? [{ ordinal: row.ordinal, status: row.state }] : []);
+      if (rows.length === pending.count && completeFiles(confirmed, pending.count)) {
+        setResult({ operation_id: pending.key, files: confirmed });
         persist(undefined);
         setFiles([]);
         setInputKey(n => n + 1);
         refreshed();
-      } else if (rows.length === 1 && rows[0].ordinal === null) {
+      } else if (rows.length === 1 && rows[0].ordinal === null && rows[0].state === "unresolved") {
         setReceiptClear(true);
       } else {
-        throw new SatisfactionError("Recibo ainda incompleto. Confira os lotes antes de repetir com a mesma chave.", "other");
+        throw new SatisfactionError("Recibo ainda incompleto. Preserve a chave e solicite reconciliação se a pendência continuar.", "other");
       }
     });
   }
+
+  if (pending === null) return <Notice error>Não foi possível consultar o envio anterior nesta aba. Solicite reconciliação antes de enviar novos PDFs.</Notice>;
 
   return <section className="card sat-section sat-upload">
     <h2>Enviar PDFs</h2>
@@ -96,17 +112,17 @@ function UploadPanel({ research, batches, refreshed }: { research: Research; bat
     {op.busy && <label>{progress === 1 ? "Aguardando aceite do servidor" : "Enviando para o servidor"}
       <progress max={1} value={progress ?? undefined}/>
     </label>}
-    {pending && !op.busy && <Notice tone="warning">Envio em confirmação. Preserve os PDFs e consulte o recibo. Uma repetição usa a chave original.</Notice>}
+    {pending && !op.busy && <Notice tone="warning">Envio em confirmação. Preserve os PDFs e consulte o recibo. {pending.fingerprints ? "Repita somente com os mesmos PDFs na ordem original." : "Este envio antigo permite somente consultar o recibo."} Se a sessão mudou ou a abertura venceu, consulte o recibo e solicite reconciliação se necessário.</Notice>}
     {receiptClear && <Notice>O servidor encerrou a operação sem registrar arquivos.
-      <button type="button" onClick={() => { persist(undefined); setReceiptClear(false); }}>Liberar novo envio</button>
+      <button type="button" disabled={op.busy} onClick={() => void op.run(async () => { persist(undefined); setReceiptClear(false); setResult(undefined); })}>Liberar novo envio</button>
     </Notice>}
-    <OperationError error={op.error}/>
+    <OperationError error={op.error} reload={refreshed}/>
     {result?.status === "existing" && <Notice>O servidor já conhece esta abertura. Consulte o recibo para confirmar os arquivos recebidos.</Notice>}
     {result?.files && <ul aria-label="Resultado do envio">
       {result.files.map(row => <li key={row.ordinal}>Arquivo {row.ordinal} · {row.status === "confirmed" ? "Recebido para processamento" : "PDF duplicado"}</li>)}
     </ul>}
     <div className="actions">
-      <button className="primary" type="button" disabled={op.busy || !files.length || receiptClear} onClick={send}>
+      <button className="primary" type="button" disabled={op.busy || !files.length || receiptClear || (!!pending && !pending.fingerprints)} onClick={send}>
         {pending ? "Repetir mesmo envio" : "Enviar PDFs"}
       </button>
       {pending && <button type="button" disabled={op.busy} onClick={consultReceipt}>Consultar recibo</button>}

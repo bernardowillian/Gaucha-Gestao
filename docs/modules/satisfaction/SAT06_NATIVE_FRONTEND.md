@@ -38,7 +38,7 @@ A [migration SAT-06](../../../supabase/migrations/20261215171949_sat06_human_rea
 | `sat06_evidence(p_research uuid, p_document uuid, p_page integer, p_after uuid)` | Chave PNG, tipo de recorte, indicador e instante da verificação, após publicação autorizada. Cursor UUID, 50 linhas. |
 | `sat06_upload_receipt(p_research uuid, p_request uuid)` | Lote, ordinal e resultado genérico do arquivo. Somente operação encerrada do próprio titular com capacidade de ingestão. Até 40 linhas. |
 
-A lista de unidades mantém unidades inativas para leitura histórica. O ingresso de originais e PNG confere autorização novamente no GET. A interface mantém blobs em memória e revoga as URLs ao fechar ou desmontar a visualização. Bytes já recebidos continuam sob controle do usuário após revogação. O browser guarda apenas a referência da tentativa de upload na sessão da aba. O teto multipart é calculado pelos bytes do corpo montado, incluindo fronteiras e cabeçalhos UTF-8. O padrão de 10.485.760 bytes por PDF coincide com o perfil DEV versionado. Para um perfil local com teto explícito diferente, alinhe `VITE_SAT05_MAX_PDF_BYTES` com `SAT05_MAX_PDF_BYTES`.
+A lista de unidades mantém unidades inativas para leitura histórica. O ingresso de originais e PNG confere autorização novamente no GET. A interface mantém blobs em memória e revoga as URLs ao fechar ou desmontar a visualização. Bytes já recebidos continuam sob controle do usuário após revogação. A sessão da aba guarda a intenção e os resumos de seleção descritos na R01. O teto multipart é calculado pelos bytes do corpo montado, incluindo fronteiras e cabeçalhos UTF-8. O padrão de 10.485.760 bytes por PDF coincide com o perfil DEV versionado. Para um perfil local com teto explícito diferente, alinhe `VITE_SAT05_MAX_PDF_BYTES` com `SAT05_MAX_PDF_BYTES`.
 
 | Operação | Capacidade de negócio no escopo da pesquisa |
 | --- | --- |
@@ -52,6 +52,20 @@ A lista de unidades mantém unidades inativas para leitura histórica. O ingress
 | Finalizar lote | `satisfaction.batch.finalize` |
 
 A lista de estados de OMR usa contagens de `sat05_progress`. A barra corresponde somente aos bytes enviados pelo navegador. Após perda de resposta, o recibo e a repetição usam a chave original e os mesmos parâmetros versionados. Um retorno parcial pode exigir a reconciliação já prevista na SAT-05B. A interface mostra duplicidade genérica por ordinal e mantém o risco residual de inferência da existência do PDF aceito na SAT-05B.
+
+## SAT-06-R01 · Recuperação do envio
+
+O [FastAPI](../../../apps/satisfaction/sat05_upload.py) distingue uma rejeição de `sat05_begin` pelo par `detail.code = sat05_begin_rejected` e `detail.request_id` igual à chave enviada. A SPA libera a intenção por essa resposta somente na primeira tentativa. O marcador se restringe à recusa de sessão ou autorização na abertura, à cota `PT429` e ao `PT409` específico de pesquisa ou lote alterado. A abertura não reutilizável, inclusive por expiração ou troca de sessão, continua ambígua. O contrato depende da mensagem específica de versão da SAT-05B. Uma mensagem desconhecida mantém a pendência. Nenhuma autoridade, RPC ou migration foi acrescentada.
+
+A [SPA](../../../apps/web/src/modules/satisfaction/Digitization.tsx) preserva a seleção em memória após conflito e recarrega pesquisa e lotes. A intenção fica em `sessionStorage` por titular e pesquisa, com chave, versões, destino, quantidade e SHA-256 local por ordinal sobre nome, tamanho e bytes. Esses resumos servem para conferir a seleção, permanecem privados na aba e não substituem a validação ou a deduplicação do servidor. A repetição exige a mesma seleção na ordem original. Intenções antigas sem resumos permitem somente consultar o recibo.
+
+O HTTP 200 terminal exige confirmação de encerramento pelo FastAPI e resultados completos em ordem. Um recibo encerrado com todos os ordinais confirmados ou duplicados conclui o envio. Uma linha com ordinal nulo e estado `unresolved` permite liberar manualmente a abertura encerrada sem arquivos. O operador deve manter a aba e consultar o recibo após perda de resposta. Erro genérico, 202, recibo vazio, parcial ou indisponível e recusa posterior à primeira tentativa preservam a chave. Após novo login do mesmo titular na aba, use **Consultar recibo**. Se não houver confirmação, solicite reconciliação. Fechar a aba perde o armazenamento de sessão.
+
+O contrato atual não prova a inexistência de uma abertura cuja primeira resposta se perdeu. Para automatizar esse caso seria necessário aprovar uma decisão atômica do titular que impeça uma abertura tardia da chave antes de declarar sua inexistência definitiva. Essa extensão segue fora da R01.
+
+### Acesso administrativo
+
+O título Platform Administrator exige atribuição operacional adicional. Para homologar em A, use `satisfaction_manager` com escopo `unit` na unidade sintética A e setor nulo. Em Administração → Usuários → Atribuições → Conceder acesso, o Core exige `admin.user.manage` global e todas as permissões do papel no escopo, inclusive as de prova SAT-02. Confira a trilha e revalide o acesso após a concessão. Se não existir concedente habilitado, a primeira concessão exige decisão de governança. A homologação pode prosseguir com o Manager sintético.
 
 ## Roteiro de homologação no notebook
 

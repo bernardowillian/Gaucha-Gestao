@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { visibleNavigation } from "../apps/web/src/app/navigation";
 import type { AccessGrant } from "../apps/web/src/core/auth/permissions";
 import { summarize } from "../apps/web/src/modules/satisfaction/model";
-import { multipart, MAX_MULTIPART } from "../apps/web/src/modules/satisfaction/upload";
+import { completeFiles, multipart, MAX_MULTIPART, openingRejection, uploadIntent } from "../apps/web/src/modules/satisfaction/upload";
 import { formatPercent } from "../apps/web/src/modules/satisfaction/format";
 
 function grant(scope_type: AccessGrant["scope_type"], permission = "satisfaction.research.read"): AccessGrant {
@@ -45,5 +45,42 @@ describe("SAT-06", () => {
     expect(() => multipart([new File(["%PDF"], "Saúde.pdf")], 3, "teste")).toThrow("limite por arquivo");
     const almost = new File([new Uint8Array(Math.ceil(MAX_MULTIPART / 2) - 1)], "s.pdf");
     expect(() => multipart([almost, almost], almost.size, "teste")).toThrow("metadados multipart");
+  });
+});
+
+describe("SAT-06-R01", () => {
+  const research = { id: "r", version: 2, unit_id: "a", name: "Pesquisa", competence: "2096-02", closed_at: null };
+  const batch = { id: "b", version: 4, number: 1 } as import("../apps/web/src/modules/satisfaction/api").Batch;
+  const first = new File(["%PDF-1"], "a.pdf");
+  const second = new File(["%PDF-2"], "b.pdf");
+
+  it("preserva chave, pesquisa, lote e versões após recarga e rejeita substituição e reordenação", async () => {
+    const intent = await uploadIntent(research, [first, second], batch);
+    const restored = JSON.parse(JSON.stringify(intent));
+    expect(await uploadIntent({ ...research, version: 3 }, [first, second], undefined, restored)).toEqual(intent);
+    expect(intent.batch).toEqual({ id: "b", version: 4 });
+    for (const files of [[second, first], [new File(["%PDF-3"], "a.pdf"), second],
+      [new File(["%PDF-1"], "c.pdf"), second], [first]]) {
+      await expect(uploadIntent(research, files, batch, restored)).rejects.toThrow();
+    }
+    await expect(uploadIntent(research, [first, second], batch, { ...intent, fingerprints: undefined })).rejects.toThrow();
+  });
+
+  it("exige rejeição da abertura vinculada à chave, nunca apenas o status", () => {
+    const detail = { code: "sat05_begin_rejected", request_id: "k" };
+    for (const status of [401, 403, 409, 429]) {
+      expect(openingRejection(status, detail, "k")).toBeDefined();
+      expect(openingRejection(status, detail, "outra")).toBeUndefined();
+      expect(openingRejection(status, null, "k")).toBeUndefined();
+    }
+    expect(openingRejection(503, detail, "k")).toBeUndefined();
+    expect(openingRejection(409, "Abertura não reutilizável", "k")).toBeUndefined();
+  });
+
+  it("não aceita recibo vazio, parcial, repetido ou fora de ordem", () => {
+    const a = { ordinal: 1, status: "confirmed" } as const;
+    const b = { ordinal: 2, status: "duplicate" } as const;
+    for (const files of [[], [a], [a, a], [b, a], undefined]) expect(completeFiles(files, 2)).toBe(false);
+    expect(completeFiles([a, b], 2)).toBe(true);
   });
 });

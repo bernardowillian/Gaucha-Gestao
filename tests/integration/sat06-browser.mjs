@@ -28,12 +28,15 @@ async function waitFor(check, message) {
 async function actorPage(actor, screen = viewport) {
   const page = await browser.newPage({ viewport: screen, hasTouch: screen.width < 600 });
   page.setDefaultTimeout(20000);
+  await login(page, actor);
+  return page;
+}
+async function login(page, actor) {
   await page.goto(origin);
   await page.getByLabel(/^E-mail$/).fill(actor.email);
   await page.getByLabel(/^Senha$/).fill(actor.password);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
   await page.locator("main#main").waitFor();
-  return page;
 }
 function capture(page, name) {
   if (input.screenshots) return page.screenshot({
@@ -95,7 +98,7 @@ try {
   await manager.getByRole("heading", { name: researchName, exact: true }).waitFor();
   const root = new URL(manager.url()).pathname;
   const research = root.split("/").at(-1);
-  const bearer = await token(input.manager);
+  let bearer = await token(input.manager);
 
   phase = "lançamento manual e conflito real de versão";
   await manager.getByRole("link", { name: "Lançamento manual", exact: true }).click();
@@ -133,15 +136,54 @@ try {
   await manager.getByRole("heading", { name: "Enviar PDFs" }).waitFor();
   const file = { name: "SAT-06 Sintética.pdf", mimeType: "application/pdf", buffer: pdf };
   await manager.getByLabel("Arquivos PDF").setInputFiles(file);
-  await manager.route("**/api/satisfaction/v1/researches/*/uploads", async route => {
+  const uploads = "**/api/satisfaction/v1/researches/*/uploads";
+  const receipt = "**/rest/v1/rpc/sat06_upload_receipt";
+  // Simula a versão obsoleta no fio. A rejeição e a verificação de chave são reais.
+  await manager.route(uploads, async route => {
+    const headers = route.request().headers();
+    await route.continue({ headers: { ...headers, "if-match": String(Number(headers["if-match"]) + 1) } });
+  }, { times: 1 });
+  await click(manager, "Enviar PDFs");
+  await manager.getByText(/Pesquisa ou lote alterado/).waitFor();
+  assert.equal(await manager.getByRole("button", { name: "Consultar recibo" }).count(), 0);
+  let acceptedKey;
+  await manager.route(uploads, async route => {
     if (route.request().method() !== "POST") return route.continue();
+    acceptedKey = route.request().headers()["idempotency-key"];
     const result = await route.fetch();
     assert.equal(result.status(), 200);
     await route.abort();
   });
   await click(manager, "Enviar PDFs");
   await manager.getByText(/envio ficou sem confirmação/i).waitFor();
-  await manager.unroute("**/api/satisfaction/v1/researches/*/uploads");
+  await manager.unroute(uploads);
+  await manager.reload();
+  await manager.getByLabel("Arquivos PDF").setInputFiles({ ...file, buffer: Buffer.concat([pdf, Buffer.from("x")]) });
+  await click(manager, "Repetir mesmo envio");
+  await manager.getByText(/Selecione os mesmos PDFs/).waitFor();
+  await manager.route(receipt, route => route.fulfill({ json: [] }), { times: 1 });
+  await click(manager, "Consultar recibo");
+  await manager.getByText(/Recibo ainda incompleto/).waitFor();
+  await manager.route(receipt, route => route.abort(), { times: 1 });
+  await click(manager, "Consultar recibo");
+  await manager.getByText(/conexão com o servidor falhou/).waitFor();
+  await manager.getByLabel("Arquivos PDF").setInputFiles(file);
+  const replay = manager.waitForResponse(res => res.url().endsWith("/uploads") && res.request().method() === "POST");
+  await click(manager, "Repetir mesmo envio");
+  const repeated = await replay;
+  assert.equal(repeated.status(), 202);
+  assert.ok(acceptedKey);
+  assert.equal(repeated.request().headers()["idempotency-key"], acceptedKey);
+  await manager.getByText(/servidor já conhece esta abertura/).waitFor();
+  phase = "recibo do próprio titular após logout e nova sessão";
+  await manager.locator(".sidebar").getByRole("button", { name: "Sair", exact: true }).click();
+  await manager.getByLabel(/^E-mail$/).waitFor();
+  await login(manager, input.manager);
+  bearer = await token(input.manager);
+  await manager.goto(origin + root + "/digitization");
+  await manager.getByLabel("Arquivos PDF").setInputFiles(file);
+  await click(manager, "Repetir mesmo envio");
+  await manager.getByText(/A abertura pode ter expirado/).waitFor();
   await click(manager, "Consultar recibo");
   await manager.getByText("Arquivo 1 · Recebido para processamento").waitFor();
   await manager.getByLabel("Arquivos PDF").setInputFiles(file);
@@ -149,7 +191,15 @@ try {
   await manager.getByText("Arquivo 1 · PDF duplicado").waitFor();
   await manager.getByRole("cell", { name: /Processado/ }).first().waitFor({ timeout: 65000 });
   const [initialBatch] = await rpc("sat06_batches", bearer, { p_research: research });
+  phase = "conflito de lote e complementação";
   await manager.getByLabel("Destino").selectOption(initialBatch.id);
+  await manager.route(uploads, async route => {
+    const headers = route.request().headers();
+    await route.continue({ headers: { ...headers, "x-batch-version": String(initialBatch.version + 1) } });
+  }, { times: 1 });
+  await manager.getByLabel("Arquivos PDF").setInputFiles(file);
+  await click(manager, "Enviar PDFs");
+  await manager.getByText(/Pesquisa ou lote alterado/).waitFor();
   const additional = Buffer.concat([pdf, Buffer.from(`\n% complementacao-${randomUUID()}\n%%EOF\n`)]);
   await manager.getByLabel("Arquivos PDF").setInputFiles({ ...file, name: "Complemento sintético.pdf", buffer: additional });
   await click(manager, "Enviar PDFs");

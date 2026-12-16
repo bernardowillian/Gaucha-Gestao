@@ -9,10 +9,42 @@ export const MAX_PDF = Number.isSafeInteger(configured) && configured > 0 && con
 export type UploadIntent = {
   key: string; research: string; version: number; count: number;
   batch?: { id: string; version: number };
+  fingerprints?: string[]; // Ausentes nas intenções anteriores à R01.
 };
-export function uploadIntent(research: Research, files: File[], batch?: Batch): UploadIntent {
-  return { key: crypto.randomUUID(), research: research.id, version: research.version, count: files.length,
-    batch: batch && { id: batch.id, version: batch.version } };
+export async function uploadIntent(research: Research, files: File[], batch?: Batch, previous?: UploadIntent): Promise<UploadIntent> {
+  if (previous && (previous.research !== research.id || previous.count !== files.length || !previous.fingerprints)) {
+    throw new SatisfactionError("Não foi possível validar a seleção anterior. Consulte o recibo antes de prosseguir.", "input");
+  }
+  const fingerprints: string[] = [];
+  for (const file of files) {
+    const bytes = await new Blob([JSON.stringify([file.name, file.size]), file]).arrayBuffer();
+    const hash = await crypto.subtle.digest("SHA-256", bytes);
+    const fingerprint = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
+    if (previous && previous.fingerprints?.[fingerprints.length] !== fingerprint) {
+      throw new SatisfactionError("Selecione os mesmos PDFs, com os nomes e a ordem originais.", "input");
+    }
+    fingerprints.push(fingerprint);
+  }
+  return previous ?? { key: crypto.randomUUID(), research: research.id, version: research.version, count: files.length,
+    fingerprints, batch: batch && { id: batch.id, version: batch.version } };
+}
+
+export class OpeningRejected extends SatisfactionError {}
+
+export function openingRejection(status: number, detail: unknown, key: string) {
+  if (!detail || typeof detail !== "object" || !("code" in detail) || detail.code !== "sat05_begin_rejected"
+    || !("request_id" in detail) || detail.request_id !== key) return;
+  switch (status) {
+    case 409: return new OpeningRejected("Pesquisa ou lote alterado. Confira a versão atual antes de enviar novamente.", "conflict");
+    case 429: return new OpeningRejected("Cota de envio indisponível. Aguarde antes de tentar novamente.", "other");
+    case 401: return new OpeningRejected("Sessão expirada. Entre novamente.", "session");
+    case 403: return new OpeningRejected("Envio não autorizado. Confira seu acesso à unidade.", "access");
+  }
+}
+
+export function completeFiles(files: UploadOutcome["files"], count: number) {
+  return Array.isArray(files) && files.length === count && files.every((row, index) =>
+    row?.ordinal === index + 1 && (row.status === "confirmed" || row.status === "duplicate"));
 }
 
 export function multipart(files: File[], fileLimit = MAX_PDF, boundary = `gg-${crypto.randomUUID()}`) {
@@ -62,14 +94,20 @@ export async function upload(intent: UploadIntent, body: Blob, onProgress: (prog
     xhr.onloadend = () => signal.removeEventListener("abort", abort);
     xhr.onerror = xhr.ontimeout = xhr.onabort = uncertain;
     xhr.onload = () => {
-      if ((xhr.status === 200 || xhr.status === 202) && xhr.response?.operation_id) {
+      const rejection = openingRejection(xhr.status, xhr.response?.detail, intent.key);
+      if (rejection) {
+        reject(rejection);
+      } else if (xhr.response?.operation_id && (
+        (xhr.status === 200 && completeFiles(xhr.response.files, intent.count)) ||
+        (xhr.status === 202 && xhr.response.status === "existing" && !xhr.response.files)
+      )) {
         resolve(xhr.response as UploadOutcome);
       } else if (xhr.status === 401 || xhr.status === 403) {
         reject(new SatisfactionError("Sessão ou autorização de envio indisponível.", xhr.status === 401 ? "session" : "access"));
       } else if (xhr.status === 413 || xhr.status === 422 || xhr.status === 415) {
         reject(new SatisfactionError("PDF rejeitado. Confira tipo, integridade, quantidade de páginas e limites do envio.", "input"));
       } else if (xhr.status === 409) {
-        reject(new SatisfactionError("A abertura ou a versão da pesquisa ou lote entrou em conflito. Consulte o recibo antes de abrir outro envio.", "conflict"));
+        reject(new SatisfactionError("A abertura pode ter expirado ou mudado de sessão. Consulte o recibo. Se a dúvida persistir, solicite reconciliação.", "conflict"));
       } else if (xhr.status === 404 || xhr.status === 503) {
         reject(new SatisfactionError("Runtime de digitalização indisponível ou resposta inconclusiva. Consulte o recibo antes de repetir.", "network"));
       } else {
