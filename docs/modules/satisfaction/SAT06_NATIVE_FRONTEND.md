@@ -114,3 +114,9 @@ A entrada em Qualidade abre diretamente `/satisfaction`. O módulo carrega os co
 O percurso principal usa `#unidades/<uuid>` e `#pesquisas/<uuid>/<aba>` dentro da rota. Os endereços anteriores continuam disponíveis para compatibilidade e reconciliação R01. O adaptador converte os contratos SAT-04 a SAT-06 sem alterar banco, consumidor, autorização nem custódia. Não há chamadas ao serviço HTTP legado. A leitura das filas requer detalhamento por formulário, com risco de latência em pesquisas grandes.
 
 A [matriz](SAT06_PARIDADE.md) registra as lacunas. A homologação pessoal continua pendente, sem segunda revisão humana, sem merge e sem deploy. SAT-07 não iniciada. PROD NO-GO.
+
+## Aceite visual parcial de 17/12/2026 · commit 1d088c5
+
+O mantenedor registrou aceite visual na tela inicial do módulo em `http://127.0.0.1:5173/satisfaction` para a remoção da barra branca superior interna do legado (cabeçalho "Gaúcha / Gestão de satisfação", instalação local e Pendências), a remoção do botão "Nova unidade" e o reposicionamento do botão "Pendências" para o lugar antes ocupado por "Nova unidade", reaproveitando o componente existente. O ajuste foi implementado pelo OpenCode com DeepSeek V4.1 Flash 1214 Free no commit [`1d088c5`](https://github.com/bernardowillian/Gaucha-Gestao/commit/1d088c5948e9c9e4fcb46d105459f0f68c0f6dca), sem alteração de backend, permissões, rotas, contratos ou dados.
+
+**Este aceite é restrito ao ajuste mencionado e não homologa a SAT-06 completa.** O controle dos ajustes, o histórico de reprovações e as pendências da R03 estão no [ROADMAP.md](ROADMAP.md#controle-dos-ajustes-e-aceites-da-homologação-sat-06).

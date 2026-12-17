@@ -2,7 +2,7 @@
 
 **14/12/2026 · Proposta para decisão do mantenedor · DEV pessoal e CI descartável**
 
-A revisão independente do commit `0496b47b0e07f2b757a8a962f4cb73abac8e9df8` emitiu parecer arquitetural favorável com quatro achados. O aceite privilegiado segue pendente. O contrato vigente da Pesquisa de Satisfação continua descrito na [SAT-04](SAT04_POSTGRESQL.md) e nas [decisões D-SAT-01 a D-SAT-07](../../planning/DECISION_REGISTER.md#pesquisa-de-satisfação--decisões-da-sat-01).
+A revisão independente do commit `0496b47b0e07f2b757a8a962f4cb73abac8e9df8` emitiu parecer arquitetural favorável com quatro achados. **Estado em 17/12/2026:** a proposta foi aprovada pelo mantenedor em 14/12/2026 no SHA `4ca05ba4c195d92f18aa7ec1216355efba91c417` e absorvida pela implementação da [SAT-05B](SAT05B_IMPLEMENTATION.md), integrada pela [PR #150](https://github.com/bernardowillian/Gaucha-Gestao/pull/150); as frases de pendência no corpo deste documento descrevem o marco anterior ao aceite e foram preservadas como registro histórico. O contrato vigente da Pesquisa de Satisfação continua descrito na [SAT-04](SAT04_POSTGRESQL.md) e nas [decisões D-SAT-01 a D-SAT-07](../../planning/DECISION_REGISTER.md#pesquisa-de-satisfação--decisões-da-sat-01). Acompanhe o estado consolidado no [ROADMAP.md](ROADMAP.md).
 
 ## Baselines e ambiente
 

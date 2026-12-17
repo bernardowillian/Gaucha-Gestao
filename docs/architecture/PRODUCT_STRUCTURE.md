@@ -36,7 +36,7 @@ A navegação **não** representa a estrutura de diretórios do repositório.
 | Qualidade → Auditorias | Módulo Audit |
 | Qualidade → Planos de Ação | Módulo transversal Action Plans |
 | Qualidade → Registros ISO | Módulo futuro ISO |
-| Qualidade → Pesquisa de Satisfação | Módulo Satisfação. A candidata SAT-06 abre visão geral, pesquisas e comentários. Digitalização, conferência e lançamento manual ficam no contexto da pesquisa. |
+| Qualidade → Pesquisa de Satisfação | Módulo Satisfação. A candidata SAT-06/R03 (em homologação) incorpora as jornadas do legado no shell institucional: unidades, abas da unidade e da pesquisa, digitalização, conferência, recuperação, cadastro manual, revisão, comentários e relatórios online, com projeções humanas por unidade. [Roadmap central](../modules/satisfaction/ROADMAP.md). |
 | Custos → Curva ABC | Módulo ABC |
 | Custos → Planejado × Realizado | Módulo futuro Planejado × Realizado |
 | Administrativo → Contratos | Módulo futuro Contratos |

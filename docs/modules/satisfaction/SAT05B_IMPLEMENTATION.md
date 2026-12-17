@@ -1,6 +1,6 @@
 # SAT-05B — Aceite, implementação e evidências
 
-**Atualizado em 15/12/2026 · Candidata em validação · DEV pessoal e CI descartável · PROD NO-GO**
+**Atualizado em 17/12/2026 · Integrada pela PR #150 (`b802f9a`) com homologação sintética aceita · DEV pessoal e CI descartável · PROD NO-GO**
 
 ## Aceite do mantenedor e baseline
 
