@@ -282,6 +282,45 @@ try {
     assert.equal(await other.getByRole("button", { name: "Consultar PDF original" }).count(), 0);
   }
 
+  if (project !== "gaucha-gestao-local") {
+    phase = "SAT-06-R02 · navegação do administrador global";
+    const admin = await actorPage(input.admin);
+    const navigation = admin.getByRole("navigation", { name: "Navegação principal" });
+    await navigation.getByRole("button", { name: "Qualidade", exact: true }).click();
+    await navigation.getByRole("button", { name: "Pesquisa de Satisfação", exact: true }).click();
+    await navigation.getByRole("link", { name: "Pesquisas", exact: true }).click();
+    await admin.getByRole("button", { name: "Nova pesquisa", exact: true }).waitFor();
+    const adminToken = await token(input.admin);
+    const units = await rpc("sat06_units", adminToken, {});
+    for (const unit of input.units) assert.ok(units.some(row => row.id === unit));
+    await admin.goto(origin + root + "/digitization");
+    await admin.getByLabel("Arquivos PDF").waitFor();
+
+    phase = "SAT-06-R02 · concessão e revogação na Administração";
+    await admin.goto(origin + "/admin/users");
+    await admin.getByPlaceholder("Nome ou e-mail").fill("SAT-06 target");
+    await click(admin, "Atribuições de SAT-06 target");
+    const dialog = admin.getByRole("dialog", { name: /Atribuições · SAT-06 target/ });
+    const target = await token(input.target);
+    const visible = () => rpc("sat06_units", target, {});
+    assert.deepEqual(await visible(), []);
+    for (const role of ["Satisfaction Manager", "Satisfaction Viewer"]) {
+      phase = "SAT-06-R02 · " + role;
+      await dialog.locator('select[name="role"]').selectOption({ label: role });
+      await dialog.locator('select[name="scope"]').selectOption("unit");
+      await dialog.locator('select[name="unit"]').selectOption(input.units[0]);
+      await click(dialog, "Salvar");
+      const revoke = dialog.getByRole("button", { name: new RegExp("^Revogar " + role) });
+      await revoke.waitFor();
+      assert.deepEqual((await visible()).map(row => row.id), [input.units[0]]);
+      await revoke.click();
+      await click(admin.getByRole("dialog", { name: "Revogar atribuição" }), "Confirmar");
+      await revoke.waitFor({ state: "detached" });
+      assert.deepEqual(await visible(), []);
+    }
+    console.log("PASS SAT-06-R02: navegação global, duas unidades, delegação e revogação de Manager e Viewer pelo Core.");
+  }
+
   phase = "sessão encerrada";
   const logout = await manager.request.post(gateway + "/auth/v1/logout?scope=global", {
     headers: { Authorization: `Bearer ${bearer}` },

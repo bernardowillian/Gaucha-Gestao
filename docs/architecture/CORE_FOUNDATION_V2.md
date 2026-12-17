@@ -111,7 +111,7 @@ O setor é global. O mesmo `sector_id` pode estar vinculado a várias unidades. 
 
 **S —** Permissão identifica uma capacidade, não um cargo. Papel agrupa permissões. A aplicação verifica a chave de permissão; não decide acesso por nomes de papéis. As chaves existentes, inclusive `action_plan.read` e `action_plan.create_manual`, são contratos; não renomeá-las para adequá-las a um padrão textual.
 
-**S —** Papel tem UUID, `key` única, nome, descrição, `system`, `active` e `global_only`. Papéis de sistema não são editáveis pela administração comum. `platform_administrator` exige atribuição global. Sua composição é seed de capacidades existentes, sem bypass implícito nem inclusão automática de futuras capacidades.
+**S —** Papel tem UUID, `key` única, nome, descrição, `system`, `active` e `global_only`. Papéis de sistema não são editáveis pela administração comum. `platform_administrator` exige atribuição global. Desde a [revisão do ADR-005 de 16/12/2026](../decisions/ADR-005-core-authorization.md), sua composição deve abranger todas as capacidades humanas de administração e negócio em escopo global. Cada ampliação exige migration explícita e prova de cobertura e delegação na mesma entrega. Não há wildcard ou bypass. Autoridades técnicas, experimentais e privadas de Identity permanecem separadas.
 
 **S —** Atribuição é uma concessão positiva com identidade própria, usuário, papel, forma de escopo, `active`, versão, timestamps e concedente. Cada usuário pode ter múltiplas atribuições; atribuições equivalentes ativas não podem se duplicar.
 

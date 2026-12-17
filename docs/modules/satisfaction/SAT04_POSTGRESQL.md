@@ -55,6 +55,8 @@ erDiagram
 
 ## Autorização e fronteira
 
+**Atualização de 16/12/2026.** A [R02](SAT06_NATIVE_FRONTEND.md#sat-06-r02--autoridade-global) inclui todas as capacidades abaixo no papel global do Platform Administrator. A matriz a seguir registra a composição histórica da SAT-04.
+
 | Capacidade | Viewer | Manager | Platform Administrator |
 | --- | --- | --- | --- |
 | `satisfaction.research.read` | Sim | Sim | Mediante atribuição expressa |

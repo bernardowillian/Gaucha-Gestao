@@ -106,8 +106,11 @@ function grant(actor, role, scope, unit = null, sectorId = null) {
     where key='${role}' returning id;`);
 }
 
-const manager = "satisfaction_manager";
-const viewer = "satisfaction_viewer";
+// Os papéis de produto nunca recebem a autoridade experimental da fixture.
+const manager = `sat02_manager_${tag}`;
+const viewer = `sat02_viewer_${tag}`;
+const probeRoles = [randomUUID(), randomUUID()];
+const roleIds = uuidList(probeRoles);
 async function actor(name, { role = null, scope = "unit", unit = units[0], sectorId = null, temporary = false, unadmitted = false } = {}) {
   const entry = { id: randomUUID(), email: `sat02-${name}-${tag}@example.test` };
   actors.set(name, entry);
@@ -214,8 +217,9 @@ try {
   assert.equal(await http(api, "/health").then(() => true).catch(() => false), false, "Encerre a instância da prova na porta 8012.");
 
   phase = "grants, proprietários e integridade referencial";
-  assert.equal(sql(`select count(*) from core.user_role_assignments a join core.roles r on r.id=a.role_id
-    where r.key in ('${manager}','${viewer}');`), "0");
+  assert.equal(sql(`select count(*) from core.role_permissions p join core.roles r on r.id=p.role_id
+    where r.key in ('platform_administrator','satisfaction_manager','satisfaction_viewer')
+      and p.permission_key in ('satisfaction.probe.read','satisfaction.probe.update');`), "0");
   assert.equal(sql(`select exists (select from pg_roles
     where rolname='satisfaction_probe_executor' and not rolcanlogin and not rolsuper and not rolbypassrls and not rolinherit)
     and not has_schema_privilege('authenticated','satisfaction','USAGE')
@@ -241,6 +245,12 @@ try {
   phase = "fixtures isoladas";
   fixturesStarted = true;
   sql(`begin;
+    insert into core.roles(id,key,name,system) values
+      ('${probeRoles[0]}','${manager}','SAT-02 escrita ${tag}',true),
+      ('${probeRoles[1]}','${viewer}','SAT-02 leitura ${tag}',true);
+    insert into core.role_permissions(role_id,permission_key) values
+      ('${probeRoles[0]}','satisfaction.probe.read'),('${probeRoles[0]}','satisfaction.probe.update'),
+      ('${probeRoles[1]}','satisfaction.probe.read');
     insert into core.units(id,code,name) values
       ('${units[0]}','SAT02-A-${tag}','SAT-02 unidade sintética A'),
       ('${units[1]}','SAT02-B-${tag}','SAT-02 unidade sintética B');
@@ -411,7 +421,9 @@ try {
         assert.ok([200, 204].includes(removed.status));
         assert.equal(sql(`select count(*) from storage.objects where bucket_id='${bucket}' and name in (${uuidList(objectKeys)});`), "0");
       }
-      const audit = `actor_user_id in (${ownUsers}) or entity_id in (${ownUsers},${ownUnits},'${sector}')
+      const audit = `(entity_type='roles' and entity_id in (${roleIds}))
+        or (entity_type='role_permissions' and coalesce(after_data,before_data)->>'role_id' in (${roleIds}))
+        or actor_user_id in (${ownUsers}) or entity_id in (${ownUsers},${ownUnits},'${sector}')
         or unit_id in (${ownUnits}) or sector_id='${sector}'
         or (entity_type='user_role_assignments' and
           (before_data->>'user_id' in (${ownUsers}) or after_data->>'user_id' in (${ownUsers})))`;
@@ -420,6 +432,8 @@ try {
         delete from satisfaction.probe_researches where id in (${ownRecords});
         delete from private.identity_credentials where user_id in (${ownUsers});
         delete from core.user_role_assignments where user_id in (${ownUsers});
+        delete from core.role_permissions where role_id in (${roleIds});
+        delete from core.roles where id in (${roleIds});
         alter table core.units disable trigger record_change;
         alter table core.sectors disable trigger record_change;
         alter table core.unit_sectors disable trigger record_change;
@@ -437,6 +451,7 @@ try {
         assert.ok([200, 204, 404].includes(authFixture(`/admin/users/${id}`, "DELETE").status));
       }
       assert.equal(sql(`select not exists (select from satisfaction.probe_researches where id in (${ownRecords}))
+        and not exists (select from core.roles where id in (${roleIds}))
         and not exists (select from auth.users where id in (${ownUsers}))
         and not exists (select from core.units where id in (${ownUnits}))
         and not exists (select from core.sectors where id='${sector}')

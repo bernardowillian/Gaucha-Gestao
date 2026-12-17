@@ -276,13 +276,14 @@ try {
     select satisfaction.research_name_key(U&'\\+01CCD6\\+0105D2\\0307')
       = satisfaction.research_name_key(U&'a\\+0105C9');`), "i i̇ ı σ σ a b c\nt");
   const researchB = await expect(create(global, unitB, "Café Straße K ffi"), 200);
-  const empty = await expect(create(a, unitA, "Vazia", "2384-05-01"), 200);
+  const empty = await expect(create(admin, unitA, "Vazia", "2384-05-01"), 200);
   await expect(create(a, unitA, "dia inválido", "2384-03-02"), 400);
   await expect(create(a, unitB, "fora de escopo"), 403);
   await expect(create(mixed, unitB, "viewer não escreve"), 403);
-  await expect(create(admin, unitA, "sem concessão"), 403);
-  assert.equal((await expect(rpc("researches", admin, { p_competence: month }), 200)).length, 0);
-  grant(admin, manager, "unit", unitB);
+  await expect(create(noRole, unitA, "sem concessão"), 403);
+  assert.equal((await expect(rpc("researches", noRole, { p_competence: month }), 200)).length, 0);
+  assert.equal((await expect(rpc("researches", admin, { p_research: researchA }), 200)).length, 1);
+  await expect(create(admin, unitA, "  Café\u00a0Straße\tＫ ﬃ "), 409);
   assert.equal((await expect(rpc("researches", admin, { p_research: researchB }), 200)).length, 1);
   await expect(rpc("save_research", admin, {
     p_research: researchB, p_version: 1, p_name: "Café Straße K ffi", p_competence: month,
@@ -630,11 +631,14 @@ try {
   });
   for (const person of [unadmitted, temporary]) await expect(sat06("units", person), 401, 403);
   const sat06Admin = await actor("sat06-admin", { role: "platform_administrator", scope: "global" });
+  const adminUnits = (await expect(sat06("units", sat06Admin), 200)).map(row => row.id);
+  for (const unit of [unitA, unitB]) assert.ok(adminUnits.includes(unit));
+  for (const id of [researchA, researchB]) {
+    assert.ok((await expect(sat06("batches", sat06Admin, { p_research: id }), 200)).length > 0);
+  }
+  assert.equal(sql(`select count(*) from core.user_role_assignments where user_id='${sat06Admin.id}'`), "1");
+  sql(`update core.user_role_assignments set active=false where id='${sat06Admin.grant}'`);
   assert.deepEqual(await expect(sat06("units", sat06Admin), 200), []);
-  grant(sat06Admin, manager, "unit", unitB);
-  assert.deepEqual((await expect(sat06("units", sat06Admin), 200)).map(row => row.id), [unitB]);
-  assert.deepEqual(await expect(sat06("batches", sat06Admin, { p_research: researchA }), 200), []);
-  assert.ok((await expect(sat06("batches", sat06Admin, { p_research: researchB }), 200)).length > 0);
   sql(`update core.units set active=false where id='${unitA}';`);
   assert.equal((await expect(sat06("units", viewerA), 200))[0].active, false);
   assert.ok((await expect(sat06("pages", viewerA, { p_research: researchA }), 200)).length > 0);
@@ -643,7 +647,7 @@ try {
   await expect(http("/auth/v1/logout?scope=local", sat06Manager.token), 204);
   await expect(sat06("units", sat06Manager), 401, 403);
   await expect(sat06("units"), 401, 403, 404);
-  console.log("PASS SAT-06: ACLs, Manager, Viewer, admin explícito, setor, duas unidades, histórico inativo, revogação e logout.");
+  console.log("PASS SAT-06: ACLs, Manager, Viewer, administrador global sem Manager, setor, duas unidades, histórico inativo, revogação e logout.");
   console.log("PASS SAT-04 R01: autoria manual, revisão de outro titular, perfil inativo e lote esvaziado.");
   console.log("PASS SAT-04: Auth, escopos, privilégios, integridade, autoria, concorrência e publicação.");
 } catch (error) {

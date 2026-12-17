@@ -279,3 +279,11 @@ Reavaliar se:
 - surgir necessidade comprovada de sobrescrita de permissões por usuário;
 - a organização exigir hierarquia além de unidade/setor;
 - identidade externa/SSO alterar o ciclo de vida de contas.
+
+## Revisão aceita em 16/12/2026 · autoridade operacional global
+
+O mantenedor decidiu que o Platform Administrator é o perfil administrativo máximo da aplicação. Uma única atribuição global ativa de `platform_administrator` cobre a operação integral dos módulos atuais e futuros em todas as unidades e setores. Isso inclui as capacidades de cada Manager e demais responsabilidades humanas de negócio, qualquer que seja o nome do papel. Inclui também a concessão e revogação de papéis operacionais pelo Core.
+
+A implementação é explícita e versionada em `core.role_permissions`. Toda nova funcionalidade de consulta, criação, alteração, exclusão, aprovação, gestão, importação ou exportação deve incluir a capacidade correspondente na mesma entrega. A atribuição global dispensa papéis adicionais de módulo. As verificações por capacidade e recurso continuam obrigatórias, inclusive versão, estado, autoria, integridade, auditoria, RLS e admissão GG-05B.
+
+A decisão não outorga credenciais técnicas, sessão de consumidor, autoridade experimental, acesso direto privilegiado ao banco, gestão privada de identidade, backup ou implantação. Não há exceção de autorização pelo nome do papel. A [matriz vigente](../architecture/AUTHORIZATION.md) e o [teste transversal](../../tests/database.test.ts) integram o aceite de cada módulo. A revisão complementa a decisão original e substitui exigências anteriores de Manager adicional para operação humana.

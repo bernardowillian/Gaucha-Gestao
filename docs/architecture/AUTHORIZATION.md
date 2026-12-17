@@ -23,6 +23,12 @@ GoTrue autentica e `auth.users.id` identifica o perfil `core.profiles.id` em rel
 
 Uma pessoa pode ter Qualidade em uma unidade e Vendas em outra. Cada operação considera a permissão e o escopo da atribuição correspondente. Papéis protegidos usam a composição versionada no catálogo. Papéis `global_only` exigem atribuição global.
 
+## Cobertura institucional global
+
+Desde a [decisão do mantenedor de 16/12/2026](../decisions/ADR-005-core-authorization.md), o Platform Administrator opera integralmente todos os módulos em todas as unidades e setores. A migration de cada módulo deve incluir explicitamente as novas permissões humanas no catálogo global. A regra inclui funcionalidades de gestão independentemente do nome do papel. Delegação e revogação mantêm as verificações integrais do Core.
+
+O [teste transversal](../../tests/database.test.ts) compara `core.my_access()` de um administrador com atribuição única ao catálogo ativo de `core.permissions`, incluindo papéis sem sufixo Manager. Verifica também a autorização efetiva por unidade e setor. Somente as duas chaves experimentais exatas da SAT-02 são classificadas à parte e ficam fora dos papéis institucionais. Uma exceção nova exige classificação e revisão explícitas. Autoridades SQL técnicas e operadores privados de Identity ficam fora do catálogo humano. O teste detecta omissões e não concede privilégios.
+
 ## Matriz de autorização vigente
 
 | Domínio e papel ou capacidade | Escopo, operações e restrições | Aplicação e evidência versionada |
@@ -40,7 +46,7 @@ Uma pessoa pode ter Qualidade em uma unidade e Vendas em outra. Cada operação 
 
 ### Candidata Pesquisa de Satisfação
 
-No perfil Identity estrito da SAT-04, Viewer lê e Manager opera conforme capacidade e unidade. O Platform Administrator usa uma atribuição expressa. O esquema privado mantém RLS e os clientes usam apenas RPCs dedicadas. [Matriz da candidata SAT-04](../modules/satisfaction/SAT04_POSTGRESQL.md#autorização-e-fronteira)
+No perfil Identity estrito da SAT-04, Viewer lê e Manager opera conforme capacidade e unidade. A atribuição global do Platform Administrator inclui as nove capacidades de Satisfação desde a R02. O esquema privado mantém RLS e os clientes usam apenas RPCs dedicadas. [Matriz da candidata SAT-04](../modules/satisfaction/SAT04_POSTGRESQL.md#autorização-e-fronteira)
 
 Na candidata SAT-05B, o trabalho fica vinculado à geração de autoridade efetiva de ingestão ou recuperação por titular e unidade. A perda registrada persiste após reconcessão e exige retomada humana no fluxo da fila. [Contrato e aceites da SAT-05B](../modules/satisfaction/SAT05B_IMPLEMENTATION.md#r01--suspensão-durável)
 

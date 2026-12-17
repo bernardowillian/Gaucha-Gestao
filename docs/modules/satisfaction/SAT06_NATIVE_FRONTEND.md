@@ -63,9 +63,17 @@ O HTTP 200 terminal exige confirmação de encerramento pelo FastAPI e resultado
 
 O contrato atual não prova a inexistência de uma abertura cuja primeira resposta se perdeu. Para automatizar esse caso seria necessário aprovar uma decisão atômica do titular que impeça uma abertura tardia da chave antes de declarar sua inexistência definitiva. Essa extensão segue fora da R01.
 
-### Acesso administrativo
+### Acesso administrativo na R01 · histórico anterior à decisão de 16/12/2026
 
 O título Platform Administrator exige atribuição operacional adicional. Para homologar em A, use `satisfaction_manager` com escopo `unit` na unidade sintética A e setor nulo. Em Administração → Usuários → Atribuições → Conceder acesso, o Core exige `admin.user.manage` global e todas as permissões do papel no escopo, inclusive as de prova SAT-02. Confira a trilha e revalide o acesso após a concessão. Se não existir concedente habilitado, a primeira concessão exige decisão de governança. A homologação pode prosseguir com o Manager sintético.
+
+## SAT-06-R02 · Autoridade global
+
+Em 16/12/2026 o mantenedor aprovou o acesso operacional integral do Platform Administrator a todos os módulos. A [migration incremental](../../../supabase/migrations/20261217104300_sat06_global_administrator.sql) verifica os papéis protegidos e o catálogo e inclui as nove capacidades da tabela de operações acima no papel global. O administrador passa de 39 para 48 permissões. O inventário das demais capacidades humanas do Core não encontrou outra lacuna. A conta pessoal e suas atribuições permanecem intactas.
+
+Manager passa de 11 para nove capacidades e Viewer de duas para uma. A migration desvincula `satisfaction.probe.read` e `satisfaction.probe.update` dos papéis de produto. O [ensaio SAT-02](../../../tests/integration/sat02.mjs) usa papéis temporários próprios. Isso preserva a prova sem incluir autoridade experimental no administrador nem criar exceções em `private.can_delegate` e `private.can_revoke`. Os três vínculos retirados e os nove incluídos passam pela auditoria do Core. Uma reversão exige nova migration aprovada que retire esses nove vínculos e restaure os três originais, após revisar delegações posteriores e trabalhos em curso sujeitos à suspensão SAT-05.
+
+Com a sessão humana `application` vigente, entre em **Qualidade → Pesquisa de Satisfação**. Confira duas unidades e as ações de gestão. A fila depende do consumidor da unidade atendida. Em **Administração → Usuários → Atribuições**, conceda e revogue Manager e Viewer em uma conta sintética autorizada. Confira o efeito no backend e a autoria. A [prova Chromium](../../../tests/integration/sat06-browser.mjs) executa essa matriz administrativa somente na CI descartável. O [teste de domínio](../../../tests/integration/sat04.mjs) cobre operações em duas unidades, conflitos, revogação e negações. O [teste do Core](../../../tests/database.test.ts) exige cobertura global efetiva para futuras capacidades.
 
 ## Roteiro de homologação no notebook
 

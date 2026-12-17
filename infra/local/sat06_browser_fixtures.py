@@ -66,12 +66,31 @@ def run_browser(project, data):
 
 
 def verify_ci_browser(project, credentials, unit):
+    # Somente no Compose descartável. Não cria administrador no notebook.
+    if os.environ.get("GITHUB_ACTIONS") != "true" or not re.fullmatch(r"gg-identity-ci-\d+-\d+", project):
+        raise SystemExit("Administrador sintético restrito à CI.")
     data = browser_input(project, unit, create_unit(project, "B"))
+    for name in ("admin", "target"):
+        uid = str(uuid4())
+        email = f"sat06-{name}-{uid}@example.test"
+        password = secrets.token_hex(24)
+        account(project, uid, email, password)
+        sql(project, f"""begin;
+          insert into private.identity_credentials(user_id,state) values ('{uid}','active');
+          update core.profiles set display_name='SAT-06 {name}' where id='{uid}';
+          commit;""")
+        data[name] = {"id": uid, "email": email, "password": password}
+    sql(project, f"""insert into core.user_role_assignments(user_id,role_id,scope_type)
+      select '{data["admin"]["id"]}',id,'global' from core.roles where key='platform_administrator'""")
     data["anon"] = credentials["anon"]
     screenshots = Path(os.environ["RUNNER_TEMP"]) / "sat06-screenshots"
     screenshots.mkdir(exist_ok=True)
     data["screenshots"] = str(screenshots)
     run_browser(project, data)
+    if sql(project, f"""select count(*)=2 and bool_and(not a.active and a.granted_by='{data["admin"]["id"]}')
+        and count(distinct r.key)=2 from core.user_role_assignments a join core.roles r on r.id=a.role_id
+        where a.user_id='{data["target"]["id"]}' and r.key in ('satisfaction_manager','satisfaction_viewer')""") != "t":
+        raise SystemExit("Delegação e revogação SAT-06-R02 divergentes.")
 
 
 def prepare_notebook():

@@ -26,7 +26,7 @@ Pesquisa de Satisfação fica em **Qualidade** na SPA da Gaúcha Gestão. Reutil
 - Duas RPCs no schema `public` têm `EXECUTE` somente para `authenticated`. `satisfaction_probe_executor` é o proprietário das funções, sem login, herança administrativa ou `BYPASSRLS`. As tabelas têm proprietário de migração distinto. O executor recebe apenas leitura da prova, atualização de valor/versão, inserção da mudança sem colunas de autoria e dois helpers Core delimitados. As funções usam `SECURITY DEFINER`, `search_path` vazio e nomes qualificados.
 - A mutação reserva a linha no escopo do escritor, reavalia as políticas ao gravar, exige a versão esperada e grava a alteração com autoria padrão `auth.uid()` na mesma transação. As relações com unidade e perfil têm FK. O teste controla uma revogação concorrente enquanto a requisição espera um lock. Contagens vêm apenas dos itens autorizados da resposta sintética, limitada a 100 itens.
 - PostgREST administra seu pool. O processo Python mantém conexões HTTP sem selecionar papel SQL ou reter autoridade de uma requisição para a próxima. O teste alterna titulares e verifica uma operação válida após negação e rollback. Qualquer pool SQL direto futuro exigirá prova própria.
-- O Platform Administrator genérico não ganha grants automáticos nesta prova. O caso positivo usa uma atribuição separada e explícita a Satisfaction Manager global. Provisionamento ou administração do Core mantém as regras existentes.
+- O Platform Administrator genérico não ganha grants automáticos nesta prova. Na SAT-02 original o caso positivo usava Satisfaction Manager global adicional. Desde a R02, apenas a fixture concede um papel temporário de prova. Provisionamento ou administração do Core mantém as regras existentes.
 
 ### Rotas da prova no DEV
 
@@ -37,7 +37,11 @@ Pesquisa de Satisfação fica em **Qualidade** na SPA da Gaúcha Gestão. Reutil
 | `PATCH /{id}` | Recebe `score` de 0 a 100 e `version`, grava nova versão e trilha. Conflito de versão responde `409`. |
 | `GET /{id}/document` | PDF privado da pesquisa após autorização RPC e nova autorização no Storage. Teto de 64 KiB. |
 
-As estruturas `probe_researches` e `probe_changes` são experimentais. As duas unidades e os registros pertencem à fixture e ficam no banco durante o ensaio. O catálogo contém `satisfaction_manager` e `satisfaction_viewer`, com `satisfaction.probe.read` e, para Manager, `satisfaction.probe.update`. A migration não cria perfis, unidades, documentos nem atribuições de usuários.
+As estruturas `probe_researches` e `probe_changes` são experimentais. As duas unidades e os registros pertencem à fixture e ficam no banco durante o ensaio. O catálogo inicial da SAT-02 vinculava `satisfaction_manager` e `satisfaction_viewer` a `satisfaction.probe.read` e, para Manager, `satisfaction.probe.update`. A migration não cria perfis, unidades, documentos nem atribuições de usuários.
+
+### Composição vigente desde a decisão de 16/12/2026
+
+A [R02](SAT06_NATIVE_FRONTEND.md#sat-06-r02--autoridade-global) separa os vínculos experimentais dos papéis de produto. Manager tem as nove capacidades operacionais e Viewer somente a leitura. O Platform Administrator possui todas as nove em escopo global por sua própria atribuição. A [prova SAT-02](../../../tests/integration/sat02.mjs) cria e remove seus dois papéis exclusivos por execução. A decisão não antecipa funcionalidades de etapas futuras.
 
 ### Matriz de produto aprovada
 
