@@ -7,7 +7,7 @@ import { Badge, Metric, PageTitle } from "../../shared/ui";
 import { listResearches, rpc, SAT_ROOT, type Research, type Unit, type Page } from "./api";
 import { formatPercent, periodLabel } from "./format";
 import { summarize } from "./model";
-import { Overview } from "./Overview";
+import { Demo, Overview } from "./Overview";
 import { ResearchEditor } from "./Researches";
 import { Missing, NavRow, Result, useData } from "./shared";
 
@@ -45,7 +45,7 @@ function Pending({ rows }: { rows: Row[] }) {
   return <section className="card sat-section"><h2>Pendências operacionais</h2><div className="sat-grid">
     {tasks.map(([title, route], i) => {
       const count = rows.reduce((sum, r) => sum + r.tasks[i], 0);
-      return count ? <details key={route}><summary>{count} · {title}</summary>
+      return count ? <details key={route} onKeyDown={e => { if (e.key === "Escape") { e.currentTarget.open = false; e.currentTarget.querySelector("summary")?.focus(); } }}><summary>{count} · {title}</summary>
         {rows.filter(r => r.tasks[i]).map(r => <p key={r.id}><Link to={path(r) + "/" + route}>{r.name} · {periodLabel(r.competence)} ({r.tasks[i]})</Link></p>)}
       </details> : <span key={route}>0 · {title}</span>;
     })}
@@ -72,6 +72,7 @@ export function Registry({ units }: { units: Unit[] }) {
   const { can } = useAuth();
   const navigate = useNavigate();
   const [creating, create] = useState(false);
+  const [demo, showDemo] = useState(false);
   const [expanded, expand] = useState(false);
   const [params, set] = useSearchParams();
   const get = (name: string) => params.get(name) ?? "";
@@ -121,6 +122,8 @@ export function Registry({ units }: { units: Unit[] }) {
           {(can("admin.unit.read") || can("admin.unit.manage")) && <Link className="button-link" to="/admin/units">Gerenciar unidades</Link>}
         </PageTitle>{metrics}<Pending rows={rows}/>
         <details className="card sat-disclosure" open={expanded} onToggle={e => expand(e.currentTarget.open)}><summary>Resultados consolidados</summary>{expanded && <Overview units={units}/>}</details>
+        <button type="button" aria-expanded={demo} onClick={() => showDemo(!demo)}>{demo ? "Fechar demonstração" : "Ver demonstração"}</button>
+        {demo && <Demo/>}
         <h2>Unidades</h2><div className="sat-filters">{search}<label>Situação<select value={get("status")} onChange={e => change("status", e.target.value)}>
           {filters.map(([key,label,list]) => <option key={key} value={key}>{label} ({list.length})</option>)}
         </select></label></div>

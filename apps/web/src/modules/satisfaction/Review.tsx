@@ -112,10 +112,10 @@ export function Review({ research, batches, reload }: { research: Research; batc
   </div>;
 }
 
-function ObjectPreview({ bucket, objectKey, name, page }: {
-  page?: number; bucket: "satisfaction-evidence" | "satisfaction-originals"; objectKey: string; name: string;
+function ObjectPreview({ bucket, objectKey, name, page, show = false }: {
+  show?: boolean; page?: number; bucket: "satisfaction-evidence" | "satisfaction-originals"; objectKey: string; name: string;
 }) {
-  const [requested, setRequested] = useState(false);
+  const [requested, setRequested] = useState(show);
   const [zoom, setZoom] = useState(false);
   const [preview, setPreview] = useState<{ url: string } | { error: true }>();
   const { refresh } = useAuth();
@@ -149,11 +149,11 @@ function ObjectPreview({ bucket, objectKey, name, page }: {
     {preview && "url" in preview && (bucket === "satisfaction-evidence" ?
       <><button type="button" onClick={() => setZoom(!zoom)}>{zoom ? "Reduzir" : "Ampliar"}</button><div className="sat-crop"><img className="sat-preview" style={zoom ? {maxWidth:"none",width:"175%",maxHeight:"none"} : undefined} src={preview.url} alt={name}/></div></> :
       <><object className="sat-pdf" data={preview.url + "#page=" + (page ?? 1)} type="application/pdf" aria-label="Página original"/> <a className="button-link" href={preview.url + "#page=" + (page ?? 1)} target="_blank" rel="noopener noreferrer">Abrir PDF original em outra aba</a></>)}
-    <div className="actions"><button onClick={() => setRequested(false)}>Fechar arquivo</button></div>
+    <div className="actions"><button type="button" onClick={() => setRequested(false)}>Fechar arquivo</button></div>
   </div>;
 }
 
-function PageFiles({ research, document, page, focus }: { focus?: string; research: string; document: string; page: number }) {
+export function PageFiles({ research, document, page, focus }: { focus?: string; research: string; document: string; page: number }) {
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1);
   const query = useData(`${document}:${page}:${cursor}`, signal =>
@@ -167,13 +167,19 @@ function PageFiles({ research, document, page, focus }: { focus?: string; resear
     <Result query={custody} label="Consultando custódia…">{available => available ?
       <div><ObjectPreview bucket="satisfaction-originals" objectKey={`${document}.pdf`} page={page} name="Consultar PDF original"/></div> :
       <p className="muted">Original indisponível para consulta.</p>}</Result>
-    <Result query={query} label="Verificando evidências…">{items => items.length ? <>
-      <div className="sat-fields">{items.filter(item => !focus || item.kind === "page" || (focus === "comment" ? item.kind === "comment" : item.indicator === focus)).map(item => <ObjectPreview key={item.id}
+    <Result query={query} label="Verificando evidências…">{items => {
+      const matches = items.filter(item => focus && (focus === "comment" ? item.kind === "comment" : item.kind === "answer" && item.indicator === focus));
+      const latest = matches.sort((a,b) => b.recorded_at.localeCompare(a.recorded_at))[0];
+      const visible = focus ? [...matches, ...items.filter(item => item.kind === "page")] : items;
+      return <>
+      {!visible.length && <p className="muted">Nenhuma evidência disponível nesta página.</p>}
+      {focus && !latest && visible.length > 0 && <p>Recorte indisponível. Consulte a imagem da página.</p>}
+      <div className="sat-fields">{visible.map(item => <ObjectPreview key={item.id} show={item.id === latest?.id}
         bucket="satisfaction-evidence" objectKey={item.object_key}
         name={`${item.kind === "answer" ? indicatorLabel(item.indicator ?? "") : item.kind === "comment" ? "Recorte do comentário" : "Imagem da página"} · ${formatTimestamp(item.recorded_at)}`}/>)}</div>
       <PageButtons previous={cursors.length ? () => setCursors(cursors.slice(0, -1)) : undefined}
         next={items.length === 50 ? () => setCursors([...cursors, items[49].id]) : undefined}/>
-    </> : <p className="muted">Nenhuma evidência disponível nesta página.</p>}</Result>
+    </>;}}</Result>
   </section>;
 }
 
@@ -191,15 +197,14 @@ function vote(value: string) {
   return { state: option ? "valid" : value, option: option ?? null };
 }
 
-function DecisionEditor({ title, close, saved, children, save, revalidate }: {
+function DecisionEditor({ title, close, saved, children, save, revalidate, inline }: { inline?: boolean;
   title: string; close: () => void; saved: (next: boolean) => void; children: React.ReactNode;
   save: (draft: FormData) => Promise<unknown>; revalidate: () => Promise<string>;
 }) {
   const op = useOperation();
   const [conflict, setConflict] = useState(false);
   const [current, setCurrent] = useState("");
-  return <Drawer label={title} onClose={() => { if (!op.busy) close(); }}>
-    <form onKeyDown={event => {
+  const editor = <form onKeyDown={event => {
       if (event.ctrlKey && event.key === "Enter" && !conflict && !op.busy) {
         event.preventDefault();
         event.currentTarget.querySelector<HTMLButtonElement>('button[value="next"]')?.click();
@@ -229,8 +234,9 @@ function DecisionEditor({ title, close, saved, children, save, revalidate }: {
           <button type="submit" value="next" title="Ctrl + Enter" disabled={conflict}>Salvar e próximo</button>
         </div>
       </fieldset>
-    </form>
-  </Drawer>;
+    </form>;
+  return inline ? <section className="card sat-section" aria-label={title}><h3>{title}</h3>{editor}</section>
+    : <Drawer label={title} onClose={() => { if (!op.busy) close(); }}>{editor}</Drawer>;
 }
 
 export function Manual({ research }: { research: Research }) {
@@ -283,9 +289,9 @@ export function FormReview({ form, research, reloaded, advance, focus }: { advan
   const { can } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const [editing, setEditing] = useState<string>();
+  const [editing, setEditing] = useState<string | undefined>(focus || undefined);
   const [notice, setNotice] = useState("");
-  const expected = useRef(0);
+  const expected = useRef(focus === "comment" ? form.comment_version : form.answers.find(a => a.indicator === focus)?.version ?? 0);
   const after = useOperation();
   const scope = { unit_id: research.unit_id };
   const root = researchPath(research.id);
@@ -328,6 +334,32 @@ export function FormReview({ form, research, reloaded, advance, focus }: { advan
   }
 
   return <div className="sat-stack">
+    {answer && editable(answer) && <DecisionEditor key={answer.indicator} inline={!!focus} title={indicatorLabel(answer.indicator)} close={() => setEditing(undefined)}
+      saved={saved} revalidate={reloadVersion} save={draft => {
+        const change = vote(String(draft.get("vote")));
+        return rpc("sat04_review_answer", { p_form: form.id, p_indicator: answer.indicator,
+          p_version: expected.current, p_state: change.state, p_option: change.option, p_justification: draft.get("reason") || null });
+      }}>
+      {form.document_id && form.page_number && <PageFiles research={research.id} document={form.document_id} page={form.page_number} focus={answer.indicator}/>}
+      {form.answer_readings.filter(r => r.indicator === answer.indicator).slice(-1).map(r =>
+        <p key={r.attempt}>Sugestão automática · {voteLabel(r.suggested_option)} · {r.confirmed_marks ?? "—"} marcações confirmadas · {r.reason_code}</p>)}
+      <VoteSelect name="vote" label="Decisão do voto" initial={answer.final_option ?? answer.state}
+        states={form.origin === "manual" ? ["blank"] : ["blank", "pending", "excluded"]}/>
+      <label>Justificativa<textarea name="reason" maxLength={500}/></label>
+    </DecisionEditor>}
+    {editing === "comment" && canComment && <DecisionEditor inline={!!focus} title="Revisar comentário" close={() => setEditing(undefined)}
+      saved={saved} revalidate={reloadVersion} save={draft => rpc("sat04_review_comment", {
+        p_form: form.id, p_version: expected.current, p_state: draft.get("state"),
+        p_text: draft.get("state") === "transcribed" ? draft.get("comment") : null,
+      })}>
+      {form.document_id && form.page_number && <PageFiles research={research.id} document={form.document_id} page={form.page_number} focus="comment"/>}
+      <label>Decisão<select name="state" defaultValue="transcribed">
+        <option value="transcribed">Transcrever</option>
+        {form.detected && <option value="dismissed">Descartar indicação de comentário</option>}
+        {!form.detected && form.comment_state === "transcribed" && <option value="removed">Remover transcrição</option>}
+      </select></label>
+      <label>Transcrição<textarea name="comment" maxLength={8000} defaultValue={form.body ?? ""}/></label>
+    </DecisionEditor>}
     <section className="card sat-section">
       <h2>Formulário {stateLabel(form.origin).toLocaleLowerCase("pt-BR")}</h2>
       <div className="actions"><Badge>{form.published ? "Publicado" : "Aguardando publicação"}</Badge>
@@ -355,7 +387,7 @@ export function FormReview({ form, research, reloaded, advance, focus }: { advan
       <p className="sat-text">{form.body ?? (form.detected ? "Há indicação de comentário na página." : "Nenhuma transcrição registrada.")}</p>
       {canComment && <div><button onClick={() => open("comment", form.comment_version)}>Revisar comentário</button></div>}
     </section>
-    {form.document_id && form.page_number && <PageFiles research={research.id} document={form.document_id} page={form.page_number}/>}
+    {(!focus || !editing || !(answer && editable(answer) || editing === "comment" && canComment)) && form.document_id && form.page_number && <PageFiles research={research.id} document={form.document_id} page={form.page_number}/>}
     <section className="card sat-section">
       <h2>Histórico do formulário</h2>
       <details className="sat-disclosure"><summary>Revisões de votos</summary><History events={form.answer_history}/></details>
@@ -367,30 +399,6 @@ export function FormReview({ form, research, reloaded, advance, focus }: { advan
       </details>}
       {form.page_history.length > 0 && <details className="sat-disclosure"><summary>Decisões sobre a página</summary><History events={form.page_history}/></details>}
     </section>
-    {answer && editable(answer) && <DecisionEditor title={indicatorLabel(answer.indicator)} close={() => setEditing(undefined)}
-      saved={saved} revalidate={reloadVersion} save={draft => {
-        const change = vote(String(draft.get("vote")));
-        return rpc("sat04_review_answer", { p_form: form.id, p_indicator: answer.indicator,
-          p_version: expected.current, p_state: change.state, p_option: change.option, p_justification: draft.get("reason") || null });
-      }}>
-      {form.document_id && form.page_number && <PageFiles research={research.id} document={form.document_id} page={form.page_number} focus={answer.indicator}/>}
-      <VoteSelect name="vote" label="Decisão do voto" initial={answer.final_option ?? answer.state}
-        states={form.origin === "manual" ? ["blank"] : ["blank", "pending", "excluded"]}/>
-      <label>Justificativa<textarea name="reason" maxLength={500}/></label>
-    </DecisionEditor>}
-    {editing === "comment" && canComment && <DecisionEditor title="Revisar comentário" close={() => setEditing(undefined)}
-      saved={saved} revalidate={reloadVersion} save={draft => rpc("sat04_review_comment", {
-        p_form: form.id, p_version: expected.current, p_state: draft.get("state"),
-        p_text: draft.get("state") === "transcribed" ? draft.get("comment") : null,
-      })}>
-      {form.document_id && form.page_number && <PageFiles research={research.id} document={form.document_id} page={form.page_number} focus="comment"/>}
-      <label>Decisão<select name="state" defaultValue="transcribed">
-        <option value="transcribed">Transcrever</option>
-        {form.detected && <option value="dismissed">Descartar indicação de comentário</option>}
-        {!form.detected && form.comment_state === "transcribed" && <option value="removed">Remover transcrição</option>}
-      </select></label>
-      <label>Transcrição<textarea name="comment" maxLength={8000} defaultValue={form.body ?? ""}/></label>
-    </DecisionEditor>}
   </div>;
 }
 

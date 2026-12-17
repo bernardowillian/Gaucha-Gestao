@@ -14,6 +14,8 @@ function useFilters() {
     const next = new URLSearchParams(params);
     if (key !== "item") next.delete("item");
     if (key === "batch") next.delete("document");
+    if (key === "batch" && value) next.delete("origin");
+    if (key === "origin" && value === "manual") next.delete("batch");
     if (value) next.set(key, value); else next.delete(key);
     set(next, { replace: true });
   }
@@ -92,16 +94,21 @@ export function Queue({research,batches,area}: Scope & {area:"manual"|"comments"
     {area !== "manual" && <div className="card sat-filters" onChange={() => setCursors([])}>
       <BatchFilter batches={batches}/>
       <label>Origem<select value={origin} onChange={e => change("origin",e.target.value)}><option value="">Todas</option><option value="manual">Manual</option><option value="imported">Digitalizada</option></select></label>
+      <label>Página<input type="number" min={1} value={get("page")} onChange={e => change("page",e.target.value)}/></label>
       <label>Situação<select value={get("state")} onChange={e => change("state",e.target.value)}><option value="">Pendentes</option><option value="all">Todas</option>
         {(comments ? ["transcribed","dismissed","removed"] : ["valid","blank","invalid","excluded"]).map(s => <option key={s} value={s}>{stateLabel(s)}</option>)}</select></label>
+      {!comments && <label>Motivo da leitura<select value={get("reason")} onChange={e => change("reason",e.target.value)}>
+        <option value="">Todos</option>{Array.from(new Set(query.data?.list.flatMap(f => f.answer_readings.map(r => r.reason_code)))).map(reason => reason && <option key={reason}>{reason}</option>)}
+      </select></label>}
       {!comments && <label>Indicador<select value={get("indicator")} onChange={e => change("indicator",e.target.value)}><option value="">Todos</option>
         {indicators.map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>}
     </div>}
     <Result query={query} label="Carregando fila…">{({list,next}) => {
       const match = (s: string | null) => get("state") === "all" || s === (get("state") || "pending");
       const items = list.flatMap(form => {
+        if (get("page") && form.page_number !== Number(get("page"))) return [];
         const targets = area === "manual" ? [""] : comments ? match(form.comment_state) ? ["comment"] : [] :
-          form.answers.filter(a => match(a.state) && (!get("indicator") || a.indicator === get("indicator"))).map(a => a.indicator);
+          form.answers.filter(a => (!get("reason") || form.answer_readings.some(r => r.indicator === a.indicator && r.reason_code === get("reason"))) && match(a.state) && (!get("indicator") || a.indicator === get("indicator"))).map(a => a.indicator);
         return targets.map(target => ({form,target,id:form.id+"."+target}));
       });
       const index = Math.max(0,items.findIndex(item => item.id === get("item")));
@@ -111,6 +118,11 @@ export function Queue({research,batches,area}: Scope & {area:"manual"|"comments"
         else if (next) {setCursors([...cursors,next]); change("item","");}
       }
       return <>
+        {area !== "manual" && <div className="actions">
+          <span>{list.length} formulários nesta página</span>
+          <span>{comments ? list.filter(f => f.comment_state === "pending").length : list.reduce((n,f) => n+f.answers.filter(a => a.state === "pending").length,0)} pendentes</span>
+          <span>{items.length} no filtro</span>
+        </div>}
         <PageButtons previous={cursor ? () => setCursors(cursors.slice(0,-1)) : undefined} next={next ? () => setCursors([...cursors,next]) : undefined}/>
         {item ? <div className="sat-work">
           <aside className="card sat-list" aria-label="Fila de trabalho"><strong>{index+1} de {items.length} nesta página</strong>

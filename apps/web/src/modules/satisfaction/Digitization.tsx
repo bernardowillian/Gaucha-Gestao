@@ -102,12 +102,20 @@ function UploadPanel({ research, batches, refreshed }: { research: Research; bat
   return <section className="card sat-section sat-upload">
     <h2>Enviar PDFs</h2>
     <p>Até 40 PDFs, com {formatNumber(MAX_PDF)} bytes por arquivo e {formatNumber(MAX_MULTIPART)} bytes por envio, incluindo os metadados. A quantidade de páginas é conferida na recepção.</p>
+    <h3>1. Conferir o destino</h3>
+    <p>{research.name} · {research.competence.slice(0,7)}</p>
     <label>Destino<select disabled={!!pending || op.busy} value={batch} onChange={e => setBatch(e.target.value)}>
       <option value="">Criar novo lote</option>
       {batches.map(row => <option key={row.id} value={row.id}>Complementar lote {row.number}</option>)}
     </select></label>
+    <h3>2. Selecionar os documentos</h3>
+    <div className="sat-drop" onDragOver={event => event.preventDefault()} onDrop={event => {
+      event.preventDefault();
+      if (!op.busy) { setFiles(Array.from(event.dataTransfer.files)); setInputKey(key => key+1); }
+    }}>
+    <p>Arraste os PDFs para esta área ou selecione os arquivos.</p>
     <label>Arquivos PDF<input key={inputKey} type="file" multiple accept=".pdf,application/pdf" disabled={op.busy}
-      onChange={e => setFiles(Array.from(e.target.files ?? []))}/></label>
+      onChange={e => setFiles(Array.from(e.target.files ?? []))}/></label></div>
     {files.length > 0 && <p aria-live="polite">{files.length} arquivo(s) · {formatNumber(files.reduce((sum, file) => sum + file.size, 0))} bytes de PDF</p>}
     {files.length > 0 && <ol aria-label="Documentos selecionados">{files.map((file,i) => <li className="sat-text" key={i}>{file.name} · {formatNumber(file.size)} bytes</li>)}</ol>}
     {op.busy && <label>{progress === 1 ? "Aguardando aceite do servidor" : "Enviando para o servidor"}
