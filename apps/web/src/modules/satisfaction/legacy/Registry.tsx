@@ -92,7 +92,6 @@ function UnitForm({ unit, onSaved, onCancel }: { unit?: UnitSummary; onSaved: ()
   return <Modal label={title} onCancel={onCancel}>
     <form className="name-form" onSubmit={submit}>
       <h2>{title}</h2>
-      <p role="status">Cadastro e edição disponíveis na Administração de unidades do Core.</p>
       <label>Nome da unidade
         <input autoFocus autoComplete="off" value={name} maxLength={120} required
           onChange={event => setName(event.target.value)} disabled={saving} />
@@ -111,7 +110,7 @@ function UnitForm({ unit, onSaved, onCancel }: { unit?: UnitSummary; onSaved: ()
       </label>}
       {error && <ErrorState message={error} />}
       <div className="form-actions">
-        <button type="submit" className="button button-primary" disabled={saving || !name.trim()}>{saving ? 'Salvando…' : 'Salvar'}</button>
+        <button type="submit" className="button button-primary" title="Cadastro e edição disponíveis na Administração de unidades do Core" disabled={saving || !name.trim()}>{saving ? 'Salvando…' : 'Salvar'}</button>
         <button type="button" className="button button-secondary" onClick={onCancel} disabled={saving}>Cancelar</button>
       </div>
     </form>

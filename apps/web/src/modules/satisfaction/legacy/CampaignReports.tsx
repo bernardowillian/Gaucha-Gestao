@@ -32,6 +32,7 @@ export function CampaignReports({ campaign }: { campaign: Campaign }) {
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   const [downloaded, setDownloaded] = useState(false)
+  const [transferNotice, setTransferNotice] = useState(false)
 
   async function download() {
     setBusy(true)
@@ -109,9 +110,11 @@ export function CampaignReports({ campaign }: { campaign: Campaign }) {
       <header className="panel-heading"><div><h2 id="transfer-export-title">Transferência entre instalações</h2>
         <p>O ZIP contém os PDFs, votos, transcrições e o histórico desta pesquisa. Guarde o pacote em local privado.</p>
       </div></header>
-      <a className="button button-secondary" aria-disabled="true" title="Transferência indisponível na Gestão">
-        <Download size={17} aria-hidden="true" /> Exportar pesquisa completa para transferência (indisponível)
-      </a>
+      <button type="button" className="button button-secondary" title="Transferência indisponível na Gestão"
+        onClick={() => setTransferNotice(true)}>
+        <Download size={17} aria-hidden="true" /> Exportar pesquisa completa para transferência
+      </button>
+      {transferNotice && <p className="notice" role="status">Transferência indisponível na Gaúcha Gestão.</p>}
     </section>
     <div className="export-future">
       <section className="panel sample-note"><div className="icon-tile"><FileSpreadsheet size={18} aria-hidden="true" /></div>

@@ -124,6 +124,8 @@ button, a, input { outline-offset: 3px; }
 .dashboard-help-trigger { min-height: 36px; padding: 5px 10px; font-size: 12px; }
 
 .legacy-body:has(.dashboard-help-dialog[open]) { overflow: hidden; }
+/* O limite nativo do dialog modal usa a janela. Dentro do shell, reserve a mesma margem na área útil. */
+dialog:modal { max-inline-size: calc(100cqw - 2em - 6px); }
 .dashboard-help-dialog {
   position: fixed; inset: 0; margin: auto; width: min(620px, calc(100% - 24px));
   border: 1px solid var(--line); border-radius: var(--radius); padding: 0;
