@@ -47,3 +47,9 @@
 Para reduzir o custo de leitura, propor uma projeção agregada por unidade e pesquisa, sem textos de comentários, e outra por ocorrência com filtros, cursores, totais, versão e chave da folha. Reutilizar a autorização humana de leitura no escopo e a custódia do ingresso. Submeter essas mudanças à decisão do mantenedor antes de alterar o banco. Os totais calculados no navegador podem refletir instantes diferentes durante processamento concorrente.
 
 Revisão de implementação pelo agente, sem segunda revisão independente. Conferir com a conta Platform Administrator no notebook, inclusive em duas unidades. Repetir as restrições de Manager e Viewer no ambiente sintético de CI. Nenhum item tem aceite humano inferido.
+
+## Primeira correção de homologação · 17/12/2026
+
+O mantenedor rejeitou a candidata 2915f07. Nesta rodada, a entrada única **Visão geral** em `/satisfaction` reúne os indicadores, os totais informativos de pendências, os resultados consolidados expansíveis e os cartões de unidades com a mesma estrutura de Auditorias. O endereço anterior `/satisfaction/overview` abre o consolidado na entrada única. A conferência desta rodada limita-se a essa tela.
+
+Conferir as cores da satisfação, a independência dos filtros Unidade e Pesquisa em relação à busca de unidades, os sete cartões da amostra, a distribuição com carinhas e os critérios. Abrir a ajuda de cálculo e fechar com Escape, verificando o retorno de foco. A nova homologação permanece pendente.

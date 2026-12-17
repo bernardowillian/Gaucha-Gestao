@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../core/auth/AuthProvider";
-import { UnitCover } from "../../core/UnitIdentity";
+import { UnitCover, UnitCardFrame } from "../../core/UnitIdentity";
 import { useUnitCovers } from "../../core/unitCovers";
 import { Badge, Metric, PageTitle } from "../../shared/ui";
 import { listResearches, rpc, SAT_ROOT, type Research, type Unit, type Page } from "./api";
 import { formatPercent, periodLabel } from "./format";
 import { summarize } from "./model";
-import { Demo, Overview } from "./Overview";
+import { Consolidated, Demo } from "./Consolidated";
+import { indicatorTone } from "./indicatorTone";
+import { Icon } from "../../shared/icons";
 import { ResearchEditor } from "./Researches";
 import { Missing, NavRow, Result, useData } from "./shared";
 
@@ -73,8 +75,9 @@ export function Registry({ units }: { units: Unit[] }) {
   const navigate = useNavigate();
   const [creating, create] = useState(false);
   const [demo, showDemo] = useState(false);
-  const [expanded, expand] = useState(false);
+
   const [params, set] = useSearchParams();
+  const expanded = params.get("results") === "1";
   const get = (name: string) => params.get(name) ?? "";
   function change(name: string, value: string) {
     const next = new URLSearchParams(params);
@@ -99,12 +102,16 @@ export function Registry({ units }: { units: Unit[] }) {
     const forms = rows.reduce((n,r) => n + r.forms, 0);
     const valid = rows.reduce((n,r) => n + r.votes.valid, 0);
     const positive = rows.reduce((n,r) => n + r.votes.distribution.satisfeito + r.votes.distribution.muito_satisfeito, 0);
-    const metrics = <div className="sat-metrics">
+    const score = valid ? positive * 100 / valid : null;
+    const metrics = <div className={unit ? "sat-metrics" : "sat-home-metrics"}>
       {unit ? <Metric label="Última satisfação" value={formatPercent(last?.votes.satisfaction ?? null)} hint={last?.name ?? "Sem conclusão com votos válidos"}/> :
-        <><Metric label="Satisfação geral" value={formatPercent(valid ? positive * 100 / valid : null)} hint={valid + " votos válidos · inclui pesquisas abertas"}/>
-        <Metric label="Unidades ativas" value={units.filter(u => u.active).length} hint={units.length + " autorizadas"}/></>}
-      <Metric label="Pesquisas cadastradas" value={rows.length}/><Metric label="Em andamento" value={open(rows)}/>
-      <Metric label="Formulários respondidos" value={forms} hint="Somente publicados"/>
+        <><div className="sat-primary" data-tone={indicatorTone(score)}>
+          <Metric label="Satisfação geral" value={formatPercent(score)} hint={positive + " favoráveis de " + valid + " votos válidos" + (rows.some(pending) ? " · Resultado provisório" : "")}/>
+        </div>
+        <Metric label="Unidades ativas" value={units.filter(u => u.active).length} hint="Locais disponíveis para novas pesquisas"/></>}
+      <Metric label="Pesquisas cadastradas" value={rows.length} hint={unit ? undefined : "Pesquisas concluídas e em andamento"}/>
+      <Metric label="Em andamento" value={open(rows)} hint={unit ? undefined : "Pesquisas abertas"}/>
+      <Metric label="Formulários respondidos" value={forms} hint={unit ? "Somente publicados" : "Registros incluídos no resultado"}/>
     </div>;
     if (!unit) {
       const filtered = units.filter(matches);
@@ -118,25 +125,43 @@ export function Registry({ units }: { units: Unit[] }) {
       ];
       const visible = filters.find(([key]) => key === get("status"))?.[2] ?? filtered;
       return <>
-        <PageTitle title="Pesquisa de Satisfação" description="Resultados e pendências das unidades autorizadas.">
-          {(can("admin.unit.read") || can("admin.unit.manage")) && <Link className="button-link" to="/admin/units">Gerenciar unidades</Link>}
-        </PageTitle>{metrics}<Pending rows={rows}/>
-        <details className="card sat-disclosure" open={expanded} onToggle={e => expand(e.currentTarget.open)}><summary>Resultados consolidados</summary>{expanded && <Overview units={units}/>}</details>
-        <button type="button" aria-expanded={demo} onClick={() => showDemo(!demo)}>{demo ? "Fechar demonstração" : "Ver demonstração"}</button>
-        {demo && <Demo/>}
-        <h2>Unidades</h2><div className="sat-filters">{search}<label>Situação<select value={get("status")} onChange={e => change("status", e.target.value)}>
-          {filters.map(([key,label,list]) => <option key={key} value={key}>{label} ({list.length})</option>)}
-        </select></label></div>
-        {!visible.length && <p>Nenhuma unidade encontrada.</p>}
-        <div className="sat-grid sat-directory">{visible.map(u => {
-          const list = byUnit.get(u.id) ?? [], result = latest(list);
-          return <Link className="card sat-tile" key={u.id} to={SAT_ROOT + "/units/" + u.id}>
-            <UnitCover unit={u} cover={covers.get(u.id)} onCoverError={reportError}><span className="unit-cover-code">{u.code}</span><h3>{u.name}</h3></UnitCover>
-            <div><Badge>{u.active ? "Ativa" : "Inativa"}</Badge><p>Última pesquisa concluída com votos válidos</p>
-              <strong>{formatPercent(result?.votes.satisfaction ?? null)}</strong> · {result?.name ?? "Sem resultado concluído"}
-              <p>{list.length} pesquisas · {open(list)} em andamento</p>{list.filter(pending).length} com pendências</div>
-          </Link>;
-        })}</div>
+        <PageTitle title="Pesquisa de Satisfação" description="Acompanhe os resultados e a operação das pesquisas de satisfação por unidade."/>
+        <section className="sat-home" aria-label="Visão geral">
+          <div className="sat-head"><h2>Indicadores consolidados</h2><span>Histórico completo · todas as unidades</span></div>
+          {metrics}
+          <section className="card sat-pending"><h3>Pendências operacionais</h3>
+            {["Lotes aguardando ação","Páginas aguardando recuperação","Votos pendentes de revisão","Comentários aguardando transcrição"].map((label,i) =>
+              <span key={label}><strong>{rows.reduce((sum,r) => sum + r.tasks[i],0)}</strong> {label.toLocaleLowerCase("pt-BR")}</span>)}
+          </section>
+          <div className="card sat-head sat-toggle">
+            <h2><button type="button" aria-expanded={expanded} aria-controls="sat-results" onClick={() => change("results",expanded ? "" : "1")}>
+              <Icon name="chevronDown"/>Resultados consolidados</button></h2>
+            <button type="button" aria-expanded={demo} onClick={() => showDemo(!demo)}><Icon name="actionPlan"/>{demo ? "Fechar demonstração" : "Ver demonstração"}</button>
+          </div>
+          {demo && <Demo/>}
+          <div id="sat-results" hidden={!expanded}>{expanded && <Consolidated units={units} researches={rows}/>}</div>
+          <div className="sat-head"><div><h2>Unidades cadastradas</h2><span role="status">{visible.length} de {units.length} unidades</span></div>{search}</div>
+          <div className="sat-unit-filters" role="group" aria-label="Filtros das unidades">
+            {filters.map(([key,label,list]) => <button key={key} aria-pressed={get("status") === key} onClick={() => change("status",key)}>{label} <strong>{list.length}</strong></button>)}
+          </div>
+          {!visible.length && <p>Nenhuma unidade encontrada.</p>}
+          <ul className="unit-cards">{visible.map(u => {
+            const list = byUnit.get(u.id) ?? [], result = latest(list);
+            const count = list.filter(pending).length;
+            return <li key={u.id}><UnitCardFrame unit={u} cover={covers.get(u.id)} onCoverError={reportError}
+              to={SAT_ROOT + "/units/" + u.id} footer={list.length + " pesquisas · " + open(list) + " em andamento"}>
+              <div className="unit-card-score">
+                <div className="unit-card-result"><span className="unit-card-caption">Última satisfação concluída</span>
+                  {result ? <strong className="sat-unit-score" data-tone={indicatorTone(result.votes.satisfaction)}>{formatPercent(result.votes.satisfaction)}</strong>
+                    : <span className="unit-card-empty">Sem resultado final</span>}
+                </div>
+                <p className="unit-card-badges"><Badge tone={u.active ? "success" : "neutral"}>{u.active ? "Ativa" : "Inativa"}</Badge></p>
+              </div>
+              {result && <p className="unit-card-trend">{result.name} · {periodLabel(result.competence)}</p>}
+              <span className="unit-card-caption">{count ? count + (count === 1 ? " pesquisa com pendências" : " pesquisas com pendências") : "Sem pendências"}</span>
+            </UnitCardFrame></li>;
+          })}</ul>
+        </section>
       </>;
     }
     const visible = tab === "resumo" ? [...rows.filter(r => !r.closed_at), ...rows.filter(r => r.closed_at).slice(0,3)] : rows.filter(r => matches(r) && r.competence.startsWith(get("period"))

@@ -81,7 +81,12 @@ try {
   const menu = manager.getByRole("navigation", { name: "Navegação principal" });
   await menu.getByRole("button", { name: "Qualidade", exact: true }).press("Enter");
   await menu.getByRole("button", { name: "Pesquisa de Satisfação", exact: true }).press("Enter");
-  await menu.getByRole("link", { name: "Pesquisas", exact: true }).press("Enter");
+  await menu.getByRole("link", { name: "Visão geral", exact: true }).press("Enter");
+  await manager.locator(".unit-card-link").first().waitFor();
+  assert.equal(await menu.getByRole("link", { name: "Unidades", exact: true }).count(), 0);
+  assert.equal(await manager.getByText("Gerenciar unidades").count(), 0);
+  assert.equal(await manager.locator(".sat-pending :is(details,button,a)").count(), 0);
+  await manager.goto(origin + "/satisfaction/researches");
   await manager.getByRole("heading", { name: "Pesquisas", exact: true }).waitFor();
   const month = manager.getByLabel("Competência", { exact: true });
   await month.fill("2096-03");
@@ -129,14 +134,27 @@ try {
   await manager.goto(origin + "/satisfaction/overview?research=" + research);
   await manager.getByText(/conexão com o servidor falhou/).waitFor();
   await click(manager, "Tentar novamente");
-  await manager.getByText("Satisfação geral", { exact: true }).waitFor();
-  assert.equal(await manager.getByRole("combobox", { name: /^Pesquisa/ }).inputValue(), research);
-  assert.match(await manager.getByText("Satisfação geral", { exact: true }).locator("..").innerText(), /100%/);
+  const panel = manager.locator("#sat-results");
+  await panel.locator(".sat-seven").waitFor();
+  assert.equal(new URL(manager.url()).pathname, "/satisfaction");
+  assert.equal(await panel.getByRole("combobox", { name: /^Pesquisa/ }).inputValue(), research);
+  assert.deepEqual(await panel.locator(".sat-analysis label").evaluateAll(labels => labels.map(l => l.firstChild.textContent)), ["Unidade","Pesquisa"]);
+  assert.deepEqual(await panel.locator(".sat-seven h3").allTextContents(), ["Formulários respondidos", "Votos válidos",
+    "Em branco", "Pendências", "Votos excluídos", "Pesquisas cadastradas", "Lotes importados"]);
+  assert.equal(await panel.locator(".sat-overall > strong").innerText(), "100%");
+  assert.equal(await panel.locator(".sat-distribution li svg").count(), 5);
+  const help = panel.getByRole("button", { name: "Como calculamos?" });
+  await help.press("Enter");
+  const calculation = manager.getByRole("dialog", { name: "Como calculamos a satisfação?" });
+  await calculation.getByText(/× 100 = 100%/).waitFor();
+  await manager.keyboard.press("Escape");
+  await calculation.waitFor({ state: "hidden" });
+  assert.ok(await help.evaluate(button => button === document.activeElement));
   await capture(manager, "03-visao-geral");
 
   phase = "R03 · unidade e navegação contextual";
   await manager.goto(origin + "/satisfaction");
-  await manager.locator(".sat-tile").first().waitFor();
+  await manager.locator(".unit-card-link").first().waitFor();
   await capture(manager, "r03-unidades");
   const [current] = await rpc("sat04_researches", bearer, { p_research: research });
   await manager.locator('a[href="/satisfaction/units/' + current.unit_id + '"]').press("Enter");
@@ -313,7 +331,8 @@ try {
     const navigation = admin.getByRole("navigation", { name: "Navegação principal" });
     await navigation.getByRole("button", { name: "Qualidade", exact: true }).click();
     await navigation.getByRole("button", { name: "Pesquisa de Satisfação", exact: true }).click();
-    await navigation.getByRole("link", { name: "Pesquisas", exact: true }).click();
+    await navigation.locator('a[href="/satisfaction"]').click();
+    await admin.locator('a[href="/satisfaction/units/' + input.units[0] + '"]').click();
     await admin.getByRole("button", { name: "Nova pesquisa", exact: true }).waitFor();
     const adminToken = await token(input.admin);
     const units = await rpc("sat06_units", adminToken, {});

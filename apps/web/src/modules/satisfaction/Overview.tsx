@@ -74,25 +74,11 @@ function Summary({ data, indicator }: { data: Dashboard; indicator: string }) {
   </div>;
 }
 
-function CommentSource({ id }: {id:string}) {
+export function CommentSource({ id }: {id:string}) {
   const query = useData(id, signal => rpc("sat04_form",{p_form:id},signal));
   return <Result query={query} label="Consultando origem…">{form => form?.document_id && form.page_number
     ? <PageFiles research={form.research_id} document={form.document_id} page={form.page_number} focus="comment"/>
     : <p>Sem original digitalizado disponível.</p>}</Result>;
-}
-
-export function Demo() {
-  const data: Dashboard = {
-    forms: 10, manual: 10, imported: 0, recovered: 0, batches: 0, batches_incomplete: 0,
-    batches_unconfirmed: 0, comments_pending: 0, comments_registered: 0, comments: [], provisional: false,
-    groups: indicators.flatMap(([indicator],i) => [
-      {indicator, state:"valid", option:"muito_satisfeito",total:4},
-      {indicator, state:"valid", option:"satisfeito",total:5-i%4},
-      {indicator, state:"valid", option:"razoavel",total:1+i%4}
-    ])
-  };
-  return <><Notice>Demonstração com dados sintéticos. Esta amostra não altera os resultados das unidades.</Notice>
-    <Summary data={data} indicator=""/></>;
 }
 
 export function Overview({ units, commentsOnly = false, fixed }: { units: Unit[]; fixed?: string; commentsOnly?: boolean }) {

@@ -95,10 +95,7 @@ export const destinations: Destination[] = [
     scope: "unit",
     nested: true,
     children: [
-      { path: "/satisfaction", label: "Unidades" },
-      { path: "/satisfaction/overview", label: "Visão geral" },
-      { path: "/satisfaction/researches", label: "Pesquisas" },
-      { path: "/satisfaction/comments", label: "Comentários" },
+      { path: "/satisfaction", label: "Visão geral" },
     ],
   },
   {

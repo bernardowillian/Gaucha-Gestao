@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { Queue, Sheets } from "../apps/web/src/modules/satisfaction/Queues";
-import { Demo } from "../apps/web/src/modules/satisfaction/Overview";
+import { Demo } from "../apps/web/src/modules/satisfaction/Consolidated";
 import { rpc } from "../apps/web/src/modules/satisfaction/api";
 
 const auth = vi.hoisted(() => ({ can: vi.fn(() => true), refresh: vi.fn() }));
@@ -76,8 +76,10 @@ describe("SAT-06-R03 · operação consecutiva", () => {
   });
   it("a demonstração não consulta dados da sessão", () => {
     render(<Demo/>);
-    expect(screen.getAllByText("Distribuição de votos")).toHaveLength(1);
-    expect(document.querySelectorAll(".sat-bar")).toHaveLength(8);
+    expect(screen.getAllByText("Distribuição de respostas")).toHaveLength(1);
+    expect(document.querySelectorAll(".sat-segments")).toHaveLength(8);
+    expect(document.querySelectorAll(".sat-seven article")).toHaveLength(7);
+    expect(document.querySelectorAll(".sat-distribution svg svg").length).toBeGreaterThan(0);
     expect(rpc).not.toHaveBeenCalled();
   });
 });

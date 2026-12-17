@@ -355,7 +355,9 @@ function Avatar({ name }: { name?: string }) {
 }
 function Breadcrumbs({ current }: { current?: Destination }) {
   const { pathname } = useLocation();
-  const child = current?.path === "/satisfaction" || current?.path === "/sales"
+  const child = current?.path === "/satisfaction" && pathname.startsWith("/satisfaction/researches")
+    ? { path: "/satisfaction/researches", label: "Pesquisas" }
+    : current?.path === "/satisfaction" || current?.path === "/sales"
     ? current.children?.find(c => c.path === pathname || (c.path !== "/satisfaction" && pathname.startsWith(c.path + "/")))
     : undefined;
   const satDetail = child?.path === "/satisfaction/researches" && pathname !== child.path

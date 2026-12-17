@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+import { Icon } from "../shared/icons";
 import { useState, type ReactNode } from "react";
 import type { UnitCover as CoreCover } from "./unitCovers";
 type CoverUnit = { id: string; name: string };
@@ -65,4 +67,28 @@ export function UnitCover({
       <div className="unit-cover-content">{children}</div>
     </div>
   );
+}
+
+export function UnitCardFrame({ unit, cover, onCoverError, to, situation, children, footer }: {
+  unit: CoverUnit & { code: string };
+  cover?: CoreCover | null;
+  onCoverError: (cover: CoreCover) => void;
+  to: string;
+  situation?: string;
+  children: ReactNode;
+  footer: ReactNode;
+}) {
+  return <article className="unit-card" data-situation={situation}>
+    <UnitCover unit={unit} cover={cover} onCoverError={onCoverError}>
+      <span className="unit-cover-code">{unit.code}</span>
+      <h3><Link className="unit-card-link" to={to}>{unit.name}</Link></h3>
+    </UnitCover>
+    <div className="unit-card-body">
+      {children}
+      <p className="unit-card-foot">
+        <span>{footer}</span>
+        <span className="unit-card-open" aria-hidden="true">Ver unidade <Icon name="arrowRight" /></span>
+      </p>
+    </div>
+  </article>;
 }
