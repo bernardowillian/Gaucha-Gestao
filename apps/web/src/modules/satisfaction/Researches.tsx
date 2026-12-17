@@ -41,7 +41,7 @@ export function Researches({ units }: { units: Unit[] }) {
   </>;
 }
 
-function ResearchEditor({ research, units, close, saved, revalidate }: {
+export function ResearchEditor({ research, units, close, saved, revalidate }: {
   research?: Research; units: Unit[]; close: () => void; saved: (id: string) => void;
   revalidate?: () => Promise<Research | undefined>;
 }) {
@@ -95,26 +95,20 @@ export function ResearchHome({ research, unit, reload }: { research: Research; u
   const manage = can("satisfaction.research.manage", { unit_id: unit.id });
   const closing = !research.closed_at;
   return <>
-    <section className="card sat-section">
-      <h2>Dados da pesquisa</h2>
-      <p>{periodLabel(research.competence)} · <Badge>{closing ? "Aberta" : "Concluída"}</Badge>
-        {!closing && <> · {formatTimestamp(research.closed_at)}</>}</p>
-      <div className="actions">
-        <Link className="button-link" to={`${SAT_ROOT}/overview?research=${research.id}`}>Ver resultados</Link>
+    <PageTitle title={research.name} description={unit.name + " · " + periodLabel(research.competence)}>
+      <Badge>{closing ? "Em andamento" : "Concluída em " + formatTimestamp(research.closed_at)}</Badge>
         {manage && <>
           <button onClick={() => setEditing(true)}>Editar pesquisa</button>
           <button onClick={() => { setPending(false); setTransition({ version: research.version, closing }); }}>{closing ? "Concluir pesquisa" : "Reabrir pesquisa"}</button>
         </>}
-      </div>
-    </section>
-    <section className="card sat-section">
-      <h2>Histórico da pesquisa</h2>
+    </PageTitle>
+    <details className="sat-disclosure"><summary>Histórico da pesquisa</summary>
       <Result query={history} label="Carregando histórico…">{events => <>
         <History events={events}/>
         <PageButtons previous={offset ? () => setOffset(offset - 100) : undefined}
           next={events.length === 100 ? () => setOffset(offset + 100) : undefined}/>
       </>}</Result>
-    </section>
+    </details>
     {editing && manage && <ResearchEditor research={research} units={[unit]} close={() => setEditing(false)}
       revalidate={async () => (await rpc("sat04_researches", { p_research: research.id }))[0]}
       saved={() => { setEditing(false); reload(); }}/>}

@@ -66,9 +66,9 @@ export function Missing({ to }: { to: string }) {
 }
 
 export function NavRow({ links, label }: { links: { to: string; text: string }[]; label: string }) {
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   return <nav className="sat-nav" aria-label={label}>
-    {links.map(link => <Link key={link.to} to={link.to} aria-current={pathname === link.to ? "page" : undefined}>{link.text}</Link>)}
+    {links.map(link => <Link key={link.to} to={link.to} state={state} aria-current={pathname === link.to ? "page" : undefined}>{link.text}</Link>)}
   </nav>;
 }
 

@@ -101,8 +101,11 @@ try {
   let bearer = await token(input.manager);
 
   phase = "lançamento manual e conflito real de versão";
-  await manager.getByRole("link", { name: "Lançamento manual", exact: true }).click();
-  await manager.getByLabel(/Satisfação com os pratos/).selectOption("satisfeito");
+  const tabs = manager.getByRole("navigation", { name: "Áreas da pesquisa" });
+  assert.deepEqual(await tabs.getByRole("link").allTextContents(), ["Visão geral", "Importar PDFs", "Recuperação de páginas",
+    "Cadastro manual", "Revisão de votos", "Comentários", "Relatórios e exportação", "Conferência por página"]);
+  await tabs.getByRole("link", { name: "Cadastro manual", exact: true }).press("Enter");
+  await manager.getByRole("group", { name: /Satisfação com os pratos/ }).getByRole("radio", { name: "Satisfeito", exact: true }).check();
   await manager.getByLabel("Comentário opcional").fill("Comentário inicial sintético");
   await click(manager, "Registrar formulário");
   await manager.getByRole("heading", { name: "Formulário manual" }).waitFor();
@@ -130,6 +133,28 @@ try {
   assert.equal(await manager.getByRole("combobox", { name: /^Pesquisa/ }).inputValue(), research);
   assert.match(await manager.getByText("Satisfação geral", { exact: true }).locator("..").innerText(), /100%/);
   await capture(manager, "03-visao-geral");
+
+  phase = "R03 · unidade e navegação contextual";
+  await manager.goto(origin + "/satisfaction");
+  await manager.locator(".sat-tile").first().waitFor();
+  await capture(manager, "r03-unidades");
+  const [current] = await rpc("sat04_researches", bearer, { p_research: research });
+  await manager.locator('a[href="/satisfaction/units/' + current.unit_id + '"]').press("Enter");
+  const unitTabs = manager.getByRole("navigation", { name: "Abas da unidade" });
+  await unitTabs.getByText("Evolução").press("Enter");
+  await manager.getByRole("heading", { name: "Evolução da satisfação" }).waitFor();
+  await unitTabs.getByText("Pesquisas").press("Enter");
+  await manager.getByLabel("Buscar por nome").fill(researchName);
+  await manager.locator(".sat-tile").filter({ hasText: researchName }).press("Enter");
+  await manager.locator(".sat-ring").waitFor();
+  await manager.goBack();
+  assert.equal(await manager.getByLabel("Buscar por nome").inputValue(), researchName);
+  for (const area of ["recovery", "review", "comments", "reports", "audit"]) {
+    await manager.goto(origin + root + "/" + area);
+    await tabs.locator('[aria-current="page"]').waitFor();
+    await manager.locator("main h2").first().waitFor();
+    await capture(manager, "r03-" + area);
+  }
 
   phase = "upload real com perda de resposta, recibo, worker e duplicidade";
   await manager.goto(origin + root + "/digitization");

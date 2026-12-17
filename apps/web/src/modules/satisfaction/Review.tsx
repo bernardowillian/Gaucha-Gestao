@@ -8,14 +8,15 @@ import { errorText, isUuid, rpc, SAT_ROOT, SatisfactionError, type Answer, type 
 import { formatTimestamp } from "./format";
 import { indicatorLabel, indicators, stateLabel, voteLabel } from "./model";
 import { History, Missing, OperationError, PageButtons, Result, useData, useOperation } from "./shared";
-import { options } from "./votes";
+import { VoteFace } from "./VoteFace";
+import { options, voteColors } from "./votes";
 
 const researchPath = (id: string) => `${SAT_ROOT}/researches/${id}`;
 function links(research: string, page: Page) {
   return `${researchPath(research)}/pages/${page.document_id}/${page.page_number}`;
 }
 
-function FinalizeBatch({ batch, active, reload }: { batch: Batch; active: boolean; reload: () => void }) {
+export function FinalizeBatch({ batch, active, reload }: { batch: Batch; active: boolean; reload: () => void }) {
   const [target, setTarget] = useState<Batch>();
   const [reason, setReason] = useState("");
   return <>
@@ -111,10 +112,11 @@ export function Review({ research, batches, reload }: { research: Research; batc
   </div>;
 }
 
-function ObjectPreview({ bucket, objectKey, name }: {
-  bucket: "satisfaction-evidence" | "satisfaction-originals"; objectKey: string; name: string;
+function ObjectPreview({ bucket, objectKey, name, page }: {
+  page?: number; bucket: "satisfaction-evidence" | "satisfaction-originals"; objectKey: string; name: string;
 }) {
   const [requested, setRequested] = useState(false);
+  const [zoom, setZoom] = useState(false);
   const [preview, setPreview] = useState<{ url: string } | { error: true }>();
   const { refresh } = useAuth();
   useEffect(() => {
@@ -145,13 +147,13 @@ function ObjectPreview({ bucket, objectKey, name }: {
     {!preview && <Notice>Carregando arquivo privado…</Notice>}
     {preview && "error" in preview && <Notice error>Arquivo indisponível para consulta.</Notice>}
     {preview && "url" in preview && (bucket === "satisfaction-evidence" ?
-      <img className="sat-preview" src={preview.url} alt={name}/> :
-      <a className="button-link" href={preview.url} target="_blank" rel="noopener noreferrer">Abrir PDF original em outra aba</a>)}
+      <><button type="button" onClick={() => setZoom(!zoom)}>{zoom ? "Reduzir" : "Ampliar"}</button><div className="sat-crop"><img className="sat-preview" style={zoom ? {maxWidth:"none",width:"175%",maxHeight:"none"} : undefined} src={preview.url} alt={name}/></div></> :
+      <><object className="sat-pdf" data={preview.url + "#page=" + (page ?? 1)} type="application/pdf" aria-label="Página original"/> <a className="button-link" href={preview.url + "#page=" + (page ?? 1)} target="_blank" rel="noopener noreferrer">Abrir PDF original em outra aba</a></>)}
     <div className="actions"><button onClick={() => setRequested(false)}>Fechar arquivo</button></div>
   </div>;
 }
 
-function PageFiles({ research, document, page }: { research: string; document: string; page: number }) {
+function PageFiles({ research, document, page, focus }: { focus?: string; research: string; document: string; page: number }) {
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1);
   const query = useData(`${document}:${page}:${cursor}`, signal =>
@@ -163,10 +165,10 @@ function PageFiles({ research, document, page }: { research: string; document: s
   return <section className="card sat-section">
     <h2>Original e evidências</h2>
     <Result query={custody} label="Consultando custódia…">{available => available ?
-      <div><ObjectPreview bucket="satisfaction-originals" objectKey={`${document}.pdf`} name="Consultar PDF original"/></div> :
+      <div><ObjectPreview bucket="satisfaction-originals" objectKey={`${document}.pdf`} page={page} name="Consultar PDF original"/></div> :
       <p className="muted">Original indisponível para consulta.</p>}</Result>
     <Result query={query} label="Verificando evidências…">{items => items.length ? <>
-      <div className="sat-fields">{items.map(item => <ObjectPreview key={item.id}
+      <div className="sat-fields">{items.filter(item => !focus || item.kind === "page" || (focus === "comment" ? item.kind === "comment" : item.indicator === focus)).map(item => <ObjectPreview key={item.id}
         bucket="satisfaction-evidence" objectKey={item.object_key}
         name={`${item.kind === "answer" ? indicatorLabel(item.indicator ?? "") : item.kind === "comment" ? "Recorte do comentário" : "Imagem da página"} · ${formatTimestamp(item.recorded_at)}`}/>)}</div>
       <PageButtons previous={cursors.length ? () => setCursors(cursors.slice(0, -1)) : undefined}
@@ -176,11 +178,12 @@ function PageFiles({ research, document, page }: { research: string; document: s
 }
 
 function VoteSelect({ name, initial, states = ["blank"], label }: { name: string; initial?: string; states?: string[]; label: string }) {
-  return <label>{label}<select name={name} defaultValue={initial ?? ""} required>
+  const [value, setValue] = useState(initial ?? "");
+  return <div className="sat-choice"><label>{label}<select name={name} value={value} onChange={e => setValue(e.target.value)} required>
     <option value="" disabled>Selecione</option>
     {options.map(([code, text]) => <option key={code} value={code}>{text}</option>)}
     {states.map(state => <option key={state} value={state}>{stateLabel(state)}</option>)}
-  </select></label>;
+  </select></label><div className="actions">{options.map(([code,text]) => <button type="button" key={code} aria-pressed={value === code} title={text} aria-label={text} onClick={() => setValue(code)}><VoteFace width={24} code={code}/></button>)}</div></div>;
 }
 
 function vote(value: string) {
@@ -196,7 +199,12 @@ function DecisionEditor({ title, close, saved, children, save, revalidate }: {
   const [conflict, setConflict] = useState(false);
   const [current, setCurrent] = useState("");
   return <Drawer label={title} onClose={() => { if (!op.busy) close(); }}>
-    <form onSubmit={event => {
+    <form onKeyDown={event => {
+      if (event.ctrlKey && event.key === "Enter" && !conflict && !op.busy) {
+        event.preventDefault();
+        event.currentTarget.querySelector<HTMLButtonElement>('button[value="next"]')?.click();
+      }
+    }} onSubmit={event => {
       event.preventDefault();
       const next = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "next";
       const draft = new FormData(event.currentTarget);
@@ -218,7 +226,7 @@ function DecisionEditor({ title, close, saved, children, save, revalidate }: {
         <div className="actions">
           <button type="button" onClick={close}>Cancelar</button>
           <button className="primary" type="submit" disabled={conflict}>Salvar</button>
-          <button type="submit" value="next" disabled={conflict}>Salvar e próximo</button>
+          <button type="submit" value="next" title="Ctrl + Enter" disabled={conflict}>Salvar e próximo</button>
         </div>
       </fieldset>
     </form>
@@ -233,7 +241,7 @@ export function Manual({ research }: { research: Research }) {
   const scope = { unit_id: research.unit_id };
   if (research.closed_at || !can("satisfaction.form.create", scope)) return <Missing to={root}/>;
   return <section className="card sat-section">
-    <h2>Lançamento manual</h2>
+    <h2>Cadastro manual</h2><p>Registre um formulário por vez. Mantenha em branco os indicadores sem resposta.</p>
     <form onSubmit={event => {
       event.preventDefault();
       const draft = new FormData(event.currentTarget);
@@ -245,7 +253,12 @@ export function Manual({ research }: { research: Research }) {
       });
     }}>
       <fieldset className="sat-answers" disabled={op.busy}>
-        <div className="sat-fields">{indicators.map(([code, label]) => <VoteSelect key={code} name={code} label={label} initial="blank"/>)}</div>
+        {indicators.map(([code,label]) => <fieldset key={code} className="sat-manual">
+          <legend>{label}</legend>
+          <div>{options.map(([value,text]) => <label key={value}>
+            <input type="radio" name={code} value={value}/><VoteFace width={20} color={voteColors[value]} code={value}/>{text}
+          </label>)}<label><input type="radio" name={code} defaultChecked value="blank"/>Em branco</label></div>
+        </fieldset>)}
         {can("satisfaction.comment.review", scope) && <label>Comentário opcional<textarea name="comment" maxLength={8000}/></label>}
         <OperationError error={op.error}/>
         <div className="actions"><button className="primary" type="submit">{op.busy ? "Registrando…" : "Registrar formulário"}</button>
@@ -266,7 +279,7 @@ function VersionHistory({ load }: { load: (cursor: number, signal: AbortSignal) 
   </>}</Result>;
 }
 
-export function FormReview({ form, research, reloaded }: { form: FormDetail; research: Research; reloaded: () => void }) {
+export function FormReview({ form, research, reloaded, advance, focus }: { advance?: () => void; focus?: string; form: FormDetail; research: Research; reloaded: () => void }) {
   const { can } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -287,6 +300,7 @@ export function FormReview({ form, research, reloaded }: { form: FormDetail; res
 
   function saved(next: boolean) {
     setEditing(undefined);
+    if (advance) { if (next) advance(); reloaded(); return; }
     if (!next) { reloaded(); return; }
     void after.run(async () => {
       try {
@@ -323,8 +337,9 @@ export function FormReview({ form, research, reloaded }: { form: FormDetail; res
       {form.created_by && <p className="sat-identifier">Autoria do lançamento · {form.created_by}</p>}
       {notice && <Notice tone="success">{notice}</Notice>}
       <OperationError error={after.error}/>
-      <Table headers={["Indicador", "Resposta", "Leitura", "Ação"]}>
-        {form.answers.map(row => {
+      {focus && focus !== "comment" && <h3>{indicatorLabel(focus)}</h3>}
+      {focus !== "comment" && <Table headers={["Indicador", "Resposta", "Leitura", "Ação"]}>
+        {form.answers.filter(row => !focus || focus === "comment" || focus === row.indicator).map(row => {
           const reading = form.answer_readings.filter(item => item.indicator === row.indicator).at(-1);
           return <tr key={row.indicator}><th scope="row">{indicatorLabel(row.indicator)}</th>
             <td><Badge tone={row.state === "pending" ? "warning" : "neutral"}>{row.final_option ? voteLabel(row.final_option) : stateLabel(row.state)}</Badge></td>
@@ -333,7 +348,7 @@ export function FormReview({ form, research, reloaded }: { form: FormDetail; res
             <td>{editable(row) && <button onClick={() => open(row.indicator, row.version)} aria-label={`Revisar ${indicatorLabel(row.indicator)}`}>Revisar</button>}</td>
           </tr>;
         })}
-      </Table>
+      </Table>}
     </section>
     <section className="card sat-section">
       <h2>Comentário</h2>
@@ -358,6 +373,7 @@ export function FormReview({ form, research, reloaded }: { form: FormDetail; res
         return rpc("sat04_review_answer", { p_form: form.id, p_indicator: answer.indicator,
           p_version: expected.current, p_state: change.state, p_option: change.option, p_justification: draft.get("reason") || null });
       }}>
+      {form.document_id && form.page_number && <PageFiles research={research.id} document={form.document_id} page={form.page_number} focus={answer.indicator}/>}
       <VoteSelect name="vote" label="Decisão do voto" initial={answer.final_option ?? answer.state}
         states={form.origin === "manual" ? ["blank"] : ["blank", "pending", "excluded"]}/>
       <label>Justificativa<textarea name="reason" maxLength={500}/></label>
@@ -367,6 +383,7 @@ export function FormReview({ form, research, reloaded }: { form: FormDetail; res
         p_form: form.id, p_version: expected.current, p_state: draft.get("state"),
         p_text: draft.get("state") === "transcribed" ? draft.get("comment") : null,
       })}>
+      {form.document_id && form.page_number && <PageFiles research={research.id} document={form.document_id} page={form.page_number} focus="comment"/>}
       <label>Decisão<select name="state" defaultValue="transcribed">
         <option value="transcribed">Transcrever</option>
         {form.detected && <option value="dismissed">Descartar indicação de comentário</option>}
@@ -382,7 +399,7 @@ const pageActions = {
   reference: "Classificar como referência", disregard: "Desconsiderar página", restore: "Restaurar página",
 };
 
-export function PageReview({ research, page, enabled, reloaded }: {
+export function PageReview({ research, page, enabled, reloaded, advance }: { advance?: () => void;
   research: Research; page: Page; enabled: boolean; reloaded: () => void;
 }) {
   const { can } = useAuth();
@@ -418,6 +435,7 @@ export function PageReview({ research, page, enabled, reloaded }: {
 
   function saved(next: boolean) {
     setAction(undefined);
+    if (advance) { if (next) advance(); reloaded(); return; }
     if (!next) { reloaded(); return; }
     void after.run(async () => {
       try {
@@ -451,6 +469,9 @@ export function PageReview({ research, page, enabled, reloaded }: {
       <OperationError error={after.error}/>
     </section>
     <PageFiles research={research.id} document={page.document_id} page={page.page_number}/>
+    <Result query={form} label="Consultando votos…">{detail => detail && <section className="card sat-section"><h2>Votos da página</h2>
+      {detail.answers.map(a => <div key={a.indicator}>{indicatorLabel(a.indicator)} · {a.final_option ? voteLabel(a.final_option) : stateLabel(a.state)}</div>)}
+      <p>{detail.body ?? stateLabel(detail.comment_state)}</p></section>}</Result>
     <section className="card sat-section"><h2>Histórico da página</h2>
       <VersionHistory key={page.recovery_version} load={(cursor, signal) => rpc("sat06_page_history", {
         p_research: research.id, p_document: page.document_id, p_page: page.page_number, p_after: cursor,

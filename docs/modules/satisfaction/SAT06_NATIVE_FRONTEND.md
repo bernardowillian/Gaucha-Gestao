@@ -98,3 +98,11 @@ O checkout `/hd/projetos-empresa/Gaucha-Gestao` usa o projeto existente `gaucha-
 O ensaio local Chromium concluiu com contas e formulários sintéticos, incluindo complementação, perda de resposta após upload aceito, recibo, deduplicação, recuperação e nova leitura, conflito de versão, logout e teste de Viewer a 375 px. O PDF e o inventário privado permanecem disponíveis para homologação. O consumidor deste ensaio atende somente à unidade sintética A. A unidade B permite provar o isolamento de leitura.
 
 A alteração SQL consiste em projeções, grants mínimos aos executores e índices auxiliares. Ela preserva os dados e o histórico. Uma reversão aprovada pode retirar as novas assinaturas e os acessos auxiliares em migration incremental após restaurar a versão anterior da SPA. Os registros de formulários, votos e custódia permanecem sob seus contratos anteriores.
+
+## SAT-06-R03 · Paridade obrigatória em 17/12/2026
+
+O mantenedor rejeitou visual e operacionalmente a primeira implementação em 17/12/2026. A validação técnica de 73faf54 (10/10 checks) e as revisões favoráveis de R01 e R02 não constituem homologação. O requisito vigente é preservar a organização, as funcionalidades e o fluxo operacional do Gaúcha Satisfação em aee5f9b, adequando o visual ao Elo. A [matriz de paridade e roteiro](SAT06_PARIDADE.md) complementa o inventário inicial e prevalece para a navegação.
+
+A entrada em `/satisfaction` apresenta unidades, indicadores, pendências e o consolidado expansível. Em `/satisfaction/units/:unitId`, verificar Resumo, Pesquisas e Evolução. Acessar a pesquisa e verificar, na ordem, Visão geral, Importar PDFs, Recuperação de páginas, Cadastro manual, Revisão de votos, Comentários, Relatórios e exportação e Conferência por página. As rotas globais anteriores continuam acessíveis. A apresentação das capas é compartilhada no Core. O PDF é consultado pelo ingresso privado e aberto na folha selecionada quando o navegador dispõe de leitor PDF.
+
+As gravações utilizam os contratos anteriores. Permanecem obrigatórios a sessão humana, escopo efetivo, versões, reconciliação R01 e autoridade global R02. Nenhuma nova permissão, migration ou transferência foi autorizada pela R03. Homologação de Bernardo pendente, PR em Draft, sem merge ou implantação. PROD NO-GO.

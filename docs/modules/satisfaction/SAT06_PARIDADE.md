@@ -30,3 +30,20 @@
 | Arquivo | Campaigns | Arquivar e restaurar | Sem contrato | Gestão | SAT-08 pendente | Decidir política |
 | Demonstração | App, api | Amostra sintética isolada | Fixtures de teste, sem modo de sessão demo | CI | Parcial | Não misturar com unidades reais |
 | Infraestrutura | api, format.test, indicatorTone.test, voteDistribution.test | Transporte e regressões de cálculo | RPCs autenticadas | Cliente e testes | Integrado | Executar suítes focadas |
+
+## Revisão da candidata R03
+
+| Área | Resultado da implementação | Pendência para aceite |
+|---|---|---|
+| Entrada e unidade | Grade de capas do Core, seis filtros com contadores, pendências por pesquisa, resumo, busca, competência, situação, criação e série com variação | Medir volume real de consultas e validar ordenação de competências empatadas |
+| Pesquisa | Oito abas, histórico, edição e transições, painel interativo, distribuição, indicadores, recorte e transcrições | Comparar a ordenação dos indicadores e as explicações com o operador |
+| Importar | Seleção nominal, acompanhamento do OMR, ações de trabalho, complementação e acesso às folhas do lote | O contrato não expõe edição dos metadados do lote nem remoção de documentos. Validar identificação antes da primeira folha |
+| Recuperação e conferência | Lote, PDF, folha, navegação, decisões versionadas, original e respostas | Validar leitor PDF do navegador, páginas rejeitadas, zoom e recortes reais sintéticos |
+| Manual | Oito grupos com cinco rostos e branco, comentário, histórico e revisão | A ordem do cursor é por UUID. Não há numeração estável do legado |
+| Votos e comentários | Fila por ocorrência, filtros, anterior, pular, editor, motivos, versões e Ctrl+Enter para salvar e avançar | Filtro local por página de 100 formulários. Medir produtividade entre páginas e conferir sugestões e conflitos |
+| Relatórios | Painel interativo online, indisponibilidades declaradas | HTML offline, planilha, PDF e ZIP dependem de contrato próprio. Não houve importação, exclusão, arquivamento ou restauração |
+| Demonstração | Dados sintéticos apenas em provas | Modo de demonstração navegável ainda pendente |
+
+Para reduzir o custo de leitura, propor uma projeção agregada por unidade e pesquisa, sem textos de comentários, e outra por ocorrência com filtros, cursores, totais, versão e chave da folha. Reutilizar a autorização humana de leitura no escopo e a custódia do ingresso. Submeter essas mudanças à decisão do mantenedor antes de alterar o banco. Os totais calculados no navegador podem refletir instantes diferentes durante processamento concorrente.
+
+Revisão de implementação pelo agente, sem segunda revisão independente. Conferir com a conta Platform Administrator no notebook, inclusive em duas unidades. Repetir as restrições de Manager e Viewer no ambiente sintético de CI. Nenhum item tem aceite humano inferido.

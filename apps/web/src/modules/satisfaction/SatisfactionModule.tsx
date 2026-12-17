@@ -1,6 +1,6 @@
 import { Link, Navigate, Route, Routes, useParams, useLocation } from "react-router-dom";
 import { useAuth } from "../../core/auth/AuthProvider";
-import { Badge, Notice, PageTitle } from "../../shared/ui";
+import { Notice } from "../../shared/ui";
 import { isUuid, listUnits, rpc, SAT_READ, SAT_ROOT, type Batch, type Research, type Unit } from "./api";
 import { Digitization } from "./Digitization";
 import { accessKey } from "./model";
@@ -8,6 +8,8 @@ import { Overview } from "./Overview";
 import { Manual, FormReview, PageReview, Review } from "./Review";
 import { ResearchHome, Researches } from "./Researches";
 import { Missing, NavRow, Result, useData } from "./shared";
+import { Registry } from "./Registry";
+import { Queue, Sheets } from "./Queues";
 import "./satisfaction.css";
 
 function FormRoute({ research }: { research?: Research }) {
@@ -53,23 +55,38 @@ function ResearchWorkspace({ research, unit, reload }: { research: Research; uni
   const batches = useData(research.id, signal => listBatches(research.id, signal), 10000);
   const runtime = useData(research.id, signal => rpc("sat06_runtime", { p_research: research.id }, signal), 10000);
   const enabled = !!runtime.data?.[0]?.enabled && !!runtime.data[0].unit_active;
+  const { state, search } = useLocation();
+  const back = SAT_ROOT + "/units/" + unit.id;
+  const from = typeof state?.from === "string" && state.from.startsWith(back) ? state.from : back;
+  const panel = <Overview units={[unit]} fixed={research.id}/>;
   return <>
-    <Link to={`${SAT_ROOT}/researches`}>Voltar às pesquisas</Link>
-    <PageTitle title={research.name} description={unit.name}><Badge>{research.closed_at ? "Concluída" : "Aberta"}</Badge></PageTitle>
+    <Link to={from}>{unit.name}</Link>
+    <ResearchHome research={research} unit={unit} reload={reload}/>
     <NavRow label="Áreas da pesquisa" links={[
-      { to: root, text: "Dados e histórico" },
-      { to: `${root}/digitization`, text: "Digitalização" },
-      { to: `${root}/review`, text: "Conferência e recuperação" },
-      ...(manual ? [{ to: `${root}/manual`, text: "Lançamento manual" }] : []),
+      { to: root, text: "Visão geral" },
+      { to: root+"/digitization", text: "Importar PDFs" },
+      { to: root+"/recovery", text: "Recuperação de páginas" },
+      { to: root+"/manual", text: "Cadastro manual" },
+      { to: root+"/review", text: "Revisão de votos" },
+      { to: root+"/comments", text: "Comentários" },
+      { to: root+"/reports", text: "Relatórios e exportação" },
+      { to: root+"/audit", text: "Conferência por página" },
     ]}/>
     {!unit.active && <Notice tone="warning">Unidade inativa. Os registros históricos continuam disponíveis para consulta.</Notice>}
     <Routes>
-      <Route index element={<ResearchHome research={research} unit={unit} reload={reload}/>}/>
+      <Route index element={panel}/>
       <Route path="digitization" element={<Result query={batches} label="Carregando lotes…">{rows =>
         <Digitization research={research} batches={rows} refreshed={() => { batches.reload(); reload(); }}/>}</Result>}/>
-      <Route path="review" element={<Result query={batches} label="Carregando lotes…">{rows =>
-        <Review research={research} batches={rows} reload={batches.reload}/>}</Result>}/>
-      <Route path="manual" element={manual ? <Manual research={research}/> : <Missing to={root}/>}/>
+      {(["audit","recovery","manual","comments","review"] as const).map(area => <Route key={area} path={area} element={
+        <Result query={batches} label="Carregando lotes…">{rows => area === "audit" || area === "recovery"
+          ? <Sheets key={area} research={research} batches={rows} enabled={enabled} recovery={area === "recovery"} reload={batches.reload}/>
+          : area === "review" && new URLSearchParams(search).get("mode") === "pages"
+          ? <Review research={research} batches={rows} reload={batches.reload}/>
+          : <>{area === "manual" && (manual ? <Manual research={research}/> : <Notice>Cadastro indisponível. Consulte o histórico abaixo.</Notice>)}
+            <Queue key={area} research={research} batches={rows} area={area}/></>}</Result>}/> )}
+      <Route path="reports" element={<><section className="card sat-section"><h2>Dashboard interativo</h2>
+        <p>Explore os resultados abaixo. A exportação HTML resumida ou completa com originais, comentários, recortes e avisos técnicos ainda depende de autorização de saída dos arquivos.</p>
+        <p>Transferência ZIP, Excel e relatório PDF indisponíveis nesta etapa.</p></section>{panel}</>}/>
       <Route path="forms/:formId" element={<FormRoute research={research}/>}/>
       <Route path="pages/:document/:page" element={<PageRoute research={research} enabled={enabled}/>}/>
       <Route path="*" element={<Missing to={root}/>}/>
@@ -92,22 +109,17 @@ function ResearchRoute({ units }: { units: Unit[] }) {
 
 function Workspace() {
   const units = useData("units", listUnits, 12000);
-  const { search } = useLocation();
   return <Result query={units} label="Carregando unidades autorizadas…">{rows =>
-    <AuthorizedRoutes key={rows.map(unit => `${unit.id}:${unit.active}`).join(",")} rows={rows} search={search}/>}
+    <AuthorizedRoutes key={rows.map(unit => `${unit.id}:${unit.active}`).join(",")} rows={rows}/>}
   </Result>;
 }
 
-function AuthorizedRoutes({ rows, search }: { rows: Unit[]; search: string }) {
+function AuthorizedRoutes({ rows }: { rows: Unit[] }) {
   if (!rows.length) return <Notice>Não há unidades autorizadas para Pesquisa de Satisfação.</Notice>;
   return <>
-    <NavRow label="Pesquisa de Satisfação" links={[
-      { to: `${SAT_ROOT}/overview`, text: "Visão geral" },
-      { to: `${SAT_ROOT}/researches`, text: "Pesquisas" },
-      { to: `${SAT_ROOT}/comments`, text: "Comentários" },
-    ]}/>
     <Routes>
-      <Route index element={<Navigate replace to={`${SAT_ROOT}/overview${search}`}/>}/>
+      <Route index element={<Registry units={rows}/>}/>
+      <Route path="units/:unitId/:tab?" element={<Registry units={rows}/>}/>
       <Route path="overview" element={<Overview units={rows}/>}/>
       <Route path="comments" element={<Overview units={rows} key="comments" commentsOnly/>}/>
       <Route path="researches" element={<Researches units={rows}/>}/>

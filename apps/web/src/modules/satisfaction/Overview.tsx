@@ -8,14 +8,26 @@ import { PageButtons, Result, useData } from "./shared";
 import { voteDistribution } from "./voteDistribution";
 import type { Counts } from "./votes";
 
+import { VoteFace } from "./VoteFace";
+
 function Distribution({ counts }: { counts: Counts }) {
   return <ul className="sat-votes">
     {voteDistribution(counts).map(vote => <li key={vote.code}>
-      <span>{vote.name}</span>
+      <span className="sat-face"><VoteFace width={23} color={vote.color} code={vote.code}/>{vote.name}</span>
       {vote.percent === null ? <span aria-hidden="true">—</span> : <progress max={100} value={vote.percent} aria-label={vote.name} style={{ accentColor: vote.color }}/>}
       <span>{formatNumber(vote.value)} · {formatPercent(vote.percent)}</span>
     </li>)}
   </ul>;
+}
+
+function ring(counts: Counts) {
+  if (!counts.valid) return "var(--border)";
+  let end = 0;
+  return "conic-gradient(" + voteDistribution(counts).map(v => {
+    const start = end;
+    end += v.percent ?? 0;
+    return v.color + " " + start + "% " + end + "%";
+  }).join(",") + ")";
 }
 
 function Summary({ data, indicator }: { data: Dashboard; indicator: string }) {
@@ -29,30 +41,32 @@ function Summary({ data, indicator }: { data: Dashboard; indicator: string }) {
       <Metric label="Lotes" value={data.batches} hint={`${data.batches_incomplete} incompletos · ${data.batches_unconfirmed} sem confirmação`}/>
     </div>
     {data.forms === 0 && <EmptyState title="Sem formulários publicados">Altere os filtros ou registre um formulário em uma pesquisa aberta.</EmptyState>}
+    <div className="sat-metrics">
+      <Metric label="Em branco" value={total.blank}/><Metric label="Pendentes" value={total.pending}/>
+      <Metric label="Inválidas" value={total.invalid}/><Metric label="Excluídas" value={total.excluded}/>
+    </div>
     <section className="card sat-section" aria-label="Distribuição de votos">
       <h2>Distribuição de votos</h2>
-      <Distribution counts={total}/>
+      <div className="sat-chart"><div className="sat-ring" style={{ background: ring(total) }}><strong>{formatPercent(total.satisfaction)}</strong></div>
+      <Distribution counts={total}/></div>
+      <details><summary>Como calculamos a satisfação?</summary>Somamos os votos muito satisfeito e satisfeito e dividimos pelos votos válidos. Brancos, pendentes, inválidos e excluídos ficam fora do cálculo. Cada voto válido tem o mesmo peso.</details>
     </section>
-    <section className="card sat-section">
-      <h2>Resultados por indicador</h2>
-      <Table headers={["Indicador", "Satisfação", "Válidas", "Em branco", "Pendentes", "Inválidas", "Excluídas"]}>
-        {indicators.filter(([key]) => !indicator || key === indicator).map(([key, label]) => {
-          const counts = summarize(data.groups.filter(group => group.indicator === key));
-          return <tr key={key}><th scope="row">{label}</th>
-            <td><Badge tone={({ empty: "neutral", high: "success", moderate: "warning", low: "danger" } as const)[indicatorTone(counts.satisfaction)]}>{formatPercent(counts.satisfaction)}</Badge></td>
-            <td>{counts.valid}</td><td>{counts.blank}</td><td>{counts.pending}</td><td>{counts.invalid}</td><td>{counts.excluded}</td>
-          </tr>;
-        })}
-      </Table>
+    <section className="card sat-section"><h2>Resultados por indicador</h2>
+      {indicators.filter(([key]) => !indicator || key === indicator).map(([key,label]) => {
+        const counts = summarize(data.groups.filter(group => group.indicator === key));
+        return <details key={key}><summary><Badge tone={({ empty:"neutral", high:"success", moderate:"warning", low:"danger" } as const)[indicatorTone(counts.satisfaction)]}>{formatPercent(counts.satisfaction)}</Badge> {label} · {counts.valid} válidos
+          <span className="sat-bar">{voteDistribution(counts).map(v => <span key={v.code} style={{width:(v.percent ?? 0)+"%",background:v.color}}/>)}</span></summary>
+          <Distribution counts={counts}/><p>{counts.blank} em branco · {counts.pending} pendentes · {counts.invalid} inválidos · {counts.excluded} excluídos</p></details>;
+      })}
     </section>
   </div>;
 }
 
-export function Overview({ units, commentsOnly = false }: { units: Unit[]; commentsOnly?: boolean }) {
+export function Overview({ units, commentsOnly = false, fixed }: { units: Unit[]; fixed?: string; commentsOnly?: boolean }) {
   const [params, setParams] = useSearchParams();
-  const unit = params.get("unit") ?? "";
-  const competence = params.get("month") ?? "";
-  const research = params.get("research") ?? "";
+  const unit = fixed ? units[0].id : params.get("unit") ?? "";
+  const competence = fixed ? "" : params.get("month") ?? "";
+  const research = fixed ?? params.get("research") ?? "";
   const batch = params.get("batch") ?? "";
   const origin = params.get("origin") ?? "";
   const indicator = params.get("indicator") ?? "";
@@ -90,17 +104,19 @@ export function Overview({ units, commentsOnly = false }: { units: Unit[]; comme
     const next = new URLSearchParams(params);
     if (["unit", "month"].includes(name)) next.delete("research");
     if (["unit", "month", "research"].includes(name)) next.delete("batch");
+    if (name === "batch" && value) next.delete("origin");
+    if (name === "origin" && value === "manual") next.delete("batch");
     if (name !== "comments") next.delete("comments");
     if (value) next.set(name, value); else next.delete(name);
     setParams(next);
   }
 
   return <>
-    <PageTitle title={commentsOnly ? "Comentários" : "Visão geral"} description={commentsOnly
+    {!fixed && <PageTitle title={commentsOnly ? "Comentários" : "Visão geral"} description={commentsOnly
       ? "Comentários transcritos nos formulários publicados."
-      : "Resultados publicados, distribuição dos votos e situação da conferência."}/>
+      : "Resultados publicados, distribuição dos votos e situação da conferência."}/>}
     <div className="card sat-filters" aria-label="Filtros de satisfação">
-      <label>Unidade<select value={unit} onChange={e => change("unit", e.target.value)}>
+      {!fixed && <><label>Unidade<select value={unit} onChange={e => change("unit", e.target.value)}>
         <option value="">Todas as autorizadas</option>
         {units.map(row => <option key={row.id} value={row.id}>{row.name}{row.active ? "" : " (inativa)"}</option>)}
       </select></label>
@@ -109,13 +125,23 @@ export function Overview({ units, commentsOnly = false }: { units: Unit[]; comme
         <option value="">Todas</option>
         {list.data?.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
       </select></label>
-      <label>Lote<select disabled={!research} value={batch} onChange={e => change("batch", e.target.value)}>
+      </>}
+      {fixed ? <label>Exibir resultados de<select value={origin === "manual" ? "manual" : batch} onChange={e => {
+        const next = new URLSearchParams(params);
+        next.delete("batch"); next.delete("origin"); next.delete("comments");
+        if (e.target.value === "manual") next.set("origin","manual");
+        else if (e.target.value) next.set("batch",e.target.value);
+        setParams(next);
+      }}><option value="">Pesquisa completa</option><option value="manual">Cadastros manuais</option>
+        {batchList.data?.map(row => <option key={row.id} value={row.id}>Lote {row.number} · {row.name}</option>)}
+      </select></label> : <><label>Lote<select disabled={!research} value={batch} onChange={e => change("batch", e.target.value)}>
         <option value="">Todos</option>
         {batchList.data?.map(row => <option key={row.id} value={row.id}>Lote {row.number}{row.name ? ` · ${row.name}` : ""}</option>)}
       </select></label>
       <label>Origem<select value={origin} onChange={e => change("origin", e.target.value)}>
         <option value="">Todas</option><option value="imported">Digitalizada</option><option value="manual">Manual</option>
       </select></label>
+      </>}
       {!commentsOnly && <label>Indicador<select value={indicator} onChange={e => change("indicator", e.target.value)}>
         <option value="">Todos</option>
         {indicators.map(([code, label]) => <option key={code} value={code}>{label}</option>)}

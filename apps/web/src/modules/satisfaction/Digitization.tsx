@@ -109,6 +109,7 @@ function UploadPanel({ research, batches, refreshed }: { research: Research; bat
     <label>Arquivos PDF<input key={inputKey} type="file" multiple accept=".pdf,application/pdf" disabled={op.busy}
       onChange={e => setFiles(Array.from(e.target.files ?? []))}/></label>
     {files.length > 0 && <p aria-live="polite">{files.length} arquivo(s) · {formatNumber(files.reduce((sum, file) => sum + file.size, 0))} bytes de PDF</p>}
+    {files.length > 0 && <ol aria-label="Documentos selecionados">{files.map((file,i) => <li className="sat-text" key={i}>{file.name} · {formatNumber(file.size)} bytes</li>)}</ol>}
     {op.busy && <label>{progress === 1 ? "Aguardando aceite do servidor" : "Enviando para o servidor"}
       <progress max={1} value={progress ?? undefined}/>
     </label>}
@@ -197,6 +198,14 @@ export function Digitization({ research, batches, refreshed }: { research: Resea
         <UploadPanel research={research} batches={batches} refreshed={reload}/>}
     </>}</Result>
     <section className="card sat-section">
+      <h2>Lotes importados</h2>
+      <div className="sat-grid">{batches.map(b => <article key={b.id} className="card sat-section">
+        <h3>Lote {b.number} · {b.name}</h3><Badge>{stateLabel(b.status)}</Badge>
+        <span>{b.pages_found} páginas · {b.errors} rejeitadas · {b.disregarded} desconsideradas</span>
+        <span>{b.finalized_at ? "Conferência finalizada" : "Conferência em aberto"}</span>
+        <Link to={root + "/audit?batch=" + b.id}>Conferir lote</Link>
+        {!!b.errors && <Link to={root + "/recovery?batch=" + b.id}>Recuperar páginas</Link>}
+      </article>)}</div>
       <h2>Processamento OMR</h2>
       {enabled && <Result query={progress} label="Consultando fila…">{counts =>
         <div className="sat-metrics">{["queued", "leased", "complete", "failed", "suspended", "cancelled"].map(state =>
@@ -210,7 +219,7 @@ export function Digitization({ research, batches, refreshed }: { research: Resea
         {rows.length ? <Table headers={["Recebido em", "Lote", "Situação", "Ações"]}>
           {rows.map(job => <tr key={job.id}>
             <td>{formatTimestamp(job.accepted_at)}</td>
-            <td><Link to={`${root}/review?batch=${job.batch_id}`}>Lote {batches.find(batch => batch.id === job.batch_id)?.number ?? ""}</Link></td>
+            <td><Link to={`${root}/audit?batch=${job.batch_id}&document=${job.document_id}`}>Lote {batches.find(batch => batch.id === job.batch_id)?.number ?? ""} · {job.page_number ? "Página " + job.page_number : "Documento " + job.document_id.slice(0,8)}</Link></td>
             <td><Badge>{stateLabel(job.state)}</Badge> · {job.attempt_count} tentativa(s)</td>
             <td><JobActions research={research} job={job} enabled={enabled} reload={reload}/>
               <details className="sat-disclosure"><summary>Histórico do trabalho</summary><JobHistory research={research} job={job}/></details></td>

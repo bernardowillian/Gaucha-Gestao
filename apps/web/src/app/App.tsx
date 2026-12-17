@@ -208,7 +208,7 @@ function MenuBranch({
   );
   if (!node.children?.length)
     return (
-      <NavLink to={node.path} onClick={onNavigate} data-depth={depth}>
+      <NavLink to={node.path} end={node.path === "/satisfaction"} onClick={onNavigate} data-depth={depth}>
         {content}
       </NavLink>
     );
@@ -356,11 +356,11 @@ function Avatar({ name }: { name?: string }) {
 function Breadcrumbs({ current }: { current?: Destination }) {
   const { pathname } = useLocation();
   const child = current?.path === "/satisfaction" || current?.path === "/sales"
-    ? current.children?.find(c => c.path === pathname || pathname.startsWith(c.path + "/"))
+    ? current.children?.find(c => c.path === pathname || (c.path !== "/satisfaction" && pathname.startsWith(c.path + "/")))
     : undefined;
   const satDetail = child?.path === "/satisfaction/researches" && pathname !== child.path
-    ? ({ digitization: "Digitalização", review: "Conferência e recuperação", forms: "Formulário",
-        pages: "Página digitalizada", manual: "Lançamento manual" } as Record<string, string>)[pathname.split("/")[4]] ?? "Pesquisa"
+    ? ({ digitization: "Importar PDFs", recovery: "Recuperação de páginas", review: "Revisão de votos", comments: "Comentários", reports: "Relatórios e exportação", audit: "Conferência por página", forms: "Formulário",
+        pages: "Página digitalizada", manual: "Cadastro manual" } as Record<string, string>)[pathname.split("/")[4]] ?? "Pesquisa"
     : null;
   return (
     <nav className="crumbs" aria-label="Você está em">
