@@ -1,14 +1,11 @@
 import { useLocation } from 'react-router-dom'
 import { Isolation } from "./Isolation"
 import { useEffect, useRef, useState } from 'react'
-import logo from './gaucha.png'
 import { isUuid } from '../api'
-import { Monitor } from 'lucide-react'
 import { Registry, UnitWorkspace } from './Registry'
 import { Dashboard } from './Dashboard'
 import { CampaignWorkspace, LegacyBatch } from './Campaigns'
 import { campaignHref } from './campaign'
-import { PendingCenter } from './PendingCenter'
 import { unitHref, withQuery } from './navigation'
 import { ErrorState } from './ui'
 
@@ -20,7 +17,7 @@ const legacyTabs: Record<string, string> = {
 function activeLocation() { return window.location.hash.slice(1) }
 function isId(id: string | null | undefined): id is string { return !!id && isUuid(id) }
 
-export default function App({ homologation }: { homologation: boolean }) {
+export default function App() {
   const [deletionNotice, setDeletionNotice] = useState<string>()
   const [location, setLocation] = useState(activeLocation)
   const route = useLocation()
@@ -79,19 +76,6 @@ export default function App({ homologation }: { homologation: boolean }) {
 
   return <Isolation>
     <button className="skip-link" onClick={() => content.current?.focus()}>Ir para o conteúdo</button>
-    <header className="topbar">
-      <div className="topbar-inner">
-        <a className="brand" href="#unidades" aria-label="Gaúcha Alimentação — página inicial">
-          <img src={logo} width="125" height="35" alt="" />
-          <span>Gestão de satisfação</span>
-        </a>
-        {homologation && <span className="homologation-banner">Ambiente de homologação</span>}
-        <div className="header-actions">
-          <span className="installation"><Monitor size={15} aria-hidden="true" /> {demo ? 'Demonstração' : 'Instalação local'}</span>
-          {!demo && <PendingCenter location={id} />}
-        </div>
-      </div>
-    </header>
     <div className="content" tabIndex={-1} ref={content}>
       {redirect ? null : batchRoute ? <LegacyBatch id={batch} tab={legacyTab} params={params} />
         : campaignId ? <CampaignWorkspace key={campaignId} id={campaignId} tab={tab ?? 'visao-geral'} params={params}
@@ -102,7 +86,7 @@ export default function App({ homologation }: { homologation: boolean }) {
         : unitId ? <UnitWorkspace key={unitId} id={unitId} tab={tab ?? 'resumo'} params={params}
           deleted={String(deletionNotice) === unitId && tab === 'pesquisas'} />
         : section === 'unidades' && recordId ? <ErrorState message="Unidade não encontrada." />
-        : demo ? <Dashboard demo /> : <Registry params={params} />}
+        : demo ? <Dashboard demo /> : <Registry params={params} location={id} />}
     </div>
   </Isolation>
 }

@@ -13,6 +13,7 @@ import { Dashboard } from './Dashboard'
 import { formatNumber, formatPercent, formatTimestamp, periodLabel } from './format'
 import { Breadcrumbs, replaceFilters, unitHref, withQuery } from './navigation'
 import { pendingTypes, useLiveResource, type Summary } from './notifications'
+import { PendingCenter } from './PendingCenter'
 import { EmptyState, ErrorState, PageHeading } from './ui'
 const UnitEvolution = lazy(() => import('./UnitEvolution'))
 
@@ -176,9 +177,7 @@ function Metric({ label, value, detail, primary = false }: { label: string; valu
     <strong className="metric-value">{typeof value === 'number' ? formatNumber(value) : value}</strong><p>{detail}</p></div>
 }
 
-export function Registry({ params }: { params: URLSearchParams }) {
-  const [creating, setCreating] = useState(false)
-  const [saved, setSaved] = useState(false)
+export function Registry({ params, location }: { params: URLSearchParams; location: string }) {
   const { data, failed, refresh } = useLiveResource<Overview>('/units/overview')
   const search = params.get('nome') ?? ''
   const current = filters.find(({ id }) => id === params.get('filtro')) ?? filters[0]
@@ -196,11 +195,7 @@ export function Registry({ params }: { params: URLSearchParams }) {
 
   return <>
     <PageHeading title="Unidades" description="Acompanhe os resultados e a operação das pesquisas de satisfação por unidade."
-      actions={<button className="button button-primary" onClick={() => { setSaved(false); setCreating(true) }}>
-        <Plus size={17} aria-hidden="true" /> Nova unidade
-      </button>} />
-    {creating && <UnitForm onCancel={() => setCreating(false)} onSaved={() => { setCreating(false); setSaved(true) }} />}
-    {saved && <p className="notice" role="status">Unidade salva.</p>}
+      actions={<PendingCenter location={location} />} />
     {failed && <ErrorState message={data ? 'Falha ao atualizar as unidades. Exibindo a última consulta disponível.' : 'Não foi possível carregar as unidades.'} retry={refresh} />}
     {!data && !failed && <p className="panel loading" role="status">Carregando unidades…</p>}
     {totals && <section aria-label="Indicadores consolidados">
