@@ -1,3 +1,5 @@
+import { lazy, Suspense } from "react";
+const Original = lazy(() => import("./legacy/App"));
 import { Link, Navigate, Route, Routes, useParams, useLocation } from "react-router-dom";
 import { useAuth } from "../../core/auth/AuthProvider";
 import { Notice } from "../../shared/ui";
@@ -119,7 +121,7 @@ function AuthorizedRoutes({ rows }: { rows: Unit[] }) {
   if (!rows.length) return <Notice>Não há unidades autorizadas para Pesquisa de Satisfação.</Notice>;
   return <>
     <Routes>
-      <Route index element={<Registry units={rows}/>}/>
+      <Route index element={new URLSearchParams(search).has("results") ? <Registry units={rows}/> : <Suspense><Original homologation={false}/></Suspense>}/>
       <Route path="units/:unitId/:tab?" element={<Registry units={rows}/>}/>
       <Route path="overview" element={<Navigate replace to={SAT_ROOT + "?" + new URLSearchParams([...new URLSearchParams(search), ["results", "1"]])}/>}/>
       <Route path="comments" element={<Overview units={rows} key="comments" commentsOnly/>}/>

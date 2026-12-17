@@ -8,7 +8,7 @@ export const isUuid = (value: string) => /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{
 
 export type Unit = { id: string; code: string; name: string; active: boolean };
 export type Research = {
-  id: string; unit_id: string; name: string; competence: string; version: number; closed_at: string | null;
+  id: string; unit_id: string; name: string; created_at?: string; updated_at?: string; competence: string; version: number; closed_at: string | null;
 };
 export type AnswerState = "valid" | "blank" | "pending" | "invalid" | "excluded";
 export type Answer = { indicator: string; state: AnswerState; final_option: VoteCode | null; version: number };
@@ -21,7 +21,7 @@ export type Event = {
   id?: string; action?: string; version: number; actor_id: string;
   occurred_at?: string; decided_at?: string; indicator?: string;
   state?: string; final_option?: VoteCode | null; body?: string | null;
-  reason?: string | null; justification?: string | null;
+  previous_state?: string; previous_option?: VoteCode | null; reason?: string | null; justification?: string | null;
 };
 export type FormDetail = FormRow & {
   created_by: string | null; document_id: string | null; page_number: number | null;
@@ -30,14 +30,14 @@ export type FormDetail = FormRow & {
   answers: Answer[]; answer_history: Event[]; comment_history: Event[]; page_history: Event[];
   page_attempts: { attempt: number; status: string; processed_at: string; reason_code: string | null }[];
   answer_readings: {
-    indicator: string; attempt: number; automatic_state: string; confirmed_marks: number | null;
+    indicator: string; attempt: number; automatic_state: string; automatic_option: VoteCode | null; rule: string | null; confirmed_marks: number | null;
     suggested_option: VoteCode | null; reason_code: string | null;
   }[];
 };
 export type CommentRow = { form_id: string; text: string; first_transcribed_at: string };
 export type CountGroup = Omit<Answer, "version" | "final_option"> & { option: VoteCode | null; total: number };
 export type Dashboard = {
-  forms: number; manual: number; imported: number; recovered: number; batches: number;
+  researches?: number; forms: number; manual: number; imported: number; recovered: number; batches: number;
   batches_incomplete: number; batches_unconfirmed: number; comments_pending: number;
   comments_registered: number; provisional: boolean; comments: CommentRow[]; groups: CountGroup[];
 };

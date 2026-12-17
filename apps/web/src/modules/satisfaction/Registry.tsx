@@ -13,7 +13,7 @@ import { Icon } from "../../shared/icons";
 import { ResearchEditor } from "./Researches";
 import { Missing, NavRow, Result, useData } from "./shared";
 
-async function measure(row: Research, signal: AbortSignal) {
+export async function measure(row: Research, signal: AbortSignal) {
   const data = await rpc("sat04_dashboard", { p_research: row.id }, signal);
   const votes = summarize(data.groups);
   let pages = 0, batches = 0;
@@ -34,7 +34,7 @@ async function measure(row: Research, signal: AbortSignal) {
       page = list[49].page_number;
     }
   }
-  return { ...row, votes, forms: data.forms, tasks: [batches, pages, votes.pending, data.comments_pending] };
+  return { ...row, data, votes, forms: data.forms, tasks: [batches, pages, votes.pending, data.comments_pending] };
 }
 type Row = Awaited<ReturnType<typeof measure>>;
 const tasks = [["Lotes aguardando ação", "digitization"], ["Páginas para recuperar", "recovery"], ["Votos para revisar", "review"], ["Comentários para transcrever", "comments"]];

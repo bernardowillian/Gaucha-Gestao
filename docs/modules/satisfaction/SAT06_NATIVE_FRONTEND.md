@@ -101,8 +101,16 @@ A alteração SQL consiste em projeções, grants mínimos aos executores e índ
 
 ## SAT-06-R03 · Paridade obrigatória em 17/12/2026
 
-O mantenedor rejeitou visual e operacionalmente a primeira implementação em 17/12/2026. A validação técnica de 73faf54 (10/10 checks) e as revisões favoráveis de R01 e R02 não constituem homologação. O requisito vigente é preservar a organização, as funcionalidades e o fluxo operacional do Gaúcha Satisfação em aee5f9b, adequando o visual ao Elo. A [matriz de paridade e roteiro](SAT06_PARIDADE.md) complementa o inventário inicial e prevalece para a navegação.
+O mantenedor rejeitou visual e operacionalmente a primeira implementação em 17/12/2026. A validação técnica de 73faf54 (10/10 checks) e as revisões favoráveis de R01 e R02 não constituem homologação. O requisito vigente é preservar a organização, as funcionalidades e o fluxo operacional do Gaúcha Satisfação em aee5f9b, sem adaptação estética ao Elo, conforme a segunda reprovação de R03. A [matriz de paridade e roteiro](SAT06_PARIDADE.md) complementa o inventário inicial e prevalece para a navegação.
 
 A entrada em `/satisfaction` apresenta unidades, indicadores, pendências e o consolidado expansível. Em `/satisfaction/units/:unitId`, verificar Resumo, Pesquisas e Evolução. Acessar a pesquisa e verificar, na ordem, Visão geral, Importar PDFs, Recuperação de páginas, Cadastro manual, Revisão de votos, Comentários, Relatórios e exportação e Conferência por página. As rotas globais anteriores continuam acessíveis. A apresentação das capas é compartilhada no Core. O PDF é consultado pelo ingresso privado e aberto na folha selecionada quando o navegador dispõe de leitor PDF.
 
 As gravações utilizam os contratos anteriores. Permanecem obrigatórios a sessão humana, escopo efetivo, versões, reconciliação R01 e autoridade global R02. Nenhuma nova permissão, migration ou transferência foi autorizada pela R03. Homologação de Bernardo pendente, PR em Draft, sem merge ou implantação. PROD NO-GO.
+
+## SAT-06-R03 após a reprovação de 06c640f
+
+A entrada em Qualidade abre diretamente `/satisfaction`. O módulo carrega os componentes de `frontend/src` da revisão `aee5f9b6327fde3ce31e20475e704ff42d9de9f0` de Gaúcha Satisfação. O shell e a identidade GG-05B continuam ativos. O Shadow DOM isola o CSS e o preflight. Consultas de largura usam o contêiner disponível. Um slot mantém UnitCardFrame e UnitCover na cascata institucional. Manrope, Lucide e Recharts reproduzem tipografia, ícones e gráficos. PDF.js renderiza os originais obtidos por acesso privado, sem iframe.
+
+O percurso principal usa `#unidades/<uuid>` e `#pesquisas/<uuid>/<aba>` dentro da rota. Os endereços anteriores continuam disponíveis para compatibilidade e reconciliação R01. O adaptador converte os contratos SAT-04 a SAT-06 sem alterar banco, consumidor, autorização nem custódia. Não há chamadas ao serviço HTTP legado. A leitura das filas requer detalhamento por formulário, com risco de latência em pesquisas grandes.
+
+A [matriz](SAT06_PARIDADE.md) registra as lacunas. A homologação pessoal continua pendente, sem segunda revisão humana, sem merge e sem deploy. SAT-07 não iniciada. PROD NO-GO.

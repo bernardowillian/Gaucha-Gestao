@@ -94,9 +94,6 @@ export const destinations: Destination[] = [
     permissions: ["satisfaction.research.read"],
     scope: "unit",
     nested: true,
-    children: [
-      { path: "/satisfaction", label: "Visão geral" },
-    ],
   },
   {
     path: "/abc",

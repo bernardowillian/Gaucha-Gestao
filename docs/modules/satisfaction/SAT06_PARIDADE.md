@@ -53,3 +53,17 @@ Revisão de implementação pelo agente, sem segunda revisão independente. Conf
 O mantenedor rejeitou a candidata 2915f07. Nesta rodada, a entrada única **Visão geral** em `/satisfaction` reúne os indicadores, os totais informativos de pendências, os resultados consolidados expansíveis e os cartões de unidades com a mesma estrutura de Auditorias. O endereço anterior `/satisfaction/overview` abre o consolidado na entrada única. A conferência desta rodada limita-se a essa tela.
 
 Conferir as cores da satisfação, a independência dos filtros Unidade e Pesquisa em relação à busca de unidades, os sete cartões da amostra, a distribuição com carinhas e os critérios. Abrir a ajuda de cálculo e fechar com Escape, verificando o retorno de foco. A nova homologação permanece pendente.
+
+## Reprodução direta após a segunda reprovação
+
+Este registro prevalece sobre as escolhas visuais da primeira candidata. Comparação em Chromium com conteúdo de 1292 px, zoom padrão, respostas sintéticas e sem uso de dados empresariais. Foram abertos os dois aplicativos, a entrada, três abas da unidade e oito da pesquisa. As onze telas internas apresentaram a mesma largura e altura de conteúdo nesse recorte. A entrada difere pelos cards institucionais. Não há aceite por igualdade de dimensões. Restam diferenças de rasterização e avisos de indisponibilidade. Faltam provas exaustivas de modais, estados de erro, volumes altos, páginas preenchidas e ações concorrentes no novo percurso.
+
+| Área | Limite nesta candidata |
+|---|---|
+| Unidades | Cadastro, edição e fotos permanecem sob autoridade do Core. O formulário original não grava no Core. |
+| Importação | O ingresso não recebe nome, quantidade esperada ou referências antecipadas. Classificar páginas após a recepção. Recibo e reconciliação continuam acessíveis pela rota de digitalização. |
+| Gestão | Exclusão, movimentação de documentos, renomeação e reprocessamento em massa do legado não têm equivalência direta autorizada. |
+| Recuperação | Nova leitura exige justificativa. A decisão combinada com comentário ou múltiplas marcas não é atômica no contrato vigente e fica bloqueada. |
+| Manual | Consulta e criação disponíveis. Edição integral e exclusão do formulário indisponíveis. |
+| Evidências | A projeção não fornece todas as marcas individuais, recortes por tentativa, histórico de lote ou metadados de documentos do legado. |
+| Relatórios | Demonstração, relatório HTML portátil, transferência ZIP e contagem de recortes para exportação permanecem sem serviço equivalente. |

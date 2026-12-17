@@ -80,12 +80,12 @@ try {
   const manager = await actorPage(input.manager);
   const menu = manager.getByRole("navigation", { name: "Navegação principal" });
   await menu.getByRole("button", { name: "Qualidade", exact: true }).press("Enter");
-  await menu.getByRole("button", { name: "Pesquisa de Satisfação", exact: true }).press("Enter");
-  await menu.getByRole("link", { name: "Visão geral", exact: true }).press("Enter");
+  await menu.getByRole("link", { name: "Pesquisa de Satisfação", exact: true }).press("Enter");
+  assert.equal(await menu.locator('a[href="/satisfaction"]').count(), 1);
   await manager.locator(".unit-card-link").first().waitFor();
   assert.equal(await menu.getByRole("link", { name: "Unidades", exact: true }).count(), 0);
   assert.equal(await manager.getByText("Gerenciar unidades").count(), 0);
-  assert.equal(await manager.locator(".sat-pending :is(details,button,a)").count(), 0);
+  assert.equal(await manager.locator(".home-pending :is(details,button,a)").count(), 0);
   await manager.goto(origin + "/satisfaction/researches");
   await manager.getByRole("heading", { name: "Pesquisas", exact: true }).waitFor();
   const month = manager.getByLabel("Competência", { exact: true });
@@ -157,16 +157,22 @@ try {
   await manager.locator(".unit-card-link").first().waitFor();
   await capture(manager, "r03-unidades");
   const [current] = await rpc("sat04_researches", bearer, { p_research: research });
-  await manager.locator('a[href="/satisfaction/units/' + current.unit_id + '"]').press("Enter");
+  await manager.locator('a[href="/satisfaction#unidades/' + current.unit_id + '"]').press("Enter");
   const unitTabs = manager.getByRole("navigation", { name: "Abas da unidade" });
   await unitTabs.getByText("Evolução").press("Enter");
   await manager.getByRole("heading", { name: "Evolução da satisfação" }).waitFor();
   await unitTabs.getByText("Pesquisas").press("Enter");
   await manager.getByLabel("Buscar por nome").fill(researchName);
-  await manager.locator(".sat-tile").filter({ hasText: researchName }).press("Enter");
-  await manager.locator(".sat-ring").waitFor();
+  await manager.locator(".campaign-card h2 a").filter({ hasText: researchName }).press("Enter");
+  await manager.locator(".satisfaction-value").waitFor();
   await manager.goBack();
   assert.equal(await manager.getByLabel("Buscar por nome").inputValue(), researchName);
+  for (const area of ["visao-geral", "importar", "recuperacao", "cadastro-manual", "revisao", "comentarios", "relatorios", "conferencia"]) {
+    await manager.goto(origin + "/satisfaction#pesquisas/" + research + "/" + area);
+    await manager.getByRole("navigation", { name: "Abas da pesquisa" }).locator('[aria-current="page"]').waitFor();
+    await manager.locator(".legacy-body .campaign-header h1").waitFor();
+    await capture(manager, "original-" + area);
+  }
   for (const area of ["recovery", "review", "comments", "reports", "audit"]) {
     await manager.goto(origin + root + "/" + area);
     await tabs.locator('[aria-current="page"]').waitFor();
@@ -330,9 +336,9 @@ try {
     const admin = await actorPage(input.admin);
     const navigation = admin.getByRole("navigation", { name: "Navegação principal" });
     await navigation.getByRole("button", { name: "Qualidade", exact: true }).click();
-    await navigation.getByRole("button", { name: "Pesquisa de Satisfação", exact: true }).click();
+    assert.equal(await navigation.getByRole("button", { name: "Pesquisa de Satisfação", exact: true }).count(), 0);
     await navigation.locator('a[href="/satisfaction"]').click();
-    await admin.locator('a[href="/satisfaction/units/' + input.units[0] + '"]').click();
+    await admin.locator('a[href="/satisfaction#unidades/' + input.units[0] + '"]').click();
     await admin.getByRole("button", { name: "Nova pesquisa", exact: true }).waitFor();
     const adminToken = await token(input.admin);
     const units = await rpc("sat06_units", adminToken, {});

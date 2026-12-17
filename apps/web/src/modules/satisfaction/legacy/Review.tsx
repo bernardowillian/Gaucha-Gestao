@@ -1,0 +1,275 @@
+import { useCallback, useEffect, useState } from 'react'
+import { ClipboardCheck } from 'lucide-react'
+import { batchLabel, errorMessage, options, request, type BatchHeader } from './api'
+import { campaignHref } from './campaign'
+import { formatNumber, periodLabel } from './format'
+import { PrivateCrop } from './PrivateMedia'
+import { EmptyState, ErrorState, PageHeading, useResource } from './ui'
+import { useQueueViewport } from './useQueueViewport'
+import { FormIdentification, type FormNumbering } from './FormIdentification'
+import { VoteOptions } from './VoteOptions'
+
+type Item = {
+  survey_id: string; numbering: FormNumbering; indicator: string; label: string; state: string; option: string | null; automatic_state: string
+  unit: string; campaign: string; campaign_id: string; competence: string; file: string; batch_id: string; batch_number: number; batch_name: string | null
+  page: number; detected: string[]; confirmed: string[] | null; reason: string; reason_code: string | null
+  suggestion: string | null; version: string; rule: string | null; has_evidence: boolean
+}
+type ReviewPage = { items: Item[]; more: boolean; totals: Record<'pending' | 'reviewed' | 'multiple', number> }
+const pageSize = 30
+const voteKey = (item: Item) => `${item.survey_id}/${item.indicator}`
+export const optionLabel = (code: string | null) => options.find(([value]) => value === code)?.[1]
+export const voteStates: Record<string, string> = {
+  valid: 'Validado', blank: 'Em branco', pending: 'Pendente', invalid: 'Inválido', excluded: 'Desconsiderado',
+}
+const reasons: Record<string, string> = {
+  weak: 'Marcação fraca', edge: 'Traço na borda', multiple_uncertain: 'Múltiplas marcações incertas',
+  possible_erasure: 'Possível rasura', multiple: 'Múltiplas marcas resolvidas',
+}
+type History = {
+  decisions: { at: string; previous_state: string; previous_option: string | null
+    state: string; option: string | null }[]
+  readings: { id: string; algorithm_version: string; automatic_state: string; automatic_option: string | null
+    reason: string; has_evidence: boolean }[]
+}
+function decisionLabel(state: string, option: string | null) {
+  return option ? `${voteStates[state]} · ${optionLabel(option)}` : voteStates[state]
+}
+
+function OccurrenceHistory({ route }: { route: string }) {
+  const load = useCallback((signal: AbortSignal) => request<History>(`${route}/history`, { signal }), [route])
+  const history = useResource(route, load)
+  if (history.error) return <ErrorState message={history.error} retry={history.reload} />
+  if (!history.data) return <p>Carregando histórico…</p>
+  const { decisions, readings } = history.data
+  return <ul className="page-details">
+    {decisions.map((item, index) => <li key={`decision-${index}`}>
+      {new Date(item.at).toLocaleString('pt-BR')} · {decisionLabel(item.previous_state, item.previous_option)} → {decisionLabel(item.state, item.option)}
+    </li>)}
+    {readings.map(item => <li key={item.id}>
+      {item.algorithm_version} · {decisionLabel(item.automatic_state, item.automatic_option)} · {item.reason}
+      {item.has_evidence && <> · Recorte arquivado indisponível</>}
+    </li>)}
+    {decisions.length + readings.length === 0 && <li>Histórico vazio.</li>}
+  </ul>
+}
+
+const actions = {
+  accept: 'Aceitar sugestão',
+  choose: 'Escolher avaliação',
+  blank: 'Marcar em branco',
+  exclude: 'Desconsiderar voto',
+  pending: 'Manter pendente',
+}
+type DecisionAction = keyof typeof actions
+
+function Occurrence({ item, busy, setBusy, onSaved, onPrevious, onNext }: {
+  item: Item; busy: boolean; setBusy: (busy: boolean) => void
+  onSaved: (state: string, advance: boolean) => void
+  onPrevious?: () => void; onNext?: () => void
+}) {
+  const [selected, setSelected] = useState('')
+  const [action, setAction] = useState<DecisionAction>()
+  const [error, setError] = useState('')
+  const [history, setHistory] = useState(false)
+  const route = `/reviews/${voteKey(item)}`
+
+  async function save(advance: boolean) {
+    if (!action || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = await request<{ state: string }>(route, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: item.version, action, option: action === 'choose' ? selected : action === 'accept' ? item.suggestion : undefined }),
+      })
+      setAction(undefined)
+      setSelected('')
+      onSaved(result.state, advance)
+    } catch (failure) {
+      setError(errorMessage(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <article className="panel import-panel review-item" aria-label="Ocorrência selecionada">
+    <header className="panel-heading import-summary"><div>
+      <h2>{item.label}</h2>
+      <p>{item.campaign} · {item.unit} · {periodLabel(item.competence)}</p>
+      <p className="review-source"><FormIdentification id={item.survey_id} numbering={item.numbering} /> <a href={campaignHref(item.campaign_id, 'importar', new URLSearchParams({ lote: String(item.batch_id) }))}>{batchLabel({ number: item.batch_number, name: item.batch_name })}</a> · {item.file} · página {item.page}</p>
+    </div><strong className="status-pill" role="status">{decisionLabel(item.state, item.option)}</strong></header>
+    <PrivateCrop id={item.survey_id} selector={item.indicator}
+      alt={`Recorte da marcação em ${item.label}`} />
+    <div className="review-reading">
+      <p><strong>Opções detectadas </strong>{item.detected.map(optionLabel).join(', ') || 'Nenhuma'}</p>
+      <p><strong>Marcações confirmadas </strong>{item.confirmed?.map(optionLabel).join(', ') || 'Sem confirmação'}</p>
+      <p><strong>Sugestão automática </strong>{optionLabel(item.suggestion) ?? 'Sem sugestão'}</p>
+      {item.rule && <p><strong>Regra aplicada </strong>{item.rule}</p>}
+      <p>{item.reason} <small>· {item.version}</small></p>
+    </div>
+    <fieldset className="review-decision" disabled={busy}>
+      <legend>Decisão de revisão</legend>
+      <VoteOptions name="review-vote" value={action === 'choose' ? selected : action === 'accept' ? item.suggestion ?? undefined : undefined}
+        onChange={code => { setSelected(code); setAction('choose') }} />
+      <div className="form-actions">
+        {(['accept', 'blank', 'exclude', 'pending'] as const).map(value =>
+          <button key={value} type="button" className="button button-secondary"
+            aria-pressed={action === value} disabled={value === 'accept' && !item.suggestion}
+            onClick={() => setAction(value)}>{actions[value]}</button>)}
+      </div>
+      <p className="registry-hint queue-feedback">{action && <span role="status">Seleção ainda não salva · {
+        action === 'choose' ? optionLabel(selected) : actions[action]
+      }</span>}</p>
+    </fieldset>
+    <div className="queue-feedback">{error && <span role="alert">{error}</span>}</div>
+    <div className="form-actions">
+      <button className="button button-primary" disabled={busy || !action} onClick={() => void save(false)}>
+        {busy ? 'Salvando…' : 'Salvar'}
+      </button>
+      <button className="button button-secondary" disabled={busy || !action || !onNext}
+        onClick={() => void save(true)}>Salvar e próximo</button>
+      <button className="button button-secondary" disabled={busy || !onPrevious} onClick={onPrevious}>Anterior</button>
+      <button className="button button-secondary" disabled={busy || !onNext} onClick={onNext}>Pular</button>
+    </div>
+    <details onToggle={event => setHistory(event.currentTarget.open)}>
+      <summary>Histórico de leituras e decisões</summary>
+      {history && <OccurrenceHistory route={route} />}
+    </details>
+  </article>
+}
+
+export function Review({ campaign, params }: { campaign: string; params: URLSearchParams }) {
+  const loadBatches = useCallback((signal: AbortSignal) =>
+    request<BatchHeader[]>(`/imports?campaign_id=${campaign}`, { signal }), [campaign])
+  const lots = useResource(campaign, loadBatches)
+  const [batch, setBatch] = useState(params.get('lote') ?? '')
+  const document = batch === params.get('lote') ? params.get('arquivo') : null
+  const [page, setPage] = useState(params.get('pagina') ?? '')
+  const [view, setView] = useState(params.get('visao') || 'occurrences')
+  const [stateOverride, setState] = useState(params.get('estado'))
+  const defaultsToPending = params.get('pendentes') === '1' || !params.size
+  const state = stateOverride ?? (view === 'occurrences' && defaultsToPending ? 'pending' : '')
+  const [reason, setReason] = useState(params.get('motivo') ?? '')
+  const [position, setPosition] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const offset = Math.floor(position / pageSize) * pageSize
+  const query = new URLSearchParams({ view, campaign_id: campaign })
+  if (batch) query.set('batch_id', batch)
+  if (document) query.set('document_id', document)
+  if (Number.isInteger(Number(page)) && Number(page) >= 1) query.set('page', String(Number(page)))
+  if (state) query.set('state', state)
+  if (reason) query.set('reason', reason)
+  const scope = String(query)
+  query.set('offset', String(offset))
+  const key = String(query)
+  const load = useCallback((signal: AbortSignal) => request<ReviewPage>(`/reviews?${key}`, { signal }), [key])
+  const { data, error, reload, refreshing, dataKey } = useResource(key, load, scope)
+  const visibleOffset = Number(new URLSearchParams(dataKey).get('offset'))
+  const items = data?.items ?? []
+  const index = Math.max(0, Math.min(position - visibleOffset, items.length - 1))
+  const selected = items[index]
+  const hasNext = Boolean(data?.more || index < items.length - 1)
+
+  const viewport = useQueueViewport(selected && voteKey(selected), refreshing)
+
+  useEffect(() => {
+    if (!refreshing && data && !data.items.length && offset) setPosition(offset - 1)
+  }, [data, offset, refreshing])
+
+  function select(position: number) {
+    viewport.preserve()
+    setPosition(position)
+    setMessage('')
+  }
+
+  function resetFilters() {
+    viewport.reset()
+    setPosition(0)
+    setMessage('')
+  }
+
+  function saved(nextState: string, advance: boolean) {
+    if (!selected) return
+    const stays = (!state || state === nextState)
+      && (view !== 'occurrences' || selected.automatic_state === 'pending' || nextState === 'pending')
+    // Quando o voto sai do filtro, seu sucessor ocupa a mesma posição na fila.
+    viewport.preserve()
+    setPosition(offset + index + (advance && stays ? 1 : 0))
+    setMessage('Decisão salva.')
+    reload()
+  }
+
+  return <>
+    <PageHeading title="Revisão de votos" description="Confira a marcação original e registre a decisão final de cada indicador." />
+    <fieldset className="panel import-fields import-panel review-filters" aria-label="Filtros da revisão" disabled={busy}>
+      <label>Lote<select value={batch} onChange={event => { setBatch(event.target.value); resetFilters() }}>
+        <option value="">Todos os lotes</option>
+        {batch && !lots.data?.some(item => String(item.id) === batch) && <option value={batch}>Lote selecionado</option>}
+        {lots.data?.map(item => <option key={item.id} value={item.id}>{batchLabel(item)} · {item.unit}</option>)}
+      </select></label>
+      <label>Ocorrências<select value={view} onChange={event => {
+        setView(event.target.value); setReason(''); resetFilters()
+      }}>
+        <option value="occurrences">Encaminhadas para revisão</option>
+        <option value="reviewed">Revisadas por uma pessoa</option>
+        <option value="multiple">Votos múltiplos resolvidos</option>
+        <option value="all">Todas as leituras</option>
+      </select></label>
+      <label>Página<input type="number" min={1} step={1} value={page} onChange={event => { setPage(event.target.value); resetFilters() }} /></label>
+      <label>Estado<select value={state} onChange={event => { setState(event.target.value); resetFilters() }}>
+        <option value="">Todos os estados</option>
+        {Object.entries(voteStates).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>
+      <label>Motivo<select value={reason} onChange={event => { setReason(event.target.value); resetFilters() }}>
+        <option value="">Todos os motivos</option>
+        {Object.entries(reasons).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>
+      {document && <p className="registry-hint">
+        <a href={campaignHref(campaign, 'conferencia', new URLSearchParams({ lote: batch, arquivo: document, pagina: page }))}>Voltar à conferência da página</a>
+        {' · '}<a href={campaignHref(campaign, 'revisao', new URLSearchParams({ lote: batch, pagina: page, pendentes: '1' }))}>Ver todos os PDFs do lote</a>
+      </p>}
+    </fieldset>
+    {data && <dl className="panel import-counts comment-totals" aria-label="Resumo da revisão">
+      {Object.entries({ 'Votos pendentes': data.totals.pending, 'Revisados por uma pessoa': data.totals.reviewed,
+        'Múltiplos resolvidos automaticamente': data.totals.multiple }).map(([label, value]) =>
+        <div key={label}><dt>{label}</dt><dd>{formatNumber(value)}</dd></div>)}
+    </dl>}
+    <p className="registry-hint queue-feedback" role="status">{message}</p>
+    {lots.error && <ErrorState message={lots.error} retry={lots.reload} />}
+    {error && <ErrorState message={error} retry={reload} />}
+    {!error && !data && <p className="panel loading" role="status">Carregando ocorrências…</p>}
+    <div ref={viewport.workspace} className="queue-workspace">
+      {data && !items.length && !offset && <section className="panel import-panel"><EmptyState icon={ClipboardCheck}
+        title={state === 'pending' ? 'Nenhum voto aguardando revisão' : 'Nenhuma ocorrência'}>
+        Altere os filtros para consultar outras leituras.
+      </EmptyState></section>}
+      {selected && <div className="comment-grid">
+        <section className="panel import-panel" aria-label="Fila de revisão">
+          <ul className="comment-list review-list" ref={viewport.list}>
+            {items.map((item, position) => <li key={voteKey(item)}>
+            <button type="button" aria-pressed={voteKey(item) === voteKey(selected)} disabled={busy || refreshing}
+              onClick={() => select(offset + position)}>
+              <span className="comment-origin">
+                <strong>{item.label}</strong>
+                <span><FormIdentification id={item.survey_id} numbering={item.numbering} /> {batchLabel({ number: item.batch_number, name: item.batch_name })} · página {item.page}</span>
+                {item.reason_code && <span>{reasons[item.reason_code] ?? item.reason}</span>}
+              </span>
+              <span className="status">{voteStates[item.state]}</span>
+            </button>
+          </li>)}</ul>
+          {(offset > 0 || data?.more) && <div className="form-actions">
+            <button className="button button-secondary" disabled={busy || refreshing || !offset}
+              onClick={() => select(offset - pageSize)}>Página anterior</button>
+            <button className="button button-secondary" disabled={busy || refreshing || !data?.more}
+              onClick={() => select(offset + pageSize)}>Próxima página</button>
+          </div>}
+        </section>
+        <Occurrence key={voteKey(selected)} item={selected} busy={busy || refreshing} setBusy={setBusy} onSaved={saved}
+          onPrevious={offset + index > 0 ? () => select(offset + index - 1) : undefined}
+          onNext={hasNext ? () => select(offset + index + 1) : undefined} />
+      </div>}
+    </div>
+  </>
+}
