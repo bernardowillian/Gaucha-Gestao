@@ -37,27 +37,30 @@ export async function batches(id: string, signal: AbortSignal) {
 
 async function overview(rows: Research[], units: Unit[], signal: AbortSignal) {
   const campaigns: CampaignSummary[] = []
-  for (const row of rows) {
-    signal.throwIfAborted()
-    const {
-      data,
-      votes,
-      tasks: [imports, recovery, reviews, comments],
-    } = await measure(row, signal)
-    campaigns.push({
-      ...campaign(row, units),
-      imports,
-      recovery,
-      reviews,
-      comments,
-      surveys: data.forms,
-      batches: data.batches,
-      registered_comments: data.comments_registered,
-      provisional: data.provisional,
-      valid: votes.valid,
-      satisfaction: votes.satisfaction,
-      favorable: votes.distribution.muito_satisfeito + votes.distribution.satisfeito,
-    })
+  for (let i = 0; i < rows.length; i += 4) {
+    const measures = await Promise.all(rows.slice(i, i + 4).map((row) => measure(row, signal)))
+    for (const [index, row] of measures.entries()) {
+      signal.throwIfAborted()
+      const {
+        data,
+        votes,
+        tasks: [imports, recovery, reviews, comments],
+      } = row
+      campaigns.push({
+        ...campaign(rows[i + index], units),
+        imports,
+        recovery,
+        reviews,
+        comments,
+        surveys: data.forms,
+        batches: data.batches,
+        registered_comments: data.comments_registered,
+        provisional: data.provisional,
+        valid: votes.valid,
+        satisfaction: votes.satisfaction,
+        favorable: votes.distribution.muito_satisfeito + votes.distribution.satisfeito,
+      })
+    }
   }
   const sum = (key: 'imports' | 'reviews' | 'comments' | 'recovery' | 'valid' | 'favorable' | 'surveys') =>
     campaigns.reduce((n, c) => n + c[key], 0)
@@ -96,15 +99,16 @@ export async function dispatch(path: string, init?: RequestInit): Promise<unknow
   const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
   const catalog = indicators.map(([code, label]) => ({ code, label }))
   if (pathname === '/surveys/catalog') return { indicators: catalog }
-  if (pathname === '/import-settings')
+  if (pathname === '/import-settings') {
+    const [runtime] = await rpc('sat06_runtime', { p_research: q.get('campaign_id') }, signal)
     return {
-      pilot: true,
+      enabled: !!runtime?.enabled && runtime.unit_active,
       max_files: 40,
       max_file_bytes: MAX_PDF,
       max_batch_bytes: MAX_MULTIPART,
       max_pages: 1000,
-      max_reference_bytes: 2,
     }
+  }
   if (q.get('mode') === 'demo') unavailable()
   if (method !== 'GET') {
     if (area === 'campaigns' && ((!id && method === 'POST') || (id && !action && method === 'PUT'))) {
@@ -272,9 +276,8 @@ export async function dispatch(path: string, init?: RequestInit): Promise<unknow
       history: f.comment_history.map((h) => ({ ...h, text: h.body, at: h.decided_at })),
     }
   }
-  const units = await listUnits(signal)
-  if (pathname === '/units') return units
-  const rows = await listResearches(scope, signal)
+  if (pathname === '/units') return listUnits(signal)
+  const [units, rows] = await Promise.all([listUnits(signal), listResearches(scope, signal)])
   if (area === 'units' || area === 'notifications') {
     const info = await overview(rows, units, signal)
     if (area === 'notifications') return { ...info.totals, campaigns: info.campaigns }

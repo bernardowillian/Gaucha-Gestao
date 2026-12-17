@@ -9,8 +9,8 @@ import { ImportManagement, type ImportOperation } from './ImportManagement'
 import { EmptyState, ErrorState, PageHeading, useResource } from './ui'
 
 type Settings = {
-  pilot: boolean
-  max_files: number; max_file_bytes: number; max_batch_bytes: number; max_pages: number; max_reference_bytes: number
+  enabled: boolean
+  max_files: number; max_file_bytes: number; max_batch_bytes: number; max_pages: number
 }
 type Page = {
   form_id: string | null; recovery_version: number; number: number; status: string; reason: string | null; comment_status: string | null
@@ -34,7 +34,7 @@ type Batch = BatchHeader & { version: number;
 }
 
 export const loadBatches = (signal: AbortSignal) => request<BatchHeader[]>('/imports', { signal })
-export const loadSettings = (signal: AbortSignal) => request<Settings>('/import-settings', { signal })
+
 const mib = 1024 * 1024
 const fileSize = (size: number) => size < mib
   ? `${Math.ceil(size / 1024)} KiB`
@@ -376,7 +376,9 @@ function BatchDetails({ id, generation, campaign, onComplement, onRenamed, onMan
 export function Imports({ initialBatch, initialActionRequired, pendingBatches, campaign }: {
   initialBatch: string; initialActionRequired: boolean; pendingBatches?: number; campaign: Campaign
 }) {
-  const settings = useResource('settings', loadSettings)
+  const loadSettings = useCallback((signal: AbortSignal) =>
+    request<Settings>(`/import-settings?campaign_id=${campaign.id}`, { signal }), [campaign.id])
+  const settings = useResource(campaign.id, loadSettings)
   const [actionRequired, setActionRequired] = useState(initialActionRequired)
   const load = useCallback((signal: AbortSignal) =>
     request<BatchHeader[]>(`/imports?campaign_id=${campaign.id}&awaiting_action=${actionRequired}`, { signal }), [actionRequired, campaign.id])
@@ -420,7 +422,7 @@ export function Imports({ initialBatch, initialActionRequired, pendingBatches, c
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || !limit || !canAddEntries(campaign)) return
+    if (busy || !limit?.enabled || !canAddEntries(campaign)) return
     const form = event.currentTarget
     const errors = {
       expected: !complement && expected && (!/^[1-9]\d*$/.test(expected) || Number(expected) > 10000)
@@ -459,7 +461,7 @@ export function Imports({ initialBatch, initialActionRequired, pendingBatches, c
       data.append('files', file)
     }
     const referenceData = JSON.stringify(labels)
-    if (referenceData.length > limit.max_reference_bytes) return setFileError('Classifique as referências após o envio. O ingresso não aceita referências antecipadas.')
+    if (Object.keys(labels).length > 0) return setFileError('Classifique as referências após o envio. O ingresso não aceita referências antecipadas.')
     data.set('reference_pages', referenceData)
     setReceipt(undefined)
     setUpload({ phase: 'sending', percent: null })
@@ -545,12 +547,12 @@ export function Imports({ initialBatch, initialActionRequired, pendingBatches, c
     {actionRequired && <>{batchPicker}{batchDetails}</>}
     {settings.error && <ErrorState message={settings.error} retry={settings.reload} />}
     {!settings.error && !limit && <p className="panel loading" role="status">Consultando a instalação local…</p>}
-    {limit && !limit.pilot && <section className="panel import-panel">
-      <EmptyState icon={FileUp} title="Importação disponível no modo piloto">
-        Execute iniciar.cmd piloto para usar uma base separada para os lotes de validação.
+    {limit && !limit.enabled && <section className="panel import-panel">
+      <EmptyState icon={FileUp} title="Importação indisponível nesta unidade">
+        O serviço de digitalização está desabilitado para esta pesquisa.
       </EmptyState>
     </section>}
-    {limit?.pilot && canAddEntries(campaign) && <form ref={uploadForm} className="import-flow" noValidate onSubmit={event => void submit(event)}>
+    {limit && canAddEntries(campaign) && <form ref={uploadForm} className="import-flow" noValidate onSubmit={event => void submit(event)}>
       <section className="panel import-panel import-identification" aria-labelledby="import-identification">
         <header className="panel-heading"><div><h2 id="import-identification">1. Conferir o destino</h2>
           {complement && <p>Complemento · {batchLabel(complement)}</p>}</div>
@@ -639,7 +641,7 @@ export function Imports({ initialBatch, initialActionRequired, pendingBatches, c
         {error && <><ErrorState message={error} /><a className="button button-secondary" href={'/satisfaction/researches/'+campaign.id+'/digitization'}>Consultar recibo e reconciliação</a></>}
         {receipt && <p role="status">{batchLabel(receipt)} recebido · {quantity(receipt.pages, "página encontrada", "páginas encontradas")} no lote.</p>}
         <div className="import-actions">
-          <button type="submit" className="button button-primary" disabled={busy}><FileUp size={17} />
+          <button type="submit" className="button button-primary" disabled={busy || !limit.enabled}><FileUp size={17} />
             {complement ? 'Enviar complemento' : 'Iniciar processamento dos PDFs'}
           </button>
         </div>

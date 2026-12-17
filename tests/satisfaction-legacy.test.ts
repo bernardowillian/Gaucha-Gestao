@@ -1,3 +1,4 @@
+import { records } from "../apps/web/src/modules/satisfaction/legacy/records";
 import { describe, expect, it, vi } from "vitest";
 import { dispatch } from "../apps/web/src/modules/satisfaction/legacy/bridge";
 import { rpc } from "../apps/web/src/modules/satisfaction/api";
@@ -34,4 +35,12 @@ describe("SAT-06-R03 · fronteira do frontend original", () => {
       });
     } finally { vi.unstubAllGlobals(); }
   });
+});
+
+it("não envia o segmento comments como UUID do lote", async () => {
+  vi.mocked(rpc).mockClear().mockResolvedValue([]);
+  await records("/imports/comments", new URLSearchParams(), new AbortController().signal,
+    [{ id: "pesquisa" } as Parameters<typeof records>[3][number]], [], "GET", {} as Parameters<typeof records>[6]);
+  expect(rpc).toHaveBeenCalledWith("sat06_pages", expect.objectContaining({p_batch:null}), expect.any(AbortSignal));
+  expect(rpc).toHaveBeenCalledWith("sat04_forms", expect.objectContaining({p_batch:null}), expect.any(AbortSignal));
 });

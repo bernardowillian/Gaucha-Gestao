@@ -48,6 +48,7 @@ export function useLiveResource<T>(endpoint: string, location = '') {
     }
     const update = () => { void load() }
     refresh.current = update
+    update()
     const timer = window.setInterval(() => {
       if (!loading) update()
     }, 15_000)
@@ -62,6 +63,10 @@ export function useLiveResource<T>(endpoint: string, location = '') {
       window.removeEventListener(notificationsChanged, update)
     }
   }, [endpoint])
-  useEffect(() => refresh.current(), [location])
+  const previousLocation = useRef(location)
+  useEffect(() => {
+    if (previousLocation.current !== location) refresh.current()
+    previousLocation.current = location
+  }, [location])
   return { data: result?.endpoint === endpoint ? result.data : undefined, failed, refresh: () => refresh.current() }
 }

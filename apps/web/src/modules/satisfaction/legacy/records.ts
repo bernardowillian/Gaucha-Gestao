@@ -106,15 +106,13 @@ export async function records(
       }))
     return { decisions, readings }
   }
-  const c = campaigns[0]
+  const specificBatch = area === 'imports' && id && !['management', 'comments', 'documents'].includes(id)
+  const c = specificBatch
+    ? campaigns.find((c) => c.id === headers.find((h) => h.id === id)?.campaign_id)
+    : campaigns[0]
   if (!c) unavailable()
   const manual = action === 'manual-surveys'
-  const batchId =
-    area === 'imports' && id && id !== 'documents' && id !== 'management'
-      ? id
-      : kind === 'batches'
-        ? doc
-        : q.get('batch_id')
+  const batchId = specificBatch ? id : kind === 'batches' ? doc : q.get('batch_id')
   const sheets = manual ? [] : await pages(c.id, signal, batchId ?? undefined)
   const docs = [...new Set(sheets.map((p) => p.document_id))].map((id) => {
     const group = sheets.filter((p) => p.document_id === id)
@@ -240,12 +238,26 @@ export async function records(
     batchId,
     manual || q.has('manual_only') ? 'manual' : area === 'reviews' ? 'imported' : null,
   )
-  const items = list.map((f, index) => {
+  const positions = new Map<string, number>()
+  if (list.length) {
+    let cursor: string | null = null
+    while (true) {
+      const part: import('../api').FormRow[] = await rpc(
+        'sat04_forms',
+        { p_research: c.id, p_after: cursor },
+        signal,
+      )
+      for (const row of part) positions.set(row.id, positions.size + 1)
+      if (part.length < 100) break
+      cursor = part[99].id
+    }
+  }
+  const items = list.map((f) => {
     const b = headers.find((b) => b.id === f.batch_id)
     const p = sheets.find((p) => p.form_id === f.id)
     return {
       ...f,
-      numbering: { position: index + 1, total: list.length },
+      numbering: { position: positions.get(f.id), total: positions.size },
       survey_id: f.id,
       unit: c.unit,
       campaign: c.name,
@@ -318,7 +330,23 @@ export async function records(
     const references = count(sheets, 'reference'),
       expected = data.forms * indicators.length
     const final = summarize(data.groups)
-    const readings = list.flatMap((f) => f.answer_readings)
+    const readings = list
+      .filter((f) => f.published)
+      .flatMap((f) =>
+        f.answers
+          .map((a) => [...f.answer_readings].reverse().find((r) => r.indicator === a.indicator))
+          .filter((r) => r !== undefined),
+      )
+    const events = []
+    for (let offset = 0; ; offset += 100) {
+      const history = await rpc('sat04_research_history', { p_research: c.id, p_offset: offset }, signal)
+      events.push(
+        ...history
+          .filter((h) => h.batch_id === b.id)
+          .map((h) => ({ ...h, at: h.occurred_at, details: h.details ?? {} })),
+      )
+      if (history.length < 100) break
+    }
     return {
       ...b,
       documents: docs.map((d) => {
@@ -358,7 +386,7 @@ export async function records(
       automatic_coverage: { covered: readings.filter((a) => a.automatic_state === 'valid').length, expected },
       operational_coverage: { covered: expected - final.pending, expected },
       final_counts: final,
-      events: [],
+      events,
     }
   }
   const filtered = items.filter(
@@ -368,9 +396,11 @@ export async function records(
       (!q.get('document_id') || f.document_id === q.get('document_id')),
   )
   if (area === 'reviews') {
-    const all = filtered.flatMap((f) =>
-      votes(f).map((v) => ({ ...f, ...v, detected: v.detected ?? [], multiple: v.reason_code === 'multiple' })),
-    )
+    const all = filtered
+      .filter((f) => f.published)
+      .flatMap((f) =>
+        votes(f).map((v) => ({ ...f, ...v, detected: v.detected, multiple: v.reason_code === 'multiple' })),
+      )
     const view = q.get('view')
     return {
       ...slice(
@@ -395,7 +425,12 @@ export async function records(
   }
   return {
     ...slice(
-      filtered.filter((f) => area === 'surveys' || (f.state && (!q.get('state') || f.state === q.get('state')))),
+      filtered.filter(
+        (f) =>
+          f.published &&
+          (area === 'surveys' ||
+            (f.state && f.state !== 'removed' && (!q.get('state') || f.state === q.get('state')))),
+      ),
     ),
     totals: Object.fromEntries(
       ['pending', 'transcribed', 'dismissed', 'detected'].map((s) => [

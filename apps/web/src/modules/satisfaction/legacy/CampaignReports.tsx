@@ -38,7 +38,7 @@ export function CampaignReports({ campaign }: { campaign: Campaign }) {
     setDownloaded(false)
     setFailure('')
     try {
-      await downloadCampaignReport(campaign.id, comments, originals, includeWarnings, images)
+      await downloadCampaignReport()
       setDownloaded(true)
     } catch (problem) {
       setFailure(errorMessage(problem))

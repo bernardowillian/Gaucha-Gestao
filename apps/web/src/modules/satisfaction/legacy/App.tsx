@@ -72,7 +72,9 @@ export default function App({ homologation }: { homologation: boolean }) {
 
   useEffect(() => { if (redirect) window.location.replace(redirect) }, [redirect])
   useEffect(() => {
+    const previousTitle = document.title
     document.title = `${campaignId ? 'Pesquisa' : unitId ? 'Unidade' : 'Unidades'} | Gaúcha Alimentação`
+    return () => { document.title = previousTitle }
   }, [campaignId, unitId])
 
   return <Isolation>

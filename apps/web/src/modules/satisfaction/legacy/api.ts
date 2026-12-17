@@ -82,11 +82,11 @@ export const batchStatus: Record<string, string> = {
   empty: 'Sem documentos', unknown: 'Processamento sem registro',
 }
 
-import { dispatch, unavailable } from './bridge'
+import { dispatch } from './bridge'
 export { uploadImport } from './ingress'
 export type CommentImages = 'none' | 'crop' | 'page'
-export async function downloadCampaignReport(...args: [string, boolean, boolean, boolean, CommentImages]) {
-  if (args.length) unavailable()
+export async function downloadCampaignReport(): Promise<never> {
+  throw new Error('Exportação HTML indisponível na Gaúcha Gestão.')
 }
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const result = await dispatch(path, init)

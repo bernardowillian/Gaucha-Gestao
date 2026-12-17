@@ -12,7 +12,7 @@ import { VoteOptions } from './VoteOptions'
 type Item = {
   survey_id: string; numbering: FormNumbering; indicator: string; label: string; state: string; option: string | null; automatic_state: string
   unit: string; campaign: string; campaign_id: string; competence: string; file: string; batch_id: string; batch_number: number; batch_name: string | null
-  page: number; detected: string[]; confirmed: string[] | null; reason: string; reason_code: string | null
+  page: number; detected: string[] | null; confirmed: string[] | null; reason: string; reason_code: string | null
   suggestion: string | null; version: string; rule: string | null; has_evidence: boolean
 }
 type ReviewPage = { items: Item[]; more: boolean; totals: Record<'pending' | 'reviewed' | 'multiple', number> }
@@ -102,7 +102,7 @@ function Occurrence({ item, busy, setBusy, onSaved, onPrevious, onNext }: {
     <PrivateCrop id={item.survey_id} selector={item.indicator}
       alt={`Recorte da marcação em ${item.label}`} />
     <div className="review-reading">
-      <p><strong>Opções detectadas </strong>{item.detected.map(optionLabel).join(', ') || 'Nenhuma'}</p>
+      <p><strong>Opções detectadas </strong>{item.detected ? item.detected.map(optionLabel).join(', ') || 'Nenhuma' : 'Leitura indisponível'}</p>
       <p><strong>Marcações confirmadas </strong>{item.confirmed?.map(optionLabel).join(', ') || 'Sem confirmação'}</p>
       <p><strong>Sugestão automática </strong>{optionLabel(item.suggestion) ?? 'Sem sugestão'}</p>
       {item.rule && <p><strong>Regra aplicada </strong>{item.rule}</p>}

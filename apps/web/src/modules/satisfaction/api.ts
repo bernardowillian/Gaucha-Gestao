@@ -18,7 +18,7 @@ export type FormRow = {
   created_at: string; batch_id: string | null; recovery_state: string | null;
 };
 export type Event = {
-  id?: string; action?: string; version: number; actor_id: string;
+  id?: string; batch_id?: string; details?: Record<string,unknown>; action?: string; version: number; actor_id: string;
   occurred_at?: string; decided_at?: string; indicator?: string;
   state?: string; final_option?: VoteCode | null; body?: string | null;
   previous_state?: string; previous_option?: VoteCode | null; reason?: string | null; justification?: string | null;

@@ -65,5 +65,7 @@ Este registro prevalece sobre as escolhas visuais da primeira candidata. Compara
 | Gestão | Exclusão, movimentação de documentos, renomeação e reprocessamento em massa do legado não têm equivalência direta autorizada. |
 | Recuperação | Nova leitura exige justificativa. A decisão combinada com comentário ou múltiplas marcas não é atômica no contrato vigente e fica bloqueada. |
 | Manual | Consulta e criação disponíveis. Edição integral e exclusão do formulário indisponíveis. |
-| Evidências | A projeção não fornece todas as marcas individuais, recortes por tentativa, histórico de lote ou metadados de documentos do legado. |
+| Evidências | A projeção não fornece todas as marcas individuais, recortes por tentativa, histórico detalhado de lote ou metadados de documentos do legado. |
 | Relatórios | Demonstração, relatório HTML portátil, transferência ZIP e contagem de recortes para exportação permanecem sem serviço equivalente. |
+
+No DEV do notebook, a conta sintética de gestão abriu a unidade com sete pesquisas, o modal de cálculo, um lote, as oito abas, a fila de comentários e o PDF em Recuperação, Comentários e Conferência. O primeiro ensaio detectou HTTP 400 em Comentários. O adaptador passou a distinguir a coleção de comentários de um identificador de lote. O percurso repetido carregou dois itens sem erro. A verificação foi de leitura, sem homologar gravações no novo percurso.
