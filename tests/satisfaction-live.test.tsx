@@ -2,6 +2,7 @@
 import { StrictMode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { SatisfactionError } from "../apps/web/src/modules/satisfaction/api";
 import { notificationsChanged, request } from "../apps/web/src/modules/satisfaction/legacy/api";
 import { useLiveResource } from "../apps/web/src/modules/satisfaction/legacy/notifications";
 
@@ -26,7 +27,11 @@ it("SAT-06-R04 agrupa foco e visibilidade, repete após escrita e limpa dados ap
     expect(load).toHaveBeenCalledTimes(2);
     await act(async () => next.resolve(2));
     expect(result.current.data).toBe(2);
-    load.mockRejectedValueOnce(new Error("Acesso revogado"));
+    load.mockRejectedValueOnce(new SatisfactionError("Sem conexão", "network"));
+    await act(async () => result.current.refresh());
+    expect(result.current.failed).toBe(true);
+    expect(result.current.data).toBe(2);
+    load.mockRejectedValueOnce(new SatisfactionError("Acesso revogado", "access"));
     await act(async () => result.current.refresh());
     expect(result.current.failed).toBe(true);
     expect(result.current.data).toBeUndefined();

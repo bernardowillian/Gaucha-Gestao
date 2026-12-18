@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { SatisfactionError } from '../api'
 import { notificationsChanged, request } from './api'
 
 export type Summary = { imports: number; reviews: number; comments: number; recovery: number }
@@ -36,9 +37,9 @@ export function useLiveResource<T>(endpoint: string, location = '') {
           setResult({ endpoint, data: summary })
           setFailed(false)
         }
-      } catch {
+      } catch (error) {
         if (!controller.signal.aborted && !dirty) {
-          setResult(undefined)
+          if (!(error instanceof SatisfactionError && error.kind === 'network')) setResult(undefined)
           setFailed(true)
         }
       } finally {

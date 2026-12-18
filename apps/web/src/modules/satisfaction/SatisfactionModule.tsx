@@ -150,9 +150,9 @@ export function SatisfactionModule() {
   const id = sessionId(session.access_token);
   if (!id) return <Missing to="/"/>;
   const key = accessKey(session.user.id + ":" + id, grants);
-  const home = pathname.replace(/\/$/, "") === SAT_ROOT && !new URLSearchParams(search).has("results")
-    && (!hash || /^#unidades(?:\?|$)/.test(hash));
+  const unitOverview = pathname.replace(/\/$/, "") === SAT_ROOT && !new URLSearchParams(search).has("results")
+    && (!hash || /^#unidades(?:[/?]|$)/.test(hash));
   // A visão geral já busca e revalida as unidades junto com os indicadores.
-  if (home) return <Original key={key}/>;
+  if (unitOverview) return <Original key={key}/>;
   return <Workspace key={key}/>;
 }
