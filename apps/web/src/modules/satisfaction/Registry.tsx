@@ -39,7 +39,7 @@ function Evolution({ rows }: { rows: Row[] }) {
       const delta = value - (series[i-1]?.satisfaction ?? value);
       return <div className="sat-trend" key={r.id}><Link to={path(r)}>{periodLabel(r.competence)} · {r.name}</Link>
         {series.length > 1 && <progress aria-label={r.name} value={value} max={100}/>}
-        <strong>{formatPercent(value)}</strong><span>{r.valid} válidos {i > 0 && ' · ' + delta.toLocaleString("pt-BR", { signDisplay: "always", maximumFractionDigits: 2 }) + ' p.p.'}</span></div>;
+        <strong data-tone={indicatorTone(r.satisfaction)}>{formatPercent(value)}</strong><span>{r.valid} válidos {i > 0 && ' · ' + delta.toLocaleString("pt-BR", { signDisplay: "always", maximumFractionDigits: 2 }) + ' p.p.'}</span></div>;
     })}
   </section>;
 }
@@ -76,7 +76,9 @@ export function Registry({ units }: { units: Unit[] }) {
     const positive = rows.reduce((n,r) => n + r.favorable, 0);
     const score = valid ? positive * 100 / valid : null;
     const metrics = <div className={unit ? "sat-metrics" : "sat-home-metrics"}>
-      {unit ? <Metric label="Última satisfação" value={formatPercent(last?.satisfaction ?? null)} hint={last?.name ?? "Sem conclusão com votos válidos"}/> :
+      {unit ? <div className="sat-metric" data-tone={indicatorTone(last?.satisfaction ?? null)}>
+          <Metric label="Última satisfação" value={formatPercent(last?.satisfaction ?? null)} hint={last?.name ?? "Sem conclusão com votos válidos"}/>
+        </div> :
         <><div className="sat-primary" data-tone={indicatorTone(score)}>
           <Metric label="Satisfação geral" value={formatPercent(score)} hint={positive + " favoráveis de " + valid + " votos válidos" + (rows.some(pending) ? " · Resultado provisório" : "")}/>
         </div>
@@ -156,7 +158,7 @@ export function Registry({ units }: { units: Unit[] }) {
         {!visible.length && <p>Nenhuma pesquisa encontrada.</p>}
         <div className="sat-grid sat-directory">{visible.map(r => <Link key={r.id} className="card sat-tile" to={path(r)} state={{ from: base + (tab === "resumo" ? "" : "/pesquisas") + "?" + params }}>
           <div><Badge>{r.closed_at ? "Concluída" : "Em andamento"}</Badge><h3>{r.name}</h3>{periodLabel(r.competence)}
-          <p><strong>{formatPercent(r.satisfaction)}</strong> · {r.forms} formulários · {r.valid} válidos</p>{pending(r) && "Com pendências"}</div>
+          <p><strong data-tone={indicatorTone(r.satisfaction)}>{formatPercent(r.satisfaction)}</strong> · {r.forms} formulários · {r.valid} válidos</p>{pending(r) && "Com pendências"}</div>
         </Link>)}</div>
         <p className="muted">Importação histórica, arquivamento, restauração e exclusão definitiva indisponíveis nesta etapa.</p>
         {creating && <ResearchEditor units={[unit]} close={() => create(false)} saved={id => navigate(SAT_ROOT+"/researches/"+id)}/>}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, ClipboardList, Trash2 } from 'lucide-react'
 import { batchLabel, batchStatus, errorMessage, request, RequestError, type BatchHeader, type Unit } from './api'
 import { campaignHref, campaignStatus, campaignTabs, type Campaign, type CampaignSummary } from './campaign'
+import { indicatorTone } from './indicatorTone'
 import { Comments } from './Comments'
 import { CompetenceSelect } from './CompetenceSelect'
 import { Dashboard } from './Dashboard'
@@ -109,7 +110,7 @@ export function CampaignCards({ items, history }: { items: CampaignSummary[]; hi
         <dl className="campaign-metrics">
           <div><dt>Formulários respondidos</dt><dd>{formatNumber(item.surveys)}</dd></div>
           <div><dt>Lotes importados</dt><dd>{formatNumber(item.batches)}</dd></div>
-          <div><dt>{item.status === 'open' ? 'Satisfação parcial' : 'Satisfação'}</dt><dd>{formatPercent(item.satisfaction)}</dd></div>
+          <div><dt>{item.status === 'open' ? 'Satisfação parcial' : 'Satisfação'}</dt><dd data-tone={indicatorTone(item.satisfaction)}>{formatPercent(item.satisfaction)}</dd></div>
           <div><dt>Comentários registrados</dt><dd>{formatNumber(item.registered_comments)}</dd></div>
         </dl>
         {item.provisional && <p className="notice notice-demo">Resultados provisórios</p>}

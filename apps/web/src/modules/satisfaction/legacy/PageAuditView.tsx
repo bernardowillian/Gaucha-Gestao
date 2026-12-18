@@ -1,6 +1,7 @@
 import { FormIdentification, type FormNumbering } from './FormIdentification'
 import { batchLabel, options, voteColors, type BatchMetadata } from './api'
 import { formatNumber, formatPercent } from './format'
+import { indicatorTone } from './indicatorTone'
 import { optionLabel, voteStates } from './Review'
 import { RecoveryHistory, type RecoveryAttempt, type RecoveryEvent } from './PageRecovery'
 import { VoteFace } from './VoteFace'
@@ -49,7 +50,7 @@ export function PageVotes({ data, reviewHref, recoveryHref }: { data: Audit; rev
       {others.map(([label, value]) => <div key={label}>
         <dt>{label}</dt><dd>{formatNumber(value)}</dd>
       </div>)}
-      {counts.satisfaction !== null && <div><dt>Satisfação favorável</dt><dd>{formatPercent(counts.satisfaction)}</dd></div>}
+      {counts.satisfaction !== null && <div><dt>Satisfação favorável</dt><dd data-tone={indicatorTone(counts.satisfaction)}>{formatPercent(counts.satisfaction)}</dd></div>}
     </dl>
     {publishedFields < data.total_fields && <p className="muted">
       Campos registrados nesta página fora do painel: {formatNumber(data.total_fields - publishedFields)}.

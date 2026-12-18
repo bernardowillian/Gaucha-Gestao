@@ -3,6 +3,7 @@ import { FileSearch } from 'lucide-react'
 import { batchLabel, errorMessage, options, request, type BatchHeader } from './api'
 import { canAddEntries, campaignHref, type Campaign } from './campaign'
 import { formatPercent, formatTimestamp } from './format'
+import { indicatorTone } from './indicatorTone'
 import { PdfPageViewer } from './PdfPageViewer'
 import { VoteOptions } from './VoteOptions'
 import { EmptyState, ErrorState, PageHeading } from './ui'
@@ -345,7 +346,7 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
             <div><dt>Campos preenchidos</dt><dd>{selected.length}</dd></div>
             <div><dt>Campos sem decisão</dt><dd>{catalog.length - selected.length}</dd></div>
             <div><dt>Votos válidos</dt><dd>{valid}</dd></div>
-            {valid > 0 && <div><dt>Satisfação favorável</dt><dd>{formatPercent(100 * favorable / valid)}</dd></div>}
+            {valid > 0 && <div><dt>Satisfação favorável</dt><dd data-tone={indicatorTone(100 * favorable / valid)}>{formatPercent(100 * favorable / valid)}</dd></div>}
           </dl>
           <div className="form-actions">
             {canEdit && <>

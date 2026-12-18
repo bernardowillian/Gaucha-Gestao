@@ -146,7 +146,7 @@ function unitPending(items: CampaignSummary[]) {
 function Result({ item }: { item?: CampaignSummary }) {
   return <div className="unit-result">
     <p>{item?.status === 'open' ? 'Satisfação parcial' : 'Última pesquisa concluída com votos válidos'}</p>
-    <strong>{item ? formatPercent(item.satisfaction) : 'Sem resultado final'}</strong>
+    <strong data-tone={item ? indicatorTone(item.satisfaction) : undefined}>{item ? formatPercent(item.satisfaction) : 'Sem resultado final'}</strong>
     {item && <a href={campaignHref(item.id)}>{item.name} · {periodLabel(item.reference_date)}</a>}
     {item?.provisional && <small className="quality-label">Resultado provisório</small>}
   </div>
@@ -173,8 +173,11 @@ function Cards({ units }: { units: UnitSummary[] }) {
           })}</ul></InstitutionalCards>
 }
 
-function Metric({ label, value, detail, primary = false }: { label: string; value: string | number; detail: string; primary?: boolean }) {
-  return <div className={primary ? 'metric metric-primary' : 'metric'}><h3>{label}</h3>
+function Metric({ label, value, detail, primary = false, tone }: {
+  label: string; value: string | number; detail: string; primary?: boolean
+  tone?: ReturnType<typeof indicatorTone>
+}) {
+  return <div className={primary ? 'metric metric-primary' : 'metric'} data-tone={tone}><h3>{label}</h3>
     <strong className="metric-value">{typeof value === 'number' ? formatNumber(value) : value}</strong><p>{detail}</p></div>
 }
 
@@ -196,14 +199,15 @@ export function Registry({ params, location }: { params: URLSearchParams; locati
   if (data && !data.units.length) return <Notice>Não há unidades autorizadas para Pesquisa de Satisfação.</Notice>
 
   return <>
-    <PageHeading title="Unidades" description="Acompanhe os resultados e a operação das pesquisas de satisfação por unidade."
+    <PageHeading title="Pesquisas de satisfação" description="Acompanhe os resultados e a operação das pesquisas de satisfação por unidade."
       actions={<PendingCenter location={location} data={data && { ...data.totals, campaigns: data.campaigns }} failed={failed} refresh={refresh} />} />
     {failed && <ErrorState message={data ? 'Falha ao atualizar as unidades. Exibindo a última consulta disponível.' : 'Não foi possível carregar as unidades.'} retry={refresh} />}
     {!data && !failed && <p className="panel loading" role="status">Carregando unidades…</p>}
     {totals && <section aria-label="Indicadores consolidados">
       <div className="home-section-heading"><h2>Indicadores consolidados</h2><span>Histórico completo · todas as unidades</span></div>
       <div className="metric-grid home-metrics">
-        <Metric label="Satisfação geral" value={formatPercent(totals.satisfaction)} primary
+        <Metric label="Satisfação geral" value={formatPercent(totals.satisfaction)}
+          tone={indicatorTone(totals.satisfaction)}
           detail={`${formatNumber(totals.favorable)} favoráveis de ${formatNumber(totals.valid)} votos válidos${totals.provisional ? ' · Resultado provisório' : ''}`} />
         <Metric label="Unidades ativas" value={totals.active_units} detail="Locais disponíveis para novas pesquisas" />
         <Metric label="Pesquisas cadastradas" value={totals.campaigns} detail="Pesquisas concluídas e em andamento" />

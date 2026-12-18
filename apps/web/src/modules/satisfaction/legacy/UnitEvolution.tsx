@@ -2,6 +2,7 @@ import { LineChart, Line, ResponsiveContainer, XAxis, YAxis, CartesianGrid, Tool
 import type { CampaignSummary } from './campaign'
 import { campaignHref } from './campaign'
 import { formatNumber, formatPercent, periodLabel } from './format'
+import { indicatorTone } from './indicatorTone'
 
 const points = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1, signDisplay: 'exceptZero' })
 
@@ -34,7 +35,7 @@ export default function UnitEvolution({ items }: { items: CampaignSummary[] }) {
         <th scope="col">Votos válidos</th><th scope="col">Variação</th></tr></thead>
       <tbody>{data.map(item => <tr key={item.id}>
         <th scope="row"><a href={campaignHref(item.id)}>{item.name}</a>{item.provisional && <small>Resultado provisório</small>}</th>
-        <td>{periodLabel(item.reference_date)}</td><td>{formatPercent(item.satisfaction)}</td>
+        <td>{periodLabel(item.reference_date)}</td><td data-tone={indicatorTone(item.satisfaction)}>{formatPercent(item.satisfaction)}</td>
         <td>{formatNumber(item.valid)}</td><td>{item.delta === null ? '—' : `${points.format(item.delta)} p.p.`}</td>
       </tr>)}</tbody>
     </table></div>}

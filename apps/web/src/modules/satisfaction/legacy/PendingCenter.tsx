@@ -11,6 +11,22 @@ export function PendingCenter({ location, data, failed, refresh }: {
 }) {
   const panel = useRef<HTMLDetailsElement>(null)
   useEffect(() => { if (panel.current) panel.current.open = false }, [location])
+  useEffect(() => {
+    function closeOutside(event: Event) {
+      const current = panel.current
+      if (!current?.open) return
+      const path = typeof event.composedPath === 'function' ? event.composedPath() : []
+      const target = event.target
+      if (path.includes(current) || (target instanceof Node && current.contains(target))) return
+      current.open = false
+    }
+    document.addEventListener('pointerdown', closeOutside, true)
+    document.addEventListener('click', closeOutside, true)
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside, true)
+      document.removeEventListener('click', closeOutside, true)
+    }
+  }, [])
   const hasPending = data && pendingTypes.some(({ key }) => data[key] > 0)
 
   return <details className="pending-center" ref={panel} onKeyDown={event => {

@@ -156,3 +156,17 @@ O oráculo compara a linha inteira com metadados, dashboard, lotes e páginas de
 O teste usou `EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM public.sat06_overview()` sob `authenticated` com sessão de aplicação. A mediana SQL atende 100 ms, o p95 excede o alvo. O reload excede a meta de 500 ms. FCP mediano de 250/130 ms e maior tarefa de 165 ms. Foco junto com visibilidade e o ciclo de 15 s produziram, cada um, uma leitura de unidades e uma de indicadores. O [teste React](../../../tests/satisfaction-live.test.tsx) cobre StrictMode, escrita concorrente e erro.
 
 Com 101 pesquisas sintéticas adicionais sem formulários, a integração recuperou 100 + 1 UUIDs sem perda nem repetição. Uma execução isolada da primeira página em transação revertida levou 823 ms e 34.395 hits. A autorização por pesquisa ainda pesa com crescimento. Não houve ensaio pesado ou prova de capacidade para 500–1.000 pesquisas. O DEV retornou às sete pesquisas. Sem novos índices, cache persistente, mudança visual ou ampliação de autoridade. Revisão pelo agente, sem segunda revisão independente. O aceite visual de `1d088c5` permanece parcial. PROD NO-GO.
+
+Em 18/12/2026 o mantenedor registrou percepção favorável do desempenho percebido da R04, restrita a esse aspecto; não é aprovação de segurança, homologação integral ou aceite de merge.
+
+## Ajustes de interface pós-R04 · 18/12/2026
+
+Validação local no checkout `/hd/projetos-empresa/Gaucha-Gestao`, branch `codex/sat-06-native-frontend`, Vite ativo em `http://127.0.0.1:5173/satisfaction` (HTTP 200) e módulos alterados servidos com HTTP 200. Foram executados:
+
+- `npm run typecheck` — sem erros.
+- `npm run lint` — sem erros.
+- `npm run verify:docs` — 0 erros e 0 avisos; inventário e links validados.
+- `git diff --check` — sem erros de whitespace.
+- Vitest focado: `tests/satisfaction-pendingCenter.test.tsx` (7 testes de abertura/fechamento, clique externo, teclado, limpeza de ouvintes e Shadow DOM), `tests/satisfaction-colors.test.tsx` (5 testes de tons, `42,9%`, ausência de votos, título e paleta localizada) e `tests/satisfaction-indicatorTone.test.ts`, `satisfaction-legacy`, `satisfaction-native`, `satisfaction-queues` e `satisfaction-live` — **7 arquivos, 35 testes aprovados**.
+
+Não executados nesta rodada: suíte completa, build/verify:build, npm audit, jornadas Chromium/Playwright contra o backend e integrações hospedadas; delegados à CI descartável da PR. O ensaio local não comprova RLS nem substitui a homologação visual/funcional do mantenedor. **PROD NO-GO.**

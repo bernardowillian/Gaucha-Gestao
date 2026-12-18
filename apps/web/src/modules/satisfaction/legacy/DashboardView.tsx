@@ -14,10 +14,11 @@ function countLabel(count: number, singular: string, plural: string) {
   return `${formatNumber(count)} ${count === 1 ? singular : plural}`
 }
 
-function Metric({ label, value, detail, icon: Icon, primary = false }: {
+function Metric({ label, value, detail, icon: Icon, primary = false, tone }: {
   label: string; value: string; detail: string; icon: LucideIcon; primary?: boolean
+  tone?: ReturnType<typeof indicatorTone>
 }) {
-  return <article className={primary ? 'metric metric-primary' : 'metric'}>
+  return <article className={primary ? 'metric metric-primary' : 'metric'} data-tone={tone}>
     <div className="metric-title">
       <div className="icon-tile"><Icon size={18} aria-hidden="true" /></div>
       <h2>{label}</h2>
@@ -44,7 +45,8 @@ function Satisfaction({ data }: { data: DashboardData }) {
     { value: verySatisfied + satisfied, label: 'Total de avaliações favoráveis' },
     { value: data.valid, label: 'Total de votos válidos' },
   ]
-  return <section className="panel metric-primary satisfaction-summary" aria-labelledby="satisfaction-title">
+  return <section className="panel metric-primary satisfaction-summary" aria-labelledby="satisfaction-title"
+    data-tone={indicatorTone(data.satisfaction)}>
     <header className="satisfaction-header">
       <div className="metric-title">
         <div className="icon-tile"><Target size={18} aria-hidden="true" /></div>
@@ -198,7 +200,7 @@ function Indicators({ data }: { data: DashboardData }) {
         const votes = voteDistribution(indicator)
         return <li key={indicator.code} className="indicator-row">
           <div className="indicator-label"><h3>{indicator.label}</h3>
-            <strong aria-label={`Satisfação: ${formatPercent(indicator.satisfaction)}`}>{formatPercent(indicator.satisfaction)}</strong>
+            <strong data-tone={indicatorTone(indicator.satisfaction)} aria-label={`Satisfação: ${formatPercent(indicator.satisfaction)}`}>{formatPercent(indicator.satisfaction)}</strong>
           </div>
           <p>{countLabel(indicator.valid, 'voto válido', 'votos válidos')}</p>
           {indicator.valid > 0 && <div className="indicator-track" aria-hidden="true">
@@ -255,7 +257,7 @@ export function DashboardView({ data, fixedCampaign = false, consolidated = fals
     {consolidated && <Satisfaction data={data} />}
     <div className="metric-grid" data-context={demo ? undefined : fixedCampaign ? 'campaign' : 'global'} aria-label="Resumo da amostra">
       {!showSummary && <Metric label="Satisfação geral" value={formatPercent(data.satisfaction)}
-        detail="Entre os votos válidos" icon={Target} primary />}
+        detail="Entre os votos válidos" icon={Target} tone={indicatorTone(data.satisfaction)} />}
       <Metric label="Formulários respondidos" value={formatNumber(data.surveys)} detail={demo ? 'Formulários de exemplo'
           : !data.recovered_surveys ? `${countLabel(data.imported_surveys, 'importado', 'importados')} · ${countLabel(data.manual_surveys, 'manual', 'manuais')}`
           : `${countLabel(data.imported_surveys, 'de PDF', 'de PDF')} · ${countLabel(data.recovered_surveys ?? 0, 'recuperado', 'recuperados')} · ${countLabel(data.manual_surveys, 'manual avulso', 'manuais avulsos')}`}

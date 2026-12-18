@@ -53,11 +53,11 @@ function Summary({ data, indicator }: { data: Dashboard; indicator: string }) {
       <Metric label="Lotes" value={data.batches} hint={data.batches_incomplete + " incompletos · " + data.batches_unconfirmed + " sem confirmação"}/>
     </div>
     {data.forms === 0 && <EmptyState title="Sem formulários publicados">Altere os filtros ou registre um formulário em uma pesquisa aberta.</EmptyState>}
-    <div className="sat-score"><span>{indicator ? "Satisfação no indicador" : "Satisfação geral"}</span>
+    <div className="sat-score" data-tone={indicatorTone(total.satisfaction)}><span>{indicator ? "Satisfação no indicador" : "Satisfação geral"}</span>
       <strong>{formatPercent(total.satisfaction)}</strong>Percentual de avaliações favoráveis</div>
     <section className="card sat-section" aria-label="Distribuição de votos">
       <h2>Distribuição de votos</h2>
-      <div className="sat-chart"><div className="sat-ring" style={{ background: ring(total) }}><strong>{formatPercent(total.satisfaction)}</strong></div>
+      <div className="sat-chart"><div className="sat-ring" data-tone={indicatorTone(total.satisfaction)} style={{ background: ring(total) }}><strong>{formatPercent(total.satisfaction)}</strong></div>
       <Distribution counts={total}/></div>
       <details><summary>Como calculamos a satisfação?</summary>Somamos os votos muito satisfeito e satisfeito e dividimos pelos votos válidos. Brancos, pendentes, inválidos e excluídos ficam fora do cálculo. Cada voto válido tem o mesmo peso.</details>
     </section>
@@ -66,7 +66,7 @@ function Summary({ data, indicator }: { data: Dashboard; indicator: string }) {
         <option value="">Formulário</option><option value="asc">Menor satisfação primeiro</option><option value="desc">Maior satisfação primeiro</option>
       </select></label>
       {results.map(({key,label,counts}) => {
-        return <details key={key}><summary><Badge tone={({ empty:"neutral", high:"success", moderate:"warning", low:"danger" } as const)[indicatorTone(counts.satisfaction)]}>{formatPercent(counts.satisfaction)}</Badge> {label} · {counts.valid} válidos
+        return <details key={key}><summary data-tone={indicatorTone(counts.satisfaction)}><Badge tone={({ empty:"neutral", high:"success", moderate:"warning", low:"danger" } as const)[indicatorTone(counts.satisfaction)]}>{formatPercent(counts.satisfaction)}</Badge> {label} · {counts.valid} válidos
           <span className="sat-bar">{voteDistribution(counts).map(v => <span key={v.code} style={{width:(v.percent ?? 0)+"%",background:v.color}}/>)}</span></summary>
           <Distribution counts={counts}/><p>{counts.blank} em branco · {counts.pending} pendentes · {counts.invalid} inválidos · {counts.excluded} excluídos</p></details>;
       })}

@@ -44,7 +44,7 @@ function Donut({ counts }: { counts: Counts }) {
 function Score({ counts }: { counts: Counts }) {
   const [help, setHelp] = useState(false);
   const { muito_satisfeito: very, satisfeito: good } = counts.distribution;
-  return <section className="sat-overall" aria-label="Satisfação geral">
+  return <section className="sat-overall" data-tone={indicatorTone(counts.satisfaction)} aria-label="Satisfação geral">
     <div className="sat-head"><h2><Icon name="actionPlan"/>Satisfação geral</h2>
       <button aria-haspopup="dialog" onClick={() => setHelp(true)}><Icon name="info"/>Como calculamos?</button></div>
     <strong>{percent(counts.satisfaction)}</strong><p>Percentual de avaliações favoráveis</p>
@@ -111,7 +111,7 @@ function Indicators({ data }: { data: Dashboard }) {
       {sorted.map(({key,label,counts:c}) => {
         const votes = voteDistribution(c);
         return <article className="sat-criterion" key={key}>
-          <div className="sat-head"><h3>{label}</h3><strong>{percent(c.satisfaction)}</strong></div>
+          <div className="sat-head"><h3>{label}</h3><strong data-tone={indicatorTone(c.satisfaction)}>{percent(c.satisfaction)}</strong></div>
           <p>{number(c.valid)} votos válidos</p>
           {!!c.valid && <div className="sat-segments" aria-hidden="true">{votes.filter(v => v.value).map(v =>
             <span key={v.code} title={v.name+" · "+percent(v.percent)} style={{width:v.percent+"%",background:v.color,color:faceInk(v.code)}}>{(v.percent ?? 0) >= 7 ? percent(v.percent) : ""}</span>)}</div>}
