@@ -264,6 +264,31 @@ try {
   const temporary = await actor("temporary", { role: manager, temporary: true });
   const unadmitted = await actor("unadmitted", { role: manager, unadmitted: true });
 
+  const sat06 = (name, person, args = {}) => http(`/rest/v1/rpc/sat06_${name}`, person?.token, args);
+  async function parity(person, id) {
+    const args = { p_research: id };
+    const [research] = await expect(rpc("researches", person, args), 200);
+    const dashboard = await expect(rpc("dashboard", person, args), 200);
+    const batches = await expect(sat06("batches", person, args), 200);
+    const pages = await expect(sat06("pages", person, args), 200);
+    assert.ok(batches.length < 50 && pages.length < 50);
+    const votes = { valid: 0, pending: 0, blank: 0, invalid: 0, excluded: 0, favorable: 0 };
+    for (const group of dashboard.groups) {
+      votes[group.state] += group.total;
+      if (group.state === "valid" && ["muito_satisfeito", "satisfeito"].includes(group.option))
+        votes.favorable += group.total;
+    }
+    const fields = ["forms", "manual", "imported", "recovered", "comments_pending", "comments_registered",
+      "batches", "batches_incomplete", "batches_unconfirmed", "provisional"];
+    const rows = await expect(sat06("overview", person, args), 200);
+    assert.deepEqual(rows, [{
+      ...research, ...votes, ...Object.fromEntries(fields.map(key => [key, dashboard[key]])),
+      imports: batches.filter(b => !b.is_empty && (b.incomplete || b.unconfirmed)).length,
+      recovery: pages.filter(p => !p.disposition && p.recovery_state !== "recovered" && p.status !== "recognized").length,
+      has_more: false,
+    }]);
+  }
+
   phase = "nomes, atomicidade e leitura";
   const [first, second] = await Promise.all([
     create(a, unitA, "  Café\u00a0Straße\tＫ ﬃ "),
@@ -276,13 +301,14 @@ try {
     select satisfaction.research_name_key(U&'\\+01CCD6\\+0105D2\\0307')
       = satisfaction.research_name_key(U&'a\\+0105C9');`), "i i̇ ı σ σ a b c\nt");
   const researchB = await expect(create(global, unitB, "Café Straße K ffi"), 200);
-  const empty = await expect(create(a, unitA, "Vazia", "2384-05-01"), 200);
+  const empty = await expect(create(admin, unitA, "Vazia", "2384-05-01"), 200);
   await expect(create(a, unitA, "dia inválido", "2384-03-02"), 400);
   await expect(create(a, unitB, "fora de escopo"), 403);
   await expect(create(mixed, unitB, "viewer não escreve"), 403);
-  await expect(create(admin, unitA, "sem concessão"), 403);
-  assert.equal((await expect(rpc("researches", admin, { p_competence: month }), 200)).length, 0);
-  grant(admin, manager, "unit", unitB);
+  await expect(create(noRole, unitA, "sem concessão"), 403);
+  assert.equal((await expect(rpc("researches", noRole, { p_competence: month }), 200)).length, 0);
+  assert.equal((await expect(rpc("researches", admin, { p_research: researchA }), 200)).length, 1);
+  await expect(create(admin, unitA, "  Café\u00a0Straße\tＫ ﬃ "), 409);
   assert.equal((await expect(rpc("researches", admin, { p_research: researchB }), 200)).length, 1);
   await expect(rpc("save_research", admin, {
     p_research: researchB, p_version: 1, p_name: "Café Straße K ffi", p_competence: month,
@@ -464,8 +490,11 @@ try {
     commit;`);
   expectSqlFailure(`insert into satisfaction.page_decisions(document_id,page_number,version,request_id,action,actor_id)
     values ('${doc}',2,2,'${requestId}','save','${global.id}')`, "23505");
+  await parity(viewerA, researchA);
   await expect(comment(global, recognized, 0, "dismissed"), 200);
+  await parity(viewerA, researchA);
   await expect(vote(global, recognized, 1, "valid", "insatisfeito"), 200);
+  await parity(viewerA, researchA);
   sql(`begin;
     insert into satisfaction.page_attempts(document_id,page_number,attempt,status,algorithm_version)
     values ('${doc}',1,2,'recognized','sintetico-v2');
@@ -521,6 +550,8 @@ try {
   assert.equal((await expect(rpc("dashboard", viewerA, { p_batch: otherBatch }), 200)).researches, 0);
   assert.equal((await expect(rpc("dashboard", viewerA, { p_unit: unitB, p_research: researchA }), 200)).forms, 0);
 
+  await parity(viewerA, researchA);
+  await parity(viewerA, empty);
   phase = "consultas agregadas e referência legada";
   const cases = {
     full: snapshot,
@@ -557,6 +588,7 @@ try {
     const detail = await expect(rpc("form", viewerA, { p_form: recovered }), 200);
     assert.deepEqual([detail.id, detail.published, detail.recovery_state], [recovered, expected, state]);
     assert.equal(detail.page_history.at(-1).action, action);
+    await parity(viewerA, researchA);
   }
 
   phase = "corrida entre conclusão e nova entrada";
@@ -584,6 +616,105 @@ try {
   sql(`insert into satisfaction.batches(research_id,status,is_empty) values ('${empty}','failed',true)`);
   await expect(close(global, empty, 1), 409);
   await expect(close(global, empty, 1, true), 200).then((version) => assert.equal(version, 2));
+  phase = "projeções humanas SAT-06";
+  assert.equal(sql(`select count(*)=14 and count(*) filter (where p.proname in
+    ('sat06_delete_preview','sat06_begin_delete','sat06_delete_state','sat06_finish_delete'))=4 and bool_and(p.prosecdef and
+    'search_path=""'=any(p.proconfig) and has_function_privilege('authenticated',p.oid,'execute')
+    and not has_function_privilege('anon',p.oid,'execute')
+    and not has_function_privilege('service_role',p.oid,'execute')
+    and not has_function_privilege('satisfaction_ingest_login',p.oid,'execute')
+    and not has_function_privilege('satisfaction_transfer_login',p.oid,'execute'))
+    from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'sat06_%';`), "t");
+  const sat06Manager = await actor("sat06-manager", { role: manager });
+  for (const person of [sat06Manager, viewerA]) {
+    assert.deepEqual((await expect(sat06("units", person), 200)).map(row => row.id), [unitA]);
+    await parity(person, researchA);
+    assert.deepEqual((await expect(sat06("overview", person), 200)).map(r => r.id).sort(), [researchA, empty].sort());
+    const batches = await expect(sat06("batches", person, { p_research: researchA }), 200);
+    assert.ok(batches.some(row => row.id === completed && row.version >= 4));
+    const pages = await expect(sat06("pages", person, {
+      p_research: researchA, p_batch: completed, p_after_document: doc, p_after_page: 3,
+    }), 200);
+    assert.deepEqual(pages.map(row => row.page_number), [4, 5]);
+    assert.deepEqual(pages.map(row => row.disposition), ["disregarded", null]);
+    const events = await expect(sat06("page_history", person, { p_research: researchA, p_document: doc, p_page: 2 }), 200);
+    assert.equal(events[0].version, 1);
+    assert.equal(events[0].actor_id, global.id);
+    assert.ok(!("details" in events[0]) && !("request_id" in events[0]));
+  }
+  const guesses = { p_research: researchB, p_document: otherDoc, p_page: 1 };
+  const unknown = { p_research: randomUUID(), p_document: randomUUID(), p_page: 1 };
+  for (const target of [guesses, unknown]) {
+    for (const name of ["pages", "page_history", "evidence"]) {
+      assert.deepEqual(await expect(sat06(name, viewerA, target), 200), []);
+    }
+    for (const [name, additional] of [
+      ["overview", {}], ["batches", {}], ["runtime", {}], ["jobs", {}],
+      ["job_history", { p_job: randomUUID() }], ["upload_receipt", { p_request: randomUUID() }],
+    ]) {
+      assert.deepEqual(await expect(sat06(name, viewerA, { p_research: target.p_research, ...additional }), 200), []);
+    }
+  }
+  for (const person of [sectorOnly, noRole]) {
+    assert.deepEqual(await expect(sat06("units", person), 200), []);
+    assert.deepEqual(await expect(sat06("overview", person), 200), []);
+    assert.deepEqual(await expect(sat06("pages", person, { p_research: researchA }), 200), []);
+  }
+  for (const person of [unadmitted, temporary]) await expect(sat06("overview", person), 401, 403);
+  await expect(sat06("overview", inactive), 200, 403).then(data => {
+    if (Array.isArray(data)) assert.deepEqual(data, []);
+  });
+  await expect(sat06("units", inactive), 200, 403).then(data => {
+    if (Array.isArray(data)) assert.deepEqual(data, []);
+  });
+  for (const person of [unadmitted, temporary]) await expect(sat06("units", person), 401, 403);
+  phase = "SAT-06-R05 · negação uniforme e administração global";
+  for (const person of [viewerA, noRole, sectorOnly, sat06Manager]) {
+    for (const id of [researchB, randomUUID(), ...(person === sat06Manager ? [] : [researchA])]) {
+      for (const name of ["delete_preview", "delete_state", "begin_delete", "finish_delete"]) {
+        const extra = name === "begin_delete" ? { p_version: "inválida", p_phrase: "excluir pesquisa" } : {};
+        await expect(sat06(name, person, { p_research: id, ...extra }), 403);
+      }
+    }
+  }
+  await expect(sat06("delete_preview", inactive, { p_research: researchA }), 401, 403);
+  const sat06Admin = await actor("sat06-admin", { role: "platform_administrator", scope: "global" });
+  for (const id of [researchA, researchB, empty]) await parity(sat06Admin, id);
+  const adminUnits = (await expect(sat06("units", sat06Admin), 200)).map(row => row.id);
+  for (const unit of [unitA, unitB]) assert.ok(adminUnits.includes(unit));
+  for (const id of [researchA, researchB]) {
+    assert.equal((await expect(sat06("delete_preview", sat06Admin, { p_research: id }), 200)).id, id);
+    assert.ok((await expect(sat06("batches", sat06Admin, { p_research: id }), 200)).length > 0);
+  }
+  assert.equal(sql(`select count(*) from core.user_role_assignments where user_id='${sat06Admin.id}'`), "1");
+  sql(`update core.user_role_assignments set active=false where id='${sat06Admin.grant}'`);
+  assert.deepEqual(await expect(sat06("units", sat06Admin), 200), []);
+  assert.deepEqual(await expect(sat06("overview", sat06Admin), 200), []);
+  sql(`update core.units set active=false where id='${unitA}';`);
+  assert.equal((await expect(sat06("units", viewerA), 200))[0].active, false);
+  await parity(viewerA, researchA);
+  assert.ok((await expect(sat06("pages", viewerA, { p_research: researchA }), 200)).length > 0);
+  sql(`update core.user_role_assignments set active=false where user_id='${viewerA.id}';`);
+  assert.deepEqual(await expect(sat06("pages", viewerA, { p_research: researchA }), 200), []);
+  await expect(http("/auth/v1/logout?scope=local", sat06Manager.token), 204);
+  assert.deepEqual(await expect(sat06("overview", viewerA), 200), []);
+  await expect(sat06("overview", sat06Manager), 401, 403);
+  await expect(sat06("overview"), 401, 403, 404);
+  phase = "SAT-06-R04 · paginação sem perda";
+  sql(`insert into satisfaction.researches(unit_id,name,competence)
+    select '${unitB}', 'R04 ' || i, '2386-01-01' from generate_series(1,101) i`);
+  const filter = { p_unit: unitB, p_competence: "2386-01-25" };
+  const firstPage = await expect(sat06("overview", global, filter), 200);
+  assert.equal(firstPage.length, 100);
+  assert.ok(firstPage.every(row => row.has_more && !row.forms && !row.valid && !row.provisional));
+  const lastPage = await expect(sat06("overview", global, { ...filter, p_after: firstPage.at(-1).id }), 200);
+  assert.equal(lastPage.length, 1);
+  assert.ok(lastPage[0].id > firstPage.at(-1).id && !lastPage[0].has_more);
+  assert.equal(new Set([...firstPage, ...lastPage].map(row => row.id)).size, 101);
+  console.log("PASS SAT-06-R04: paridade por pesquisa, mutações, paginação, escopos e revogação.");
+  await expect(sat06("units", sat06Manager), 401, 403);
+  await expect(sat06("units"), 401, 403, 404);
+  console.log("PASS SAT-06: ACLs, Manager, Viewer, administrador global sem Manager, setor, duas unidades, histórico inativo, revogação e logout.");
   console.log("PASS SAT-04 R01: autoria manual, revisão de outro titular, perfil inativo e lote esvaziado.");
   console.log("PASS SAT-04: Auth, escopos, privilégios, integridade, autoria, concorrência e publicação.");
 } catch (error) {

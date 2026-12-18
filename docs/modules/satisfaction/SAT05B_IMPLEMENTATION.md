@@ -1,6 +1,6 @@
 # SAT-05B — Aceite, implementação e evidências
 
-**Atualizado em 15/12/2026 · Candidata em validação · DEV pessoal e CI descartável · PROD NO-GO**
+**Atualizado em 17/12/2026 · Integrada pela PR #150 (`b802f9a`) com homologação sintética aceita · DEV pessoal e CI descartável · PROD NO-GO**
 
 ## Aceite do mantenedor e baseline
 
@@ -214,3 +214,11 @@ Uma releitura após desfazer a primeira recuperação pode preencher o mesmo for
 6. Desabilite o perfil, coloque os logins fixos em `NOLOGIN`, encerre as sessões técnicas do ensaio e exclua apenas as fixtures inventariadas. Registre a revisão do mantenedor na PR #150.
 
 A capacidade segue dividida por teto. O maior arquivo sintético medido na custódia foi de 67.108.863 bytes. O maior multipart medido na jornada integrada teve 94.373.026 bytes, com nove PDFs. A pré-validação testou 1.000 páginas e a rejeição de 1.001, sem demonstrar o processamento OMR integral de 1.000 páginas. As corridas comprovam invariantes com duas conexões técnicas. Vazão sustentada, múltiplos uploads com OMR simultâneo e impacto prolongado nos outros módulos exigem ensaio de carga. Mantêm-se a inferência residual de existência por deduplicação e os limites de revogação de streams em curso. **PROD NO-GO.**
+
+## SAT-06-R05
+
+A [migration de ingresso](../../../supabase/migrations/20261218140000_sat06_ingress_metadata.sql) vincula o JSON canônico do cabeçalho `X-Sat-Metadata` (UTF-8 em Base64) à abertura. O corpo multipart continua limitado a 95.000.000 bytes. FastAPI verifica todos os ordinais e páginas reais antes do primeiro selo. O selo registra referências, e a confirmação grava `disposition=reference` antes do job. A promoção preserva tentativas e pula a publicação de votos dessas páginas. O recibo do titular inclui os metadados.
+
+A [migration de exclusão](../../../supabase/migrations/20261218150000_sat06_research_deletion.sql) implementa [D-SAT-03](CONTRACT.md#exclusão-definitiva-da-pesquisa). Identity encaminha somente DELETE em lote na raiz dos dois buckets privados. RLS restringe `storage.object.delete_many` ao UUID, versão, bucket e chave inventariados, com sessão humana e autorização vigentes. No Storage file v1.72.1 fixado, a transação de remoção espera o backend apagar a versão e seu arquivo auxiliar. O encerramento consulta novamente o catálogo. Instâncias divergentes interrompem o fluxo.
+
+Para indício de POST incompleto ou objeto esperado sem catálogo, esgote primeiro as remoções pela SPA. No DEV pessoal, em janela sem tráfego, o operador segue as [precauções da reconciliação](../audit/EXCLUSAO_DEFINITIVA.md#reconciliação-excepcional-no-dev-pessoal) e executa `python3 scripts/audit-delete/reconcile-local.py --research UUID_DA_PESQUISA`. Confira alvo e contagem antes de acrescentar `--apply`. Só as chaves congeladas são elegíveis. O manipulador nativo do Storage remove versões órfãs. A reinspeção sem resíduos libera a retomada pela SPA. Não há garantia sobre cópias externas nem sobre perda de catálogo sem indício.

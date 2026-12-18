@@ -1,12 +1,12 @@
 # Pesquisa de Satisfação — contrato de integração
 
-O mantenedor aprovou a SAT-01 e homologou a SAT-02 em 11/12/2026. A prova foi integrada pela [PR #145](https://github.com/bernardowillian/Gaucha-Gestao/pull/145) para dados sintéticos no DEV pessoal e na CI descartável. As decisões de produto constam no [Registro de Decisões](../../planning/DECISION_REGISTER.md#pesquisa-de-satisfação--decisões-da-sat-01). A [SAT-03](SAT03_INCORPORATION.md) foi aprovada e integrada pela [PR #146](https://github.com/bernardowillian/Gaucha-Gestao/pull/146). A [candidata SAT-04](SAT04_POSTGRESQL.md) implementa a fundação PostgreSQL para validação sintética. **PROD NO-GO.**
+O mantenedor aprovou a SAT-01 e homologou a SAT-02 em 11/12/2026. A prova foi integrada pela [PR #145](https://github.com/bernardowillian/Gaucha-Gestao/pull/145) para dados sintéticos no DEV pessoal e na CI descartável. As decisões de produto constam no [Registro de Decisões](../../planning/DECISION_REGISTER.md#pesquisa-de-satisfação--decisões-da-sat-01). A [SAT-03](SAT03_INCORPORATION.md) foi aprovada e integrada pela [PR #146](https://github.com/bernardowillian/Gaucha-Gestao/pull/146). A [SAT-04](SAT04_POSTGRESQL.md) foi integrada pela [PR #147](https://github.com/bernardowillian/Gaucha-Gestao/pull/147). A [PR #150](https://github.com/bernardowillian/Gaucha-Gestao/pull/150) integrou a fundação SAT-05B no SHA `b802f9a6f4dd3b41029b9337740441668efc19ba`, com homologação sintética registrada no aceite da PR. A [SAT-06](SAT06_NATIVE_FRONTEND.md) foi rejeitada na primeira homologação visual e operacional em 17/12/2026. A [R03](SAT06_PARIDADE.md) incorporou o frontend original após as reprovações e aguarda nova homologação; o aceite visual de `1d088c5` cobre somente o ajuste da tela inicial descrito no [roadmap central](ROADMAP.md#controle-dos-ajustes-e-aceites-da-homologação-sat-06). O estado consolidado e as pendências ficam no [ROADMAP.md](ROADMAP.md). **PROD NO-GO.**
 
 ## Arquitetura aprovada e desenho por etapa
 
 Pesquisa de Satisfação fica em **Qualidade** na SPA da Gaúcha Gestão. Reutiliza identidade, sessão, navegação, Design System Elo e unidades do Core. O módulo é proprietário dos seus dados, evidências e processamento. O Core mantém identidade, organização, catálogo de papéis, grants e auditoria sistêmica. A direção de dependência segue [ADR-001](../../decisions/ADR-001-modular-monolith.md), [ADR-002](../../decisions/ADR-002-core-and-module-ownership.md) e [ADR-005](../../decisions/ADR-005-core-authorization.md).
 
-- `apps/web/src/modules/satisfaction/` contém as funções testáveis de apresentação da SAT-03. A integração com Elo, navegação e jornadas pertence à SAT-06. A prova SAT-02 usa API local.
+- `apps/web/src/modules/satisfaction/` contém as funções de apresentação da SAT-03 e as jornadas SAT-06 integradas ao shell Elo e à sessão GG-05B. A prova SAT-02 usa API local.
 - [`apps/satisfaction/`](../../../apps/satisfaction/) contém a API de prova e o pacote de domínio exercitado de forma isolada. O FastAPI opera com RPC/REST e JWT do titular. Um worker especializado, com autorização técnica para os jobs reservados e seus objetos, exige desenho e aceite próprio.
 - [`supabase/migrations/`](../../../supabase/migrations/) é o ledger PostgreSQL. Manter as revisões Alembic 0001–0013 como referência da distribuição legada. A SAT-04 adapta o modelo, os locks, as FKs compostas, a numeração de lote e os instantes UTC.
 - Frontend e API poderão usar a mesma origem corporativa. O worker interno processará PDFs fora das transações de reserva e gravação. A proposta inicial usa PostgreSQL para estado e reserva da fila, com retentativa, idempotência e proteção contra conclusão de tentativa vencida. A expansão depende de carga medida.
@@ -26,7 +26,7 @@ Pesquisa de Satisfação fica em **Qualidade** na SPA da Gaúcha Gestão. Reutil
 - Duas RPCs no schema `public` têm `EXECUTE` somente para `authenticated`. `satisfaction_probe_executor` é o proprietário das funções, sem login, herança administrativa ou `BYPASSRLS`. As tabelas têm proprietário de migração distinto. O executor recebe apenas leitura da prova, atualização de valor/versão, inserção da mudança sem colunas de autoria e dois helpers Core delimitados. As funções usam `SECURITY DEFINER`, `search_path` vazio e nomes qualificados.
 - A mutação reserva a linha no escopo do escritor, reavalia as políticas ao gravar, exige a versão esperada e grava a alteração com autoria padrão `auth.uid()` na mesma transação. As relações com unidade e perfil têm FK. O teste controla uma revogação concorrente enquanto a requisição espera um lock. Contagens vêm apenas dos itens autorizados da resposta sintética, limitada a 100 itens.
 - PostgREST administra seu pool. O processo Python mantém conexões HTTP sem selecionar papel SQL ou reter autoridade de uma requisição para a próxima. O teste alterna titulares e verifica uma operação válida após negação e rollback. Qualquer pool SQL direto futuro exigirá prova própria.
-- O Platform Administrator genérico não ganha grants automáticos nesta prova. O caso positivo usa uma atribuição separada e explícita a Satisfaction Manager global. Provisionamento ou administração do Core mantém as regras existentes.
+- O Platform Administrator genérico não ganha grants automáticos nesta prova. Na SAT-02 original o caso positivo usava Satisfaction Manager global adicional. Desde a R02, apenas a fixture concede um papel temporário de prova. Provisionamento ou administração do Core mantém as regras existentes.
 
 ### Rotas da prova no DEV
 
@@ -37,7 +37,11 @@ Pesquisa de Satisfação fica em **Qualidade** na SPA da Gaúcha Gestão. Reutil
 | `PATCH /{id}` | Recebe `score` de 0 a 100 e `version`, grava nova versão e trilha. Conflito de versão responde `409`. |
 | `GET /{id}/document` | PDF privado da pesquisa após autorização RPC e nova autorização no Storage. Teto de 64 KiB. |
 
-As estruturas `probe_researches` e `probe_changes` são experimentais. As duas unidades e os registros pertencem à fixture e ficam no banco durante o ensaio. O catálogo contém `satisfaction_manager` e `satisfaction_viewer`, com `satisfaction.probe.read` e, para Manager, `satisfaction.probe.update`. A migration não cria perfis, unidades, documentos nem atribuições de usuários.
+As estruturas `probe_researches` e `probe_changes` são experimentais. As duas unidades e os registros pertencem à fixture e ficam no banco durante o ensaio. O catálogo inicial da SAT-02 vinculava `satisfaction_manager` e `satisfaction_viewer` a `satisfaction.probe.read` e, para Manager, `satisfaction.probe.update`. A migration não cria perfis, unidades, documentos nem atribuições de usuários.
+
+### Composição vigente desde a decisão de 16/12/2026
+
+A [R02](SAT06_NATIVE_FRONTEND.md#sat-06-r02--autoridade-global) separa os vínculos experimentais dos papéis de produto. Manager tem as nove capacidades operacionais e Viewer somente a leitura. O Platform Administrator possui todas as nove em escopo global por sua própria atribuição. A [prova SAT-02](../../../tests/integration/sat02.mjs) cria e remove seus dois papéis exclusivos por execução. A decisão não antecipa funcionalidades de etapas futuras.
 
 ### Matriz de produto aprovada
 
@@ -84,9 +88,9 @@ A análise SAT-01 inventariou 68 operações do legado. O mapa abaixo aponta os 
 | --- | --- |
 | SAT-02 — fronteira | Integrada, homologada e aprovada. Matriz sintética Auth/PostgreSQL/Storage no DEV e na CI. |
 | SAT-03 — incorporação controlada | Aprovada e integrada, com paridade sintética, proveniência, CI e auditoria Python. |
-| SAT-04 — fundação do domínio PostgreSQL | Contrato de pesquisa, lotes, documentos, páginas, formulários, votos, comentários e histórico, em [candidata para homologação sintética](SAT04_POSTGRESQL.md), com [critérios de aceite](SAT03_INCORPORATION.md#critérios-para-sat-04). |
-| SAT-05 — PDFs, fila e processamento OMR | [Aceite e checkpoint SAT-05B](SAT05B_IMPLEMENTATION.md). O aceite funcional exige limites efetivos confirmados, fila retomável, complementação, paridade OMR sintética e preservação das decisões humanas. |
-| SAT-06 — frontend nativo e jornadas operacionais | Navegação Qualidade, Elo, filtros, revisão, comentários, recuperação e acessibilidade com aceite de operador e leitor. |
+| SAT-04 — fundação do domínio PostgreSQL | Integrada pela [PR #147](https://github.com/bernardowillian/Gaucha-Gestao/pull/147); [contrato e modelo](SAT04_POSTGRESQL.md) e [critérios de aceite](SAT03_INCORPORATION.md#critérios-para-sat-04) preservados. |
+| SAT-05 — PDFs, fila e processamento OMR | [Proposta SAT-05A](SAT05A_SECURITY_PROPOSAL.md) aprovada e absorvida pela [implementação SAT-05B](SAT05B_IMPLEMENTATION.md), integrada pela PR #150 com homologação sintética aceita. O aceite funcional exige limites efetivos confirmados, fila retomável, complementação, paridade OMR sintética e preservação das decisões humanas. |
+| SAT-06 — frontend nativo e jornadas operacionais | [Interface nativa e contratos complementares](SAT06_NATIVE_FRONTEND.md) e [matriz R03](SAT06_PARIDADE.md) em homologação; frontend original incorporado após as reprovações visuais e aceite visual parcial em `1d088c5`. Acompanhamento no [ROADMAP.md](ROADMAP.md). |
 | SAT-07 — migração das pesquisas históricas | ZIP v1/v2 sintético, recibo, remapeamento e zero divergência inexplicada. |
 | SAT-08 — arquivamento, restauração e continuidade | Política aceita, custódia, restauração por hash e ensaio independente GG-02/GG-03. |
 | SAT-09 — homologação integral | Jornada no notebook, teste de campo autorizado, revisão de segurança e critérios de capacidade e liberação aplicáveis. |
@@ -94,3 +98,15 @@ A análise SAT-01 inventariou 68 operações do legado. O mapa abaixo aponta os 
 | SAT-11 — exportações Excel, PDF e evoluções | Definir formatos e validar fidelidade, autorização e escopo. |
 
 A paridade da exclusão de lote no Chromium/Windows e a homologação estatística independente do OMR ainda exigem evidências próprias. Consulte os [resultados e limites](VALIDATION.md).
+
+## Exclusão definitiva da pesquisa
+
+Decisão D-SAT-03 de 18/12/2026, aprovada pelo mantenedor na [Issue #152](https://github.com/bernardowillian/Gaucha-Gestao/issues/152).
+
+1. A exclusão abrange o cadastro, lotes, documentos, páginas, formulários, votos, comentários, revisões, recuperações, resultados, processamento e arquivos exclusivos. Preserva Core, usuários, outras pesquisas, vínculos ativos externos, backups conforme a política vigente, auditoria administrativa e recibo independente. O recibo registra UUID da pesquisa, unidade, atores, datas, quantidades e resultado sem reproduzir conteúdo.
+2. Hashes e reservas só são liberados após comprovar ausência física e exclusividade. Um PDF duplicado não dá autoridade sobre o original de outra pesquisa. Depois da limpeza, o mesmo PDF pode ser importado novamente.
+3. Satisfaction Manager global ou da unidade e Platform Administrator global usam `satisfaction.research.manage` com sessão humana vigente. Cada etapa revalida o escopo. Viewer, perfil inativo e escopo alheio recebem a mesma negativa de um alvo indisponível.
+4. Pesquisas abertas, concluídas ou com pendências são elegíveis. Ingresso, transferência ou processamento ativo bloqueiam a confirmação. A confirmação cancela filas e invalida leases vencidos, bloqueando novas escritas e publicação tardia.
+5. A prévia vem do banco. Mudança do conjunto exige nova conferência. A confirmação exige a frase exata `excluir pesquisa`.
+6. Congelamento, inventário e evento inicial são atômicos. O Storage remove as instâncias autorizadas. Ausência verificada, limpeza relacional, liberação dos hashes e recibo final precedem o sucesso. Uma falha mantém a operação pendente para retomada idempotente.
+7. O desenvolvimento e os ensaios sintéticos ficam no DEV pessoal e CI descartável. Permanecem fora do escopo a exclusão avulsa de lote ou documento, o uso de dados reais e a implantação. SAT-07 bloqueada e PROD NO-GO.

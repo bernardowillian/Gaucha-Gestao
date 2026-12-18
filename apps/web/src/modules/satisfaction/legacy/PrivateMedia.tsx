@@ -1,0 +1,125 @@
+import { useEffect, useState } from 'react'
+import { fetchPrivateObject } from '../../../core/auth/privateStorage'
+import { rpc } from '../api'
+import { EvidenceCrop } from './EvidenceCrop'
+
+async function original(id: string, signal: AbortSignal) {
+  const key = id + '.pdf'
+  const { allowed } = await rpc('sat05_progress', { p_bucket: 'satisfaction-originals', p_key: key }, signal)
+  if (!allowed) throw new Error('Original indisponível.')
+  const response = await fetchPrivateObject('satisfaction-originals', key, signal)
+  if (!response.ok) throw new Error('Original indisponível.')
+  return response.blob()
+}
+
+// A página é rasterizada no cliente e nunca enviada a um renderizador externo.
+async function render(id: string, page: number, signal: AbortSignal) {
+  const [blob, pdf, worker] = await Promise.all([
+    original(id, signal),
+    import('pdfjs-dist'),
+    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+  ])
+  signal.throwIfAborted()
+  pdf.GlobalWorkerOptions.workerSrc = worker.default
+  const task = pdf.getDocument({ data: await blob.arrayBuffer() })
+  const stop = () => {
+    void task.destroy()
+  }
+  signal.addEventListener('abort', stop, { once: true })
+  try {
+    const sheet = await (await task.promise).getPage(page)
+    const size = sheet.getViewport({ scale: 1 })
+    const viewport = sheet.getViewport({ scale: Math.min(2, 3200 / Math.max(size.width, size.height)) })
+    const canvas = document.createElement('canvas')
+    canvas.width = viewport.width
+    canvas.height = viewport.height
+    await sheet.render({ canvas, viewport }).promise
+    return await new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject())))
+  } finally {
+    signal.removeEventListener('abort', stop)
+    await task.destroy()
+  }
+}
+
+async function evidence(form: string, indicator: string, signal: AbortSignal) {
+  const f = await rpc('sat04_form', { p_form: form }, signal)
+  if (!f?.document_id || !f.page_number) return
+  const items = await rpc(
+    'sat06_evidence',
+    { p_research: f.research_id, p_document: f.document_id, p_page: f.page_number },
+    signal,
+  )
+  const match = items
+    .filter((e) =>
+      indicator === 'comment' ? e.kind === 'comment' : e.kind === 'answer' && e.indicator === indicator,
+    )
+    .sort((a, b) => b.recorded_at.localeCompare(a.recorded_at))[0]
+  if (!match) return
+  const response = await fetchPrivateObject('satisfaction-evidence', match.object_key, signal)
+  if (response.ok) return response.blob()
+}
+
+export function useMedia(id: string, selector: number | string) {
+  const key = id + '/' + selector
+  const [result, setResult] = useState<{ key: string; url?: string }>()
+  useEffect(() => {
+    const controller = new AbortController()
+    const signal = controller.signal
+    let url: string | undefined
+    const load = typeof selector === 'number' ? render(id, selector, signal) : evidence(id, selector, signal)
+    void load
+      .then((blob) => {
+        if (signal.aborted) return
+        url = blob && URL.createObjectURL(blob)
+        setResult({ key, url })
+      })
+      .catch(() => {
+        if (!signal.aborted) setResult({ key })
+      })
+    return () => {
+      controller.abort()
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [id, selector, key])
+  return result?.key === key ? result : undefined
+}
+
+export function PrivateCrop({ id, selector, alt }: { id: string; selector: string | number; alt: string }) {
+  const media = useMedia(id, selector)
+  return media ? (
+    <EvidenceCrop src={media.url ?? null} alt={alt} unavailable="Recorte indisponível." />
+  ) : (
+    <p role="status">Carregando imagem…</p>
+  )
+}
+
+export function PdfLink({ id }: { id: string }) {
+  const [url, setUrl] = useState('')
+  const [failed, setFailed] = useState(false)
+  const [load, setLoad] = useState(false)
+  useEffect(() => {
+    if (!load) return
+    const controller = new AbortController()
+    let object: string | undefined
+    void original(id, controller.signal)
+      .then((blob) => {
+        if (!controller.signal.aborted) setUrl((object = URL.createObjectURL(blob)))
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true)
+      })
+    return () => {
+      controller.abort()
+      if (object) URL.revokeObjectURL(object)
+    }
+  }, [id, load])
+  return url ? (
+    <a className="button button-secondary" href={url} target="_blank" rel="noopener">
+      Abrir PDF original
+    </a>
+  ) : (
+    <button className="button button-secondary" disabled={load} onClick={() => setLoad(true)}>
+      {failed ? 'PDF indisponível' : load ? 'Carregando…' : 'Visualizar PDF'}
+    </button>
+  )
+}

@@ -12,6 +12,10 @@ Fontes: [conclusão factual da Qualidade](../history/modules/audit/QUALITY_COMPL
 
 Explicitar as decisões mínimas da fundação antes de ampliar os domínios. Não superprojetar: resolver cada gate na profundidade necessária para Auditoria e módulos próximos.
 
+## Critério transversal de aceite · 16/12/2026
+
+Para qualquer novo módulo ou ampliação, confira a [cobertura global](AUTHORIZATION.md#cobertura-institucional-global) no diff, no catálogo migrado e na CI. Exija operação do Platform Administrator sem papel adicional em duas unidades, delegação e revogação pelo Core, escopos negativos e proteção das autoridades especiais. A ausência de uma capacidade operacional bloqueia o aceite.
+
 ## Gate 1 — Runtime e topologia de implantação
 
 **DECIDIDO COMO ARQUITETURA:** host único escolhido [ThinkStation C30](../decisions/ADR-008-production-host-thinkstation-c30.md), Ubuntu Server LTS bare metal, Docker Engine/Compose, Cloudflare DNS/WAF/Tunnel, React estático via Workers, deploy controlado e disponibilidade de host único aceita na v1.

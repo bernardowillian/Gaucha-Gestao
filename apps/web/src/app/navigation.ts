@@ -13,7 +13,7 @@ export const groupDescriptions: Partial<
   Record<(typeof groups)[number], string>
 > = {
   Qualidade:
-    "Auditorias do checklist geral e o ciclo das ações corretivas, da execução à verificação de eficácia.",
+    "Auditorias, ações corretivas e Pesquisa de Satisfação.",
   Custos: "Consumo valorizado por unidade e competência, com a Curva ABC do ERP e a calculada.",
   Administrativo:
     "Organize as atividades administrativas da empresa, consulte agendas, acompanhe solicitações e acesse os serviços internos em um só lugar.",
@@ -83,6 +83,16 @@ export const destinations: Destination[] = [
     group: "Qualidade",
     permissions: ["action_plan.read", "action_plan.execute"],
     scope: "any",
+    nested: true,
+  },
+  {
+    path: "/satisfaction",
+    label: "Pesquisa de Satisfação",
+    description: "Pesquisas, resultados e conferência de formulários por unidade.",
+    icon: "audit",
+    group: "Qualidade",
+    permissions: ["satisfaction.research.read"],
+    scope: "unit",
     nested: true,
   },
   {

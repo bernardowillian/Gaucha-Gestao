@@ -1,9 +1,12 @@
 """Entrada de uploads SAT-05 com autenticação do titular em cada RPC."""
 
 import asyncio
+import base64
 import hashlib
+import json
 import os
 import tempfile
+import unicodedata
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
@@ -71,6 +74,23 @@ async def rpc(request: Request, token: str, operation: str, payload: dict):
             headers={"Authorization": f"Bearer {token}"},
         )
         if response.status_code in (401, 403, 409, 429):
+            if operation == "sat05_begin":
+                # Um PT409 de abertura existente/vencida nunca prova ausência.
+                error = response.json()
+                if isinstance(error, dict) and (
+                    (response.status_code == 401 and error.get("code") in ("PGRST301", "PGRST303"))
+                    or (response.status_code == 403 and error.get("code") == "42501")
+                    or (response.status_code == 429 and error.get("code") == "PT429")
+                    or (
+                        response.status_code == 409
+                        and error.get("code") == "PT409"
+                        and error.get("message") == "Pesquisa ou lote alterado"
+                    )
+                ):
+                    raise HTTPException(
+                        response.status_code,
+                        {"code": "sat05_begin_rejected", "request_id": payload["p_request"]},
+                    )
             raise HTTPException(response.status_code, "Operação de ingestão indisponível.")
         response.raise_for_status()
         return response.json()
@@ -178,6 +198,57 @@ async def upload_file(request, token, operation, ordinal, pdf, pages):
     return {"ordinal": ordinal, "status": "confirmed", "document_id": confirmed}
 
 
+def upload_metadata(encoded, complement=False):
+    if encoded is None:
+        return {}
+    try:
+        if len(encoded) > 7500:
+            raise ValueError
+        data = json.loads(base64.b64decode(encoded, validate=True).decode("utf-8"))
+        if not isinstance(data, dict) or data.keys() - {
+            "expected_sheets",
+            "batch_name",
+            "reference_pages",
+        }:
+            raise ValueError
+        if complement and data.keys() - {"reference_pages"}:
+            raise ValueError
+        if "expected_sheets" in data:
+            expected = data["expected_sheets"]
+            if type(expected) is not int or not 1 <= expected <= 10000:
+                raise ValueError
+        if "batch_name" in data:
+            if not isinstance(data["batch_name"], str):
+                raise ValueError
+            name = unicodedata.normalize("NFC", " ".join(data["batch_name"].split()))
+            if not name or len(name) > 120 or not name.isprintable():
+                raise ValueError
+            data["batch_name"] = name
+        refs = data.get("reference_pages", {})
+        if not isinstance(refs, dict):
+            raise ValueError
+        for key, pages in refs.items():
+            if (
+                key != str(int(key))
+                or not 1 <= int(key) <= 40
+                or not isinstance(pages, list)
+                or not pages
+            ):
+                raise ValueError
+            if any(type(n) is not int or not 1 <= n <= MAX_PAGES for n in pages) or len(
+                set(pages)
+            ) != len(pages):
+                raise ValueError
+            pages.sort()
+        if sum(map(len, refs.values())) > MAX_PAGES:
+            raise ValueError
+        if not refs:
+            data.pop("reference_pages", None)
+        return data
+    except ValueError, RecursionError:
+        raise HTTPException(422, "Metadados inválidos.") from None
+
+
 @app.post("/api/satisfaction/v1/researches/{research_id}/uploads")
 async def upload(
     request: Request,
@@ -188,6 +259,7 @@ async def upload(
     batch_version: Annotated[int | None, Header(alias="X-Batch-Version", ge=1)] = None,
 ):
     token = bearer(request.headers.get("authorization"))
+    metadata = upload_metadata(request.headers.get("x-sat-metadata"), batch_id is not None)
     opened = await rpc(
         request,
         token,
@@ -198,6 +270,7 @@ async def upload(
             "p_request": str(request_id),
             "p_batch": str(batch_id) if batch_id else None,
             "p_batch_version": batch_version,
+            "p_metadata": metadata,
         },
     )
     if not isinstance(opened, list) or len(opened) != 1:
@@ -226,10 +299,15 @@ async def upload(
                 page_counts.append(pages)
             if sum(page_counts) > MAX_PAGES:
                 raise HTTPException(413, "Quantidade de páginas acima do limite.")
+            for key, refs in metadata.get("reference_pages", {}).items():
+                if int(key) > len(files) or max(refs) > page_counts[int(key) - 1]:
+                    raise HTTPException(
+                        422, {"code": "sat05_begin_rejected", "request_id": str(request_id)}
+                    )
             outcomes = []
             for ordinal, (file, pages) in enumerate(zip(files, page_counts, strict=True), start=1):
                 outcomes.append(await upload_file(request, token, operation, ordinal, file, pages))
-            return {"operation_id": str(operation), "files": outcomes}
+            result = {"operation_id": str(operation), "files": outcomes}
     except UploadError as error:
         raise HTTPException(error.status, str(error)) from None
     except TimeoutError:
@@ -242,5 +320,10 @@ async def upload(
                 request, token, "sat05_confirm", {"p_operation": str(operation), "p_file": None}
             )
         except HTTPException:
-            # A abertura continua debitada até vencer e pode exigir reconciliação.
-            pass
+            # Não entregar sucesso terminal sem confirmação de encerramento.
+            closed = False
+        else:
+            closed = True
+    if not closed:
+        raise HTTPException(503, "Encerramento pendente de reconciliação.")
+    return result

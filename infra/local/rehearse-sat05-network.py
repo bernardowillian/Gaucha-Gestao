@@ -64,6 +64,9 @@ def main():
     compose = ["docker", "compose", "-p", project, "--env-file", str(credentials), "--env-file", str(runtime),
                "-f", str(HERE / "compose.yaml"), "-f", str(HERE / "compose.identity.yaml"),
                "-f", str(HERE / "compose.sat05.yaml"), "--profile", "sat05"]
+    # A prova de navegador usa apenas a chave pública do mesmo Compose.
+    anon_line = next(line for line in credentials.read_text().splitlines() if line.startswith("ANON_KEY="))
+    passwords["anon"] = anon_line.partition("=")[2]
     try:
         run(compose + ["config", "--quiet"])
         run(compose + ["up", "-d", "--build", "--wait", "--wait-timeout", "150", "db", "kong",

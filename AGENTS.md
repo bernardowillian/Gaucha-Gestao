@@ -53,6 +53,10 @@ Hierarquia de decisão: **pedido/brief atual autorizado** → **ADRs aceitos** �
 - A UI não é fronteira confiável. Login/sessão não garante permissão; **RLS, grants e RPCs no PostgreSQL** aplicam a autorização por papel, unidade e setor ([ADR-005](docs/decisions/ADR-005-core-authorization.md)).
 - Somente adicionar bibliotecas, serviços, filas e abstrações quando houver necessidade comprovada e decisão apropriada. Aplicar **KISS, DRY e YAGNI**.
 
+### Autoridade operacional global · decisão permanente de 16/12/2026
+
+O Platform Administrator é o perfil administrativo máximo da aplicação. Nenhum módulo novo ou ampliação de capacidades operacionais está concluído sem incluir explicitamente em `platform_administrator` todas as capacidades humanas de gestão, globais em todas as unidades e setores, inclusive delegação e revogação normais do Core. Aplique a [revisão do ADR-005](docs/decisions/ADR-005-core-authorization.md) na implementação, revisão e aceite. Comprove a cobertura em [testes do Core](tests/database.test.ts), operações reais em duas unidades, delegação e negativas do módulo. Mantenha isoladas as provas experimentais, as autoridades técnicas e a identidade privilegiada. Preserve RLS, auditoria e invariantes de negócio.
+
 ## 3. Segurança, dados e execução
 
 - **Negação por padrão** e menor privilégio. Validar entradas, escopos e transições no backend/banco, não somente no React.
