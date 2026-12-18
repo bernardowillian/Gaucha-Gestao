@@ -1,4 +1,4 @@
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Isolation } from "./Isolation"
 import { useEffect, useRef, useState } from 'react'
 import { isUuid } from '../api'
@@ -18,7 +18,7 @@ function activeLocation() { return window.location.hash.slice(1) }
 function isId(id: string | null | undefined): id is string { return !!id && isUuid(id) }
 
 export default function App() {
-  const [deletionNotice, setDeletionNotice] = useState<string>()
+  const navigate = useNavigate()
   const [location, setLocation] = useState(activeLocation)
   const route = useLocation()
   useEffect(() => { setLocation(activeLocation()) }, [route])
@@ -54,7 +54,6 @@ export default function App() {
       const next = activeLocation()
       const nextPath = next.split('?')[0]
       setLocation(next)
-      setDeletionNotice(previous => unitHref(previous ?? '', 'pesquisas').slice(1) === nextPath ? previous : undefined)
       if (path.current !== nextPath) {
         path.current = nextPath
         requestAnimationFrame(() => {
@@ -80,11 +79,10 @@ export default function App() {
       {redirect ? null : batchRoute ? <LegacyBatch id={batch} tab={legacyTab} params={params} />
         : campaignId ? <CampaignWorkspace key={campaignId} id={campaignId} tab={tab ?? 'visao-geral'} params={params}
           onDeleted={unitId => {
-            setDeletionNotice(unitId)
-            window.location.replace(unitHref(unitId, 'pesquisas'))
+            navigate({ hash: unitHref(unitId, 'pesquisas') }, { replace: true, state: { deletedUnit: unitId } })
           }} />
         : unitId ? <UnitWorkspace key={unitId} id={unitId} tab={tab ?? 'resumo'} params={params}
-          deleted={String(deletionNotice) === unitId && tab === 'pesquisas'} />
+          deleted={route.state?.deletedUnit === unitId && tab === 'pesquisas'} />
         : section === 'unidades' && recordId ? <ErrorState message="Unidade não encontrada." />
         : demo ? <Dashboard demo /> : <Registry params={params} location={id} />}
     </div>

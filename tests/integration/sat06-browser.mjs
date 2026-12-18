@@ -202,6 +202,8 @@ try {
   await manager.getByRole("heading", { name: "Enviar PDFs" }).waitFor();
   const file = { name: "SAT-06 Sintética.pdf", mimeType: "application/pdf", buffer: pdf };
   await manager.getByLabel("Arquivos PDF").setInputFiles(file);
+  await manager.getByLabel("Nome do lote", { exact: true }).fill("Lote Único");
+  await manager.getByLabel("Folhas físicas esperadas").fill("96");
   const uploads = "**/api/satisfaction/v1/researches/*/uploads";
   const receipt = "**/rest/v1/rpc/sat06_upload_receipt";
   // Simula a versão obsoleta no fio. A rejeição e a verificação de chave são reais.
@@ -257,6 +259,8 @@ try {
   await manager.getByText("Arquivo 1 · PDF duplicado").waitFor();
   await manager.getByRole("cell", { name: /Processado/ }).first().waitFor({ timeout: 65000 });
   const [initialBatch] = await rpc("sat06_batches", bearer, { p_research: research });
+  assert.equal(initialBatch.name, "Lote Único");
+  assert.equal(initialBatch.expected_sheets, 96);
   phase = "conflito de lote e complementação";
   await manager.getByLabel("Destino").selectOption(initialBatch.id);
   await manager.route(uploads, async route => {
@@ -385,6 +389,28 @@ try {
       await revoke.waitFor({ state: "detached" });
       assert.deepEqual(await visible(), []);
     }
+    phase = "SAT-06-R05 · falha de Storage, retomada e recibo independente";
+    await admin.goto(origin + "/satisfaction#pesquisas/" + research + "/visao-geral");
+    await click(admin, "Excluir pesquisa");
+    const deletion = admin.getByRole("dialog", { name: "Excluir pesquisa definitivamente?" });
+    await deletion.getByLabel(/Digite “excluir pesquisa”/).fill("excluir pesquisa");
+    await deletion.getByRole("checkbox").check();
+    await admin.route("**/storage/v1/object/satisfaction-*", route => route.request().method() === "DELETE"
+      ? route.abort() : route.continue());
+    await click(deletion, "Excluir pesquisa definitivamente");
+    await admin.getByRole("button", { name: "Retomar exclusão" }).waitFor();
+    const checkDeletion = () => rpc("sat06_delete_state", adminToken, { p_research: research });
+    assert.ok((await checkDeletion()).pending_files > 0);
+    await admin.unroute("**/storage/v1/object/satisfaction-*");
+    await admin.reload();
+    await click(admin, "Excluir pesquisa");
+    await click(admin, "Retomar exclusão");
+    await admin.getByText("Pesquisa excluída definitivamente.", { exact: true }).waitFor();
+    const finalState = await checkDeletion();
+    assert.equal(finalState.completed, true);
+    assert.equal(finalState.pending_files, 0);
+    assert.ok(finalState.receipt.counts.files > 1);
+    assert.deepEqual(await rpc("sat04_researches", adminToken, { p_research: research }), []);
     console.log("PASS SAT-06-R02: navegação global, duas unidades, delegação e revogação de Manager e Viewer pelo Core.");
   }
 

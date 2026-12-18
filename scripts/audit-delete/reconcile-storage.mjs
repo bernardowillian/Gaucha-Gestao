@@ -25,7 +25,7 @@ function drained() {
 }
 
 async function main() {
-  const { scopes, apply } = JSON.parse(fs.readFileSync(0, "utf8"));
+  const { scopes, apply, research } = JSON.parse(fs.readFileSync(0, "utf8"));
   const config = getConfig();
   assert.equal(config.storageBackendType, "file");
   assert.equal(config.tenantId, "stub");
@@ -37,8 +37,13 @@ async function main() {
     drained();
     const versions = new Map();
     for (const [bucket, prefix] of scopes) {
-      assert.ok(["audit-checklist-evidence", "audit-evidence-thumbnails", "action-plan-evidence"].includes(bucket));
-      assert.match(prefix, uuidKey);
+      if (research) {
+        assert.ok(["satisfaction-originals", "satisfaction-evidence"].includes(bucket));
+        assert.match(prefix, new RegExp("^" + uuid + (bucket === "satisfaction-originals" ? "[.]pdf$" : "[.]png$")));
+      } else {
+        assert.ok(["audit-checklist-evidence", "audit-evidence-thumbnails", "action-plan-evidence"].includes(bucket));
+        assert.match(prefix, uuidKey);
+      }
       const directory = path.join(root, bucket, prefix);
       // Mesmo diretórios ancestrais precisam estar dentro do volume aprovado.
       for (const parent of [root, path.join(root, bucket), directory]) {
@@ -46,14 +51,15 @@ async function main() {
       }
       if (!fs.existsSync(directory)) continue;
       async function walk(dir, depth) {
-        assert.ok(depth <= 5);
+        assert.ok(research ? depth === 0 : depth <= 5);
         for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
           const file = path.join(dir, entry.name);
           if (entry.isDirectory()) { await walk(file, depth + 1); continue; }
           assert.ok(entry.isFile());
           const name = path.relative(path.join(root, bucket), dir).split(path.sep).join("/");
           const suffix = name.slice(prefix.length + 1);
-          assert.match(suffix, bucket === "audit-evidence-thumbnails" ? thumbnail : uuidKey);
+          if (research) assert.equal(name, prefix);
+          else assert.match(suffix, bucket === "audit-evidence-thumbnails" ? thumbnail : uuidKey);
           const version = entry.name.replace(/\.info$/, "");
           assert.match(version, uuidKey);
           versions.set([bucket, name, version].join("|"), { bucketId: bucket, name, version });

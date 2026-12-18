@@ -82,6 +82,12 @@ type Contracts = {
   sat05_retry: number;
   sat05_cancel: number;
   sat05_decide_page: number;
+  sat06_delete_state: import("../../shared/storageDeletion").DeleteState & {
+    unit_id: string; state: "not_started" | "cleanup_pending" | "completed"; pending_files: number;
+  };
+  sat06_delete_preview: { preview_version: string; counts: Record<string, number>; processing: boolean };
+  sat06_begin_delete: void;
+  sat06_finish_delete: void;
   sat06_overview: OverviewRow[];
   sat06_units: Unit[];
   sat06_runtime: { enabled: boolean; unit_active: boolean }[];

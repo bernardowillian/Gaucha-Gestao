@@ -6,7 +6,7 @@ import { errorText, rpc, SAT_ROOT, SatisfactionError, type Batch, type Job, type
 import { formatNumber, formatTimestamp } from "./format";
 import { stateLabel } from "./model";
 import { History, OperationError, PageButtons, Result, useData, useOperation } from "./shared";
-import { completeFiles, OpeningRejected, MAX_MULTIPART, MAX_PDF, multipart, upload, uploadIntent, type UploadIntent, type UploadOutcome } from "./upload";
+import { completeFiles, OpeningRejected, MAX_MULTIPART, MAX_PDF, multipart, upload, uploadMetadata, uploadIntent, type UploadIntent, type UploadOutcome } from "./upload";
 
 function UploadPanel({ research, batches, refreshed }: { research: Research; batches: Batch[]; refreshed: () => void }) {
   const { session } = useAuth();
@@ -23,6 +23,9 @@ function UploadPanel({ research, batches, refreshed }: { research: Research; bat
   const [result, setResult] = useState<UploadOutcome>();
   const [receiptClear, setReceiptClear] = useState(false);
   const [batch, setBatch] = useState(pending?.batch?.id ?? "");
+  const [name, setName] = useState(pending?.metadata?.batch_name ?? "");
+  const [expected, setExpected] = useState(String(pending?.metadata?.expected_sheets ?? ""));
+  const [refs, setRefs] = useState<Record<number, string>>({});
   const [files, setFiles] = useState<File[]>([]);
   const [inputKey, setInputKey] = useState(0);
   const [progress, setProgress] = useState<number | null>(null);
@@ -53,14 +56,25 @@ function UploadPanel({ research, batches, refreshed }: { research: Research; bat
       const controller = new AbortController();
       abort.current = controller;
       try {
-        const opening = await uploadIntent(research, files, target, pending);
+        const fields = new FormData();
+        if (!batch && name.trim()) fields.set("batch_name", name);
+        if (!batch && expected) fields.set("expected_sheets", expected);
+        const pages: Record<string, number[]> = {};
+        for (const [key, text] of Object.entries(refs)) {
+          if (!text.trim()) continue;
+          if (!/^[1-9]\d*(\s*,\s*[1-9]\d*)*$/.test(text.trim()))
+            throw new SatisfactionError("Separe as páginas de referência por vírgulas.", "input");
+          pages[key] = text.split(",").map(Number);
+        }
+        fields.set("reference_pages", JSON.stringify(pages));
+        const opening = await uploadIntent(research, files, target, pending, pending?.metadata ?? uploadMetadata(fields, files.length));
         controller.signal.throwIfAborted();
         persist(opening);
         const outcome = await upload(opening, body, setProgress, controller.signal);
         setResult(outcome);
         if (outcome.files) {
           persist(undefined);
-          setFiles([]);
+          setFiles([]); setRefs({}); setExpected(""); setName("");
           setInputKey(n => n + 1);
         }
         refreshed();
@@ -86,7 +100,7 @@ function UploadPanel({ research, batches, refreshed }: { research: Research; bat
       if (rows.length === pending.count && completeFiles(confirmed, pending.count)) {
         setResult({ operation_id: pending.key, files: confirmed });
         persist(undefined);
-        setFiles([]);
+        setFiles([]); setRefs({}); setExpected(""); setName("");
         setInputKey(n => n + 1);
         refreshed();
       } else if (rows.length === 1 && rows[0].ordinal === null && rows[0].state === "unresolved") {
@@ -108,16 +122,23 @@ function UploadPanel({ research, batches, refreshed }: { research: Research; bat
       <option value="">Criar novo lote</option>
       {batches.map(row => <option key={row.id} value={row.id}>Complementar lote {row.number}</option>)}
     </select></label>
+    {!batch && <fieldset disabled={!!pending || op.busy}>
+      <label>Folhas físicas esperadas<input type="number" min="1" max="10000" value={expected} onChange={e => setExpected(e.target.value)}/></label>
+      <label>Nome do lote<input maxLength={120} value={name} onChange={e => setName(e.target.value)}/></label>
+    </fieldset>}
     <h3>2. Selecionar os documentos</h3>
     <div className="sat-drop" onDragOver={event => event.preventDefault()} onDrop={event => {
       event.preventDefault();
-      if (!op.busy) { setFiles(Array.from(event.dataTransfer.files)); setInputKey(key => key+1); }
+      if (!op.busy) { setRefs({}); setFiles(Array.from(event.dataTransfer.files)); setInputKey(key => key+1); }
     }}>
     <p>Arraste os PDFs para esta área ou selecione os arquivos.</p>
     <label>Arquivos PDF<input key={inputKey} type="file" multiple accept=".pdf,application/pdf" disabled={op.busy}
-      onChange={e => setFiles(Array.from(e.target.files ?? []))}/></label></div>
+      onChange={e => { setRefs({}); setFiles(Array.from(e.target.files ?? [])); }}/></label></div>
     {files.length > 0 && <p aria-live="polite">{files.length} arquivo(s) · {formatNumber(files.reduce((sum, file) => sum + file.size, 0))} bytes de PDF</p>}
-    {files.length > 0 && <ol aria-label="Documentos selecionados">{files.map((file,i) => <li className="sat-text" key={i}>{file.name} · {formatNumber(file.size)} bytes</li>)}</ol>}
+    {files.length > 0 && <ol aria-label="Documentos selecionados">{files.map((file,i) => <li className="sat-text" key={i}>{file.name} · {formatNumber(file.size)} bytes
+      <label>Páginas de referência de {file.name}<input placeholder="1, 3" disabled={!!pending || op.busy}
+        value={pending?.metadata?.reference_pages?.[i+1]?.join(", ") ?? refs[i+1] ?? ""}
+        onChange={e => setRefs({ ...refs, [i+1]: e.target.value })}/></label></li>)}</ol>}
     {op.busy && <label>{progress === 1 ? "Aguardando aceite do servidor" : "Enviando para o servidor"}
       <progress max={1} value={progress ?? undefined}/>
     </label>}
@@ -209,6 +230,7 @@ export function Digitization({ research, batches, refreshed }: { research: Resea
       <h2>Lotes importados</h2>
       <div className="sat-grid">{batches.map(b => <article key={b.id} className="card sat-section">
         <h3>Lote {b.number} · {b.name}</h3><Badge>{stateLabel(b.status)}</Badge>
+        <span>Folhas esperadas · {b.expected_sheets ?? "Não informado"}</span>
         <span>{b.pages_found} páginas · {b.errors} rejeitadas · {b.disregarded} desconsideradas</span>
         <span>{b.finalized_at ? "Conferência finalizada" : "Conferência em aberto"}</span>
         <Link to={root + "/audit?batch=" + b.id}>Conferir lote</Link>

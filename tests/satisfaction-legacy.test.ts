@@ -13,7 +13,7 @@ describe("SAT-06-R03 · fronteira do frontend original", () => {
       "cadastro-manual", "revisao", "comentarios", "relatorios", "conferencia"]);
   });
 
-  it("recusa exclusão, transferência e alteração de unidade sem chamar RPC", async () => {
+  it("recusa exclusão sem confirmação, transferência e alteração de unidade sem chamar RPC", async () => {
     vi.stubGlobal("location", { origin: "http://localhost" });
     try {
       for (const path of ["/campaigns/id", "/units/id/profile", "/imports/documents/id/transfer"]) {

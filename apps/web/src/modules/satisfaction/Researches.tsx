@@ -1,3 +1,5 @@
+import { Isolation } from "./legacy/Isolation";
+import { CampaignDeletion } from "./legacy/CampaignDeletion";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../core/auth/AuthProvider";
@@ -62,6 +64,8 @@ export function ResearchEditor({ units, close, saved }: {
 
 export function ResearchHome({ research, unit, reload }: { research: Research; unit: Unit; reload: () => void }) {
   const { can } = useAuth();
+  const navigate = useNavigate();
+  const [deleting, setDeleting] = useState(false);
   const [transition, setTransition] = useState<{ version: number; closing: boolean }>();
   const [pending, setPending] = useState(false);
   const [offset, setOffset] = useState(0);
@@ -73,6 +77,7 @@ export function ResearchHome({ research, unit, reload }: { research: Research; u
     <PageTitle title={research.name} description={unit.name + " · " + periodLabel(research.competence)}>
       <Badge>{closing ? "Em andamento" : "Concluída em " + formatTimestamp(research.closed_at)}</Badge>
         {manage && <>
+          <button onClick={() => setDeleting(true)}>Excluir pesquisa</button>
           <button onClick={() => { setPending(false); setTransition({ version: research.version, closing }); }}>{closing ? "Concluir pesquisa" : "Reabrir pesquisa"}</button>
         </>}
     </PageTitle>
@@ -83,6 +88,8 @@ export function ResearchHome({ research, unit, reload }: { research: Research; u
           next={events.length === 100 ? () => setOffset(offset + 100) : undefined}/>
       </>}</Result>
     </details>
+    {deleting && manage && <Isolation><CampaignDeletion id={research.id} onCancel={() => setDeleting(false)}
+      onPendingExit={() => navigate(SAT_ROOT + "/researches")} onDeleted={() => navigate(SAT_ROOT + "/researches")}/></Isolation>}
     {transition && manage && <Confirm
       title={transition.closing ? "Concluir pesquisa" : "Reabrir pesquisa"}
       description={pending ? "Existem pendências de processamento, conferência ou revisão. Confirme para concluir mesmo assim."

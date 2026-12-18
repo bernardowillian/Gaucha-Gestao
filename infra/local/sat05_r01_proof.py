@@ -317,11 +317,12 @@ class Proof:
         )
         self.sql(f"""
           begin;
+          insert into satisfaction_control.files(id,operation_id,ordinal,bytes,pages,sha256,original_name)
+            values ('{doc}','{operation}',1,5,1,sha256(convert_to('{doc}','UTF8')),'Sintético.pdf');
           insert into storage.objects(bucket_id,name,version,owner_id)
             values ('satisfaction-originals','{doc}.pdf','fixture','{self.actor}');
-          insert into satisfaction_control.files(id,operation_id,ordinal,bytes,pages,sha256,state,object_id,object_version,verified_at,original_name)
-            select '{doc}','{operation}',1,5,1,sha256(convert_to('{doc}','UTF8')),'verified',id,version,clock_timestamp(),'Sintético.pdf'
-            from storage.objects where bucket_id='satisfaction-originals' and name='{doc}.pdf';
+          update satisfaction_control.files f set state='verified',object_id=o.id,object_version=o.version,verified_at=clock_timestamp()
+            from storage.objects o where o.bucket_id='satisfaction-originals' and o.name='{doc}.pdf' and f.id='{doc}';
           insert into satisfaction.document_fingerprints(sha256,reservation_id)
             select sha256,id from satisfaction_control.files where id='{doc}';
           commit;

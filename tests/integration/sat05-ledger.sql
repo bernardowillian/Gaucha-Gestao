@@ -154,6 +154,74 @@ select (select count(*) from satisfaction_control.jobs where document_id = :'fil
 \else
   do $$ begin raise exception 'Fila e páginas divergentes'; end $$;
 \endif
+-- SAT-06-R05. Não remova objetos via SQL. A prova HTTP cobre o caminho físico.
+savepoint before_r05;
+set local role authenticated;
+select set_config('sat06_fixture.research',:'research',true) as r05_research \gset
+select set_config('sat06_fixture.request',:'request',true) as r05_request \gset
+do $$
+declare r uuid := current_setting('sat06_fixture.research')::uuid;
+begin
+  begin
+    perform public.sat05_begin(r,1,current_setting('sat06_fixture.request')::uuid);
+    raise exception 'Aceitou reuso sem os metadados';
+  exception when sqlstate 'PT409' then null; end;
+  if not (public.sat06_delete_preview(r)->>'processing')::boolean then raise exception 'Ingresso ativo ignorado'; end if;
+  begin
+    perform public.sat06_begin_delete(r,public.sat06_delete_preview(r)->>'preview_version','excluir pesquisa');
+    raise exception 'Permitiu excluir durante o ingresso';
+  exception when sqlstate 'PT409' then null; end;
+end $$;
+select public.sat05_confirm(:'operation_id',null) as closed \gset
+do $$
+declare r uuid := current_setting('sat06_fixture.research')::uuid;
+  old_version text := public.sat06_delete_preview(r)->>'preview_version';
+begin
+  perform public.sat04_create_manual(r,'{}','Sintético');
+  begin
+    perform public.sat06_begin_delete(r,old_version,'excluir pesquisa');
+    raise exception 'Prévia obsoleta aceita';
+  exception when sqlstate 'PT409' then null; end;
+  begin
+    perform public.sat06_begin_delete(r,public.sat06_delete_preview(r)->>'preview_version','excluir');
+    raise exception 'Frase incorreta aceita';
+  exception when invalid_parameter_value then null; end;
+  perform public.sat06_begin_delete(r,public.sat06_delete_preview(r)->>'preview_version','excluir pesquisa');
+  begin
+    perform public.sat04_create_manual(r,'{}');
+    raise exception 'Pesquisa congelada aceitou alteração';
+  exception when sqlstate 'PT409' then null; end;
+  begin
+    perform public.sat06_finish_delete(r);
+    raise exception 'Finalizou com arquivo presente';
+  exception when sqlstate 'PT409' then null; end;
+  if public.sat06_delete_state(r)->>'pending_files'<>'1' then raise exception 'Inventário divergente'; end if;
+end $$;
+set local storage.operation='storage.object.delete_many';
+select count(*)=1 as removable from storage.objects where bucket_id='satisfaction-originals' and name=:'object_key' \gset
+\if :removable
+\else
+  do $$ begin raise exception 'RLS não reconheceu a instância congelada'; end $$;
+\endif
+reset role;
+insert into satisfaction.researches(unit_id,name,competence) values (:'unit','Segunda sintética','2086-08-01') returning id as second_id \gset
+set local role authenticated;
+select public.sat04_create_manual(:'second_id','{}','Outro sintético') as manual \gset
+select public.sat04_set_research_state(:'second_id',1,true,true) as closed_version \gset
+select public.sat06_begin_delete(:'second_id',public.sat06_delete_preview(:'second_id')->>'preview_version','excluir pesquisa');
+select public.sat06_finish_delete(:'second_id');
+select public.sat06_finish_delete(:'second_id');
+reset role;
+select not exists(select from satisfaction.researches where id=:'second_id')
+  and exists(select from satisfaction.document_fingerprints where document_id=:'file')
+  and exists(select from satisfaction_control.deletions where research_id=:'second_id' and completed_by=:'actor')
+  and (select count(*)=2 from core.system_audit_log where entity_id=:'second_id' and module='satisfaction') as r05_ok \gset
+\if :r05_ok
+\else
+  do $$ begin raise exception 'Exclusão, isolamento ou auditoria divergentes'; end $$;
+\endif
+rollback to before_r05;
+\echo PASS SAT-06-R05: metadados, prévia, congelamento, remoção pendente, isolamento e recibo.
 select gen_random_uuid() as technical, gen_random_uuid() as technical_session,
   'satisfaction_consumer_' || left(replace(gen_random_uuid()::text, '-', ''), 16) as worker \gset
 insert into private.technical_provision_intents(user_id) values (:'technical');

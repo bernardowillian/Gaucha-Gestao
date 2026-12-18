@@ -5,12 +5,13 @@ import { formatNumber, periodLabel } from './format'
 import { ErrorState, useResource } from './ui'
 
 type Preview = Campaign & {
-  preview_version: string; surveys: number; batches: number; valid: number; comments: number; processing: boolean
+  preview_version: string; surveys: number; batches: number; votes: number; documents: number; pages: number; files: number; comments: number; processing: boolean
 }
 
 export type DeletionStatus = {
   state: 'not_started' | 'cleanup_pending' | 'cleanup_failed' | 'completed'
   unit_id: string
+  reconcile: boolean
   pending_files: number
 }
 
@@ -20,33 +21,35 @@ export function CampaignDeletion({ id, knownStatus, onCancel, onDeleted, onPendi
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
-  const load = useCallback((signal: AbortSignal) => knownStatus
-    ? Promise.resolve(undefined)
-    : request<Preview>(`/campaigns/${id}/deletion-preview`, { signal }), [id, knownStatus])
+  const load = useCallback(async (signal: AbortSignal) => {
+    const current = knownStatus ?? await request<DeletionStatus>(`/campaigns/${id}/deletion-status`, { signal })
+    if (current.state !== 'not_started') return { current }
+    return { item: await request<Preview>(`/campaigns/${id}/deletion-preview`, { signal }) }
+  }, [id, knownStatus])
   const preview = useResource(id, load)
-  const [campaignName, setCampaignName] = useState('')
-  const [unitName, setUnitName] = useState('')
+  const [phrase, setPhrase] = useState('')
   const [confirmed, setConfirmed] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [status, setStatus] = useState(knownStatus)
+  const [recovered, setStatus] = useState(knownStatus)
   const [uncertain, setUncertain] = useState(false)
   const [error, setError] = useState('')
-  const item = preview.data
+  const status = recovered ?? preview.data?.current
+  const item = preview.data?.item
   const cleanup = status?.state === 'cleanup_pending' || status?.state === 'cleanup_failed'
   const unitId = status?.unit_id ?? item?.unit_id
   const exit = cleanup || uncertain ? onPendingExit : onCancel
   const ready = !uncertain && item && !item.processing && confirmed &&
-    campaignName === item.name && unitName === item.unit
+    phrase === 'excluir pesquisa'
 
   useEffect(() => {
     const element = dialog.current!
+    if (!element) return
     element.showModal()
     return () => element.close()
   }, [])
 
   function refreshPreview() {
-    setCampaignName('')
-    setUnitName('')
+    setPhrase('')
     setConfirmed(false)
     preview.reload()
   }
@@ -61,7 +64,7 @@ export function CampaignDeletion({ id, knownStatus, onCancel, onDeleted, onPendi
       } else if (current.state === 'cleanup_pending' || current.state === 'cleanup_failed') {
         window.dispatchEvent(new Event(notificationsChanged))
         setStatus(current)
-        setError(failureMessage ?? 'A pesquisa foi excluída. Ainda há PDFs aguardando remoção.')
+        setError(failureMessage ?? 'Exclusão pendente. Retome a limpeza para concluir.')
       } else {
         setStatus(undefined)
         refreshPreview()
@@ -81,8 +84,7 @@ export function CampaignDeletion({ id, knownStatus, onCancel, onDeleted, onPendi
       await request(`/campaigns/${id}${cleanup ? '/deletion-cleanup' : ''}`, cleanup ? { method: 'POST' } : {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ campaign_name: campaignName, unit_name: unitName,
-          confirm: confirmed, preview_version: item?.preview_version }),
+        body: JSON.stringify({ phrase, preview_version: item?.preview_version }),
       })
       onDeleted(unitId)
     } catch (failure) {
@@ -96,11 +98,12 @@ export function CampaignDeletion({ id, knownStatus, onCancel, onDeleted, onPendi
     } finally { setBusy(false) }
   }
 
+  if (status?.state === 'completed') return <section role="status">Pesquisa excluída definitivamente.
+    <button onClick={() => onDeleted(status.unit_id)}>Voltar ao histórico</button></section>
   return <dialog className="unit-dialog deletion-dialog" aria-labelledby={title} ref={dialog}
     onCancel={event => { event.preventDefault(); if (!busy) exit() }}>
     <div className="campaign-deletion-content">
-      <p role="status">Exclusão indisponível na Gaúcha Gestão.</p>
-      <h2 id={title}>{cleanup ? 'Remoção de PDFs pendente' : 'Excluir pesquisa definitivamente?'}</h2>
+      <h2 id={title}>{cleanup ? 'Exclusão pendente' : 'Excluir pesquisa definitivamente?'}</h2>
       {!cleanup && !uncertain && <>
         <p>Você está prestes a excluir permanentemente esta pesquisa e todos os dados vinculados a ela.</p>
         <p>Esta ação excluirá os formulários, votos, lotes de importação, comentários, arquivos vinculados, resultados e demais registros associados à pesquisa.</p>
@@ -113,7 +116,8 @@ export function CampaignDeletion({ id, knownStatus, onCancel, onDeleted, onPendi
           {Object.entries({
             Pesquisa: item.name, Unidade: item.unit, Referência: periodLabel(item.reference_date),
             Situação: campaignStatus[item.status], Formulários: formatNumber(item.surveys),
-            Lotes: formatNumber(item.batches), 'Votos válidos': formatNumber(item.valid),
+            Lotes: formatNumber(item.batches), Votos: formatNumber(item.votes), Documentos: formatNumber(item.documents),
+            Páginas: formatNumber(item.pages), 'Arquivos no Storage': formatNumber(item.files),
             'Comentários transcritos ou pendentes': formatNumber(item.comments),
           }).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
         </dl>
@@ -121,26 +125,24 @@ export function CampaignDeletion({ id, knownStatus, onCancel, onDeleted, onPendi
           <span>Aguarde o término do processamento para excluir a pesquisa.</span>
           <button type="button" className="button button-secondary" onClick={preview.reload}>Atualizar</button>
         </div> : <fieldset className="name-form" disabled={busy}>
-          <label>Digite o nome exato da pesquisa<input autoComplete="off" value={campaignName}
-            onChange={event => setCampaignName(event.target.value)} /></label>
-          <label>Digite o nome exato da unidade<input autoComplete="off" value={unitName}
-            onChange={event => setUnitName(event.target.value)} /></label>
+          <label>Digite “excluir pesquisa” para confirmar<input autoComplete="off" value={phrase}
+            onChange={event => setPhrase(event.target.value)} /></label>
           <label className="checkbox-label"><input type="checkbox" checked={confirmed}
             onChange={event => setConfirmed(event.target.checked)} />
             Estou ciente de que todos os dados desta pesquisa serão excluídos permanentemente e confirmo que desejo continuar.
           </label>
         </fieldset>}
       </>}
-      {cleanup && <p>A pesquisa foi excluída do banco. {formatNumber(status.pending_files)} PDF(s) aguardam remoção.
-        {status.state === 'cleanup_failed' ? 'Verifique o armazenamento local antes de tentar novamente.' : 'Você pode solicitar uma nova tentativa de remoção.'}</p>}
+      {cleanup && <p>Pesquisa congelada. Arquivos pendentes no Storage: {formatNumber(status.pending_files)}.
+        {status.reconcile && !status.pending_files && ' Solicite ao operador a reconciliação física antes de retomar.'}</p>}
       {error && <ErrorState message={error} />}
       {uncertain && <button type="button" className="button button-secondary" disabled={busy}
         onClick={() => { setBusy(true); void recover().finally(() => setBusy(false)) }}>Consultar situação da exclusão</button>}
       <div className="form-actions">
         <button type="button" className="button button-secondary" autoFocus disabled={busy}
           onClick={exit}>{cleanup ? 'Voltar ao histórico' : 'Cancelar'}</button>
-        <button type="button" className="button button-danger" disabled={!!item || busy || uncertain || (!ready && !cleanup)}
-          onClick={() => void remove()}>{busy ? 'Excluindo…' : cleanup ? 'Concluir remoção dos PDFs' : 'Excluir pesquisa definitivamente'}</button>
+        <button type="button" className="button button-danger" disabled={busy || uncertain || (!ready && !cleanup)}
+          onClick={() => void remove()}>{busy ? 'Excluindo…' : cleanup ? 'Retomar exclusão' : 'Excluir pesquisa definitivamente'}</button>
       </div>
     </div>
   </dialog>

@@ -93,3 +93,14 @@ describe("ingresso de anexos da GG-11", () => {
     expect(storagePath({ method, url: `/storage/${path}` })).toBeNull();
   });
 });
+
+it("restringe a limpeza SAT-06 à rota de exclusão em lote", () => {
+  for (const bucket of ["satisfaction-originals", "satisfaction-evidence"]) {
+    const url = "/storage/object/" + bucket;
+    expect(storagePath({ method: "DELETE", url })).toBe("/object/" + bucket);
+    for (const suffix of ["/", "?prefix=x", "/x.pdf"]) {
+      expect(storagePath({ method: "DELETE", url: url + suffix })).toBeNull();
+    }
+    expect(storagePath({ method: "POST", url })).toBeNull();
+  }
+});

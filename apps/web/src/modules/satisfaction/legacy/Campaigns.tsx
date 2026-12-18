@@ -1,3 +1,4 @@
+import { useAuth } from '../../../core/auth/AuthProvider'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, ClipboardList, Trash2 } from 'lucide-react'
 import { batchLabel, batchStatus, errorMessage, request, RequestError, type BatchHeader, type Unit } from './api'
@@ -148,6 +149,7 @@ type ClosingSummary = Summary & { incomplete: number }
 export function CampaignWorkspace({ id, tab, params, onDeleted }: {
   id: string; tab: string; params: URLSearchParams; onDeleted: (unitId: string) => void
 }) {
+  const { can } = useAuth()
   const load = useCallback(async (signal: AbortSignal) => {
     try {
       return { campaign: await request<Campaign>(`/campaigns/${id}`, { signal }) }
@@ -217,10 +219,11 @@ export function CampaignWorkspace({ id, tab, params, onDeleted }: {
     <section className="panel campaign-header" aria-label="Dados da pesquisa">
       <PageHeading title={campaign.name} description={`${campaign.unit} · ${periodLabel(campaign.reference_date)} · ${campaignStatus[campaign.status]}`}
         actions={<>
+          {can('satisfaction.research.manage', { unit_id: campaign.unit_id }) &&
           <button type="button" className="button button-secondary button-danger-outline" disabled={busy}
             onClick={() => setDeleting(true)}>
             <Trash2 size={16} aria-hidden="true" /> Excluir pesquisa
-          </button>
+          </button>}
           <button type="button" className="button button-secondary" disabled={busy || !!closing}
             onClick={() => void transition(campaign.status === 'open' ? 'close' : 'reopen')}>
             {campaign.status === 'open' ? 'Concluir pesquisa' : 'Reabrir pesquisa'}

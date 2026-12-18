@@ -1,3 +1,5 @@
+import { client } from '../../../core/client'
+import { removeDeletionObjects } from '../../../shared/storageDeletion'
 import type { CampaignSummary } from './campaign'
 import { listOverview, listResearches, listUnits, rpc, SatisfactionError, type Batch, type Research, type Unit } from '../api'
 import { indicators, summarize } from '../model'
@@ -97,6 +99,24 @@ export async function dispatch(path: string, init?: RequestInit): Promise<unknow
     }
   }
   if (q.get('mode') === 'demo') unavailable()
+  if (area === 'campaigns' && id) {
+    const args = { p_research: id }
+    const state = () => rpc('sat06_delete_state', args, signal)
+    if (method === 'GET' && action === 'deletion-status') return state()
+    if (method === 'GET' && action === 'deletion-preview') {
+      const preview = await rpc('sat06_delete_preview', args, signal)
+      return { ...preview, ...preview.counts }
+    }
+    if ((method === 'DELETE' && !action && body.preview_version && body.phrase) ||
+        (method === 'POST' && action === 'deletion-cleanup')) {
+      if (method === 'DELETE') {
+        await rpc('sat06_begin_delete', { ...args, p_version: body.preview_version, p_phrase: body.phrase })
+      }
+      const result = await removeDeletionObjects(client?.storage, state, () => rpc('sat06_finish_delete', args))
+      if (result !== 'completed') throw new RequestError('É necessária a conferência física do Storage pelo operador.', {})
+      return
+    }
+  }
   if (method !== 'GET') {
     if (area === 'units') throw new Error('Operação indisponível nesta tela. Use a Administração do Core para cadastrar ou editar unidades.')
     if (area === 'campaigns' && !id && method === 'POST') {
@@ -290,17 +310,6 @@ export async function dispatch(path: string, init?: RequestInit): Promise<unknow
   }
   if (area === 'imports' && !id)
     return headers.filter((b) => q.get('awaiting_action') !== 'true' || b.incomplete || b.unconfirmed)
-  if (action === 'deletion-preview' && campaigns[0]) {
-    const data = await rpc('sat04_dashboard', { p_research: id }, signal)
-    return {
-      ...campaigns[0],
-      surveys: data.forms,
-      batches: data.batches,
-      valid: summarize(data.groups).valid,
-      comments: data.comments_pending + data.comments_registered,
-      processing: headers.some((b) => ['queued', 'processing'].includes(b.status)),
-    }
-  }
   if (action === 'dashboard-filters')
     return { manual: (await rpc('sat04_dashboard', { p_research: id }, signal)).manual > 0, batches: headers }
   return records(pathname, q, signal, campaigns, headers, method, body)

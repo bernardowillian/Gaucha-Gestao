@@ -32,6 +32,11 @@ export function storagePath(request) {
       && request.headers?.range === undefined && satisfactionObject(path.slice("/storage".length))) {
     return path.slice("/storage".length);
   }
+  // Apenas remove em lote. O RLS confere operação, escopo e versão inventariada.
+  if (kind === "object" && query === undefined && request.method === "DELETE"
+      && ["satisfaction-originals", "satisfaction-evidence"].includes(rest)) {
+    return path.slice("/storage".length);
+  }
   // Relatos usa upload sem upsert e download direto pelo SDK. O domínio autoriza no Storage.
   if (kind === "object" && query === undefined && feedbackObject.test(rest)) {
     const upsert = request.headers?.["x-upsert"];
