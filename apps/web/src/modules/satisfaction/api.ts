@@ -63,7 +63,7 @@ export type Job = {
   state: string; version: number; attempt_count: number; accepted_at: string;
 };
 export type Evidence = { id: string; object_key: string; kind: string; indicator: string | null; recorded_at: string };
-export type Receipt = { batch_id: string; ordinal: number | null; state: "confirmed" | "duplicate" | "unresolved" };
+export type Receipt = { metadata?: import("./upload").Metadata; batch_id: string; ordinal: number | null; state: "confirmed" | "duplicate" | "unresolved" };
 type Args = Record<string, unknown>;
 
 type Contracts = {

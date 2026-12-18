@@ -377,7 +377,7 @@ export async function records(
         rescan: count(sheets, 'rescan'),
         awaiting_recovery: count(sheets, 'pending'),
         historical_errors: count(sheets, 'failed') + count(sheets, 'geometry'),
-        difference: b.expected_sheets === null ? null : b.pages_found - references - b.expected_sheets,
+        difference: b.expected_sheets === null ? null : b.pages_found - b.expected_sheets,
       },
       processing: {
         single: readings.filter((a) => a.confirmed_marks === 1).length,

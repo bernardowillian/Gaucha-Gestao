@@ -461,7 +461,6 @@ export function Imports({ initialBatch, initialActionRequired, pendingBatches, c
       data.append('files', file)
     }
     const referenceData = JSON.stringify(labels)
-    if (Object.keys(labels).length > 0) return setFileError('Classifique as referências após o envio. O ingresso não aceita referências antecipadas.')
     data.set('reference_pages', referenceData)
     setReceipt(undefined)
     setUpload({ phase: 'sending', percent: null })

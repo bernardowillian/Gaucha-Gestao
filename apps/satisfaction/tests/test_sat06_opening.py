@@ -84,3 +84,72 @@ def test_no_terminal_success_when_close_is_uncertain(monkeypatch):
     with pytest.raises(HTTPException) as failure:
         asyncio.run(api.upload(request, uuid4(), uuid4(), 1))
     assert failure.value.status_code == 503
+
+
+def test_metadata_multiple_files_and_complement():
+    import base64
+    import json
+
+    from sat05_upload import upload_metadata
+
+    def encode(value):
+        return base64.b64encode(json.dumps(value).encode()).decode()
+
+    assert upload_metadata(None) == {}
+    data = {
+        "expected_sheets": 96,
+        "batch_name": " Lote  Único ",
+        "reference_pages": {"1": [2, 1], "2": [1]},
+    }
+    assert upload_metadata(encode(data)) == {
+        "expected_sheets": 96,
+        "batch_name": "Lote Único",
+        "reference_pages": {"1": [1, 2], "2": [1]},
+    }
+    assert upload_metadata(encode({"reference_pages": {"2": [1]}}), True)
+    with pytest.raises(HTTPException):
+        upload_metadata(encode(data), True)
+    for bad in (
+        {"expected_sheets": True},
+        {"expected_sheets": 10001},
+        {"batch_name": "a" * 121},
+        {"reference_pages": {"0": [1]}},
+        {"reference_pages": {"1": [1, 1]}},
+    ):
+        with pytest.raises(HTTPException):
+            upload_metadata(encode(bad))
+
+
+def test_invalid_reference_before_any_file(monkeypatch):
+    import base64
+
+    import sat05_upload as api
+
+    async def call(_request, _token, operation, _payload):
+        if operation == "sat05_begin":
+            return [{"operation_id": str(uuid4()), "body_started": True}]
+        assert operation == "sat05_confirm"
+
+    async def stream():
+        yield b"synthetic"
+
+    spool = SimpleNamespace(
+        write=lambda _: None,
+        finish=lambda: [SimpleNamespace(path="one"), SimpleNamespace(path="two")],
+        close=lambda: None,
+    )
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(file_limit=100)),
+        headers={
+            "authorization": "Bearer synthetic",
+            "x-sat-metadata": base64.b64encode(b'{"reference_pages":{"2":[2]}}').decode(),
+        },
+        stream=stream,
+    )
+    monkeypatch.setattr(api, "rpc", call)
+    monkeypatch.setattr(api, "UploadSpool", lambda *_args: spool)
+    monkeypatch.setattr(api, "read_isolated", lambda path, _: {"pages": 2 if path == "one" else 1})
+    monkeypatch.setattr(api, "upload_file", lambda *_: pytest.fail("Nenhum upload esperado"))
+    with pytest.raises(HTTPException) as failure:
+        asyncio.run(api.upload(request, uuid4(), uuid4(), 1))
+    assert failure.value.status_code == 422

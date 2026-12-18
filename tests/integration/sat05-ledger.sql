@@ -18,21 +18,23 @@ insert into satisfaction.researches(unit_id,name,competence) values (:'unit','Pe
 update satisfaction_control.settings set enabled=true;
 select set_config('request.jwt.claims', json_build_object('sub',:'actor','role','authenticated','session_id',:'sess')::text,true) as claims \gset
 set local role authenticated;
-select * from public.sat05_begin(:'research',1,:'request') \gset
+select * from public.sat05_begin(:'research',1,:'request',null,null,
+  '{"expected_sheets":96,"batch_name":"Lote Único","reference_pages":{"1":[3],"2":[1]}}') \gset
 \if :body_started
 \else
   do $$ begin raise exception 'Transição SAT-05 divergente'; end $$;
 \endif
-select not body_started as repeat_no_body from public.sat05_begin(:'research',1,:'request') \gset
+select not body_started as repeat_no_body from public.sat05_begin(:'research',1,:'request',null,null,
+  '{"expected_sheets":96,"batch_name":"Lote Único","reference_pages":{"1":[3],"2":[1]}}') \gset
 \if :repeat_no_body
 \else
   do $$ begin raise exception 'Transição SAT-05 divergente'; end $$;
 \endif
 reset role;
 set session authorization satisfaction_ingest_login;
-select satisfaction_ingest.seal_validated_file(:'operation_id',1,3,2,decode(repeat('ab',32),'hex'),'Pesquisa de satisfação.pdf') as file \gset
+select satisfaction_ingest.seal_validated_file(:'operation_id',1,3,3,decode(repeat('ab',32),'hex'),'Pesquisa de satisfação.pdf') as file \gset
 select satisfaction_ingest.seal_validated_file(:'operation_id',2,3,1,decode(repeat('ab',32),'hex'),'Arquivo duplicado.pdf') as duplicate_file \gset
-select satisfaction_ingest.seal_validated_file(:'operation_id',1,3,2,decode(repeat('ab',32),'hex'),'Pesquisa de satisfação.pdf') = :'file' as same_seal \gset
+select satisfaction_ingest.seal_validated_file(:'operation_id',1,3,3,decode(repeat('ab',32),'hex'),'Pesquisa de satisfação.pdf') = :'file' as same_seal \gset
 \if :same_seal
 \else
   do $$ begin raise exception 'Selo idempotente trocou a identidade do arquivo'; end $$;
@@ -41,13 +43,13 @@ select set_config('sat05_fixture.operation', :'operation_id', true) as operation
 do $$ begin
   begin
     perform satisfaction_ingest.seal_validated_file(current_setting('sat05_fixture.operation')::uuid,
-      1,3,2,decode(repeat('ab',32),'hex'),'Outro nome.pdf');
+      1,3,3,decode(repeat('ab',32),'hex'),'Outro nome.pdf');
     raise exception 'Selo aceitou troca de nome';
   exception when invalid_parameter_value then null;
   end;
   begin
     perform satisfaction_ingest.seal_validated_file(current_setting('sat05_fixture.operation')::uuid,
-      1,3,2,decode(repeat('ab',32),'hex'),'../Outro nome.pdf');
+      1,3,3,decode(repeat('ab',32),'hex'),'../Outro nome.pdf');
     raise exception 'Selo aceitou componente de caminho';
   exception when invalid_parameter_value then null;
   end;
@@ -143,7 +145,9 @@ select public.sat05_confirm(:'operation_id',:'file') = :'file'::uuid as confirme
 \endif
 reset role;
 select (select count(*) from satisfaction_control.jobs where document_id = :'file') = 1
-  and (select count(*) from satisfaction.pages where document_id = :'file') = 2
+  and (select count(*) from satisfaction.pages where document_id = :'file') = 3
+  and (select disposition='reference' from satisfaction.pages where document_id=:'file' and page_number=3)
+  and (select name='Lote Único' and expected_sheets=96 from satisfaction.batches where research_id=:'research')
   and (select original_name = 'Pesquisa de satisfação.pdf' and object_key = :'file' || '.pdf'
        from satisfaction.documents where id = :'file') as one_job \gset
 \if :one_job
@@ -244,6 +248,7 @@ select jsonb_build_object(
     'raster_sha256',repeat('cd',32),'comment_status','none','rows',
     (select jsonb_agg(jsonb_build_object('indicator',code,'state','blank','confirmed','[]'::jsonb) order by ordinal)
       from satisfaction.indicators)),
+    jsonb_build_object('page',3,'status','geometry','algorithm','omr-2.5.0-hibrido-rc.2','reason','columns'),
     jsonb_build_object('page',2,'status','geometry','algorithm','omr-2.5.0-hibrido-rc.2','reason','columns')),
   'evidence','[]'::jsonb
 ) as synthetic_result \gset

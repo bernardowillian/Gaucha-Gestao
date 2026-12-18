@@ -1,6 +1,6 @@
 import { client } from '../../../core/client'
 import { rpc } from '../api'
-import { completeFiles, multipart, OpeningRejected, upload, uploadIntent, type UploadIntent } from '../upload'
+import { completeFiles, multipart, OpeningRejected, upload, uploadIntent, uploadMetadata, type UploadIntent } from '../upload'
 import { batches } from './bridge'
 import type { UploadStatus } from './api'
 
@@ -10,10 +10,6 @@ export async function uploadImport(
   version: number,
   batchVersion?: number,
 ) {
-  if (data.has('expected_sheets') || data.has('batch_name') || data.get('reference_pages') !== '{}')
-    throw new Error(
-      'Nome, quantidade esperada e referências no envio ainda estão indisponíveis. Envie sem esses campos.',
-    )
   const id = String(data.get('campaign_id'))
   const actor = (await client?.auth.getSession())?.data.session?.user.id
   if (!actor) throw new Error('Sessão indisponível.')
@@ -32,6 +28,7 @@ export async function uploadImport(
     files,
     batch && { ...batch, version: batchVersion ?? batch.version },
     pending,
+    uploadMetadata(data, files.length),
   )
   sessionStorage.setItem(storage, JSON.stringify(intent))
   try {
@@ -51,6 +48,11 @@ export async function uploadImport(
   const confirmed = receipt.flatMap((r) =>
     r.ordinal !== null && r.state !== 'unresolved' ? [{ ordinal: r.ordinal, status: r.state }] : [],
   )
+  if (receipt.some(r => r.metadata && (
+    r.metadata.batch_name !== intent.metadata?.batch_name ||
+    r.metadata.expected_sheets !== intent.metadata?.expected_sheets ||
+    JSON.stringify(r.metadata.reference_pages ?? {}) !== JSON.stringify(intent.metadata?.reference_pages ?? {})
+  ))) throw new Error('Metadados divergentes do recibo.')
   if (!completeFiles(confirmed, intent.count))
     throw new Error('Recibo incompleto. Consulte a reconciliação antes de repetir.')
   const row = (await batches(id, controller.signal)).find((b) => b.id === receipt[0].batch_id)

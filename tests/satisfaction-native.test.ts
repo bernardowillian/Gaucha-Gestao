@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { visibleNavigation } from "../apps/web/src/app/navigation";
 import type { AccessGrant } from "../apps/web/src/core/auth/permissions";
 import { summarize } from "../apps/web/src/modules/satisfaction/model";
-import { completeFiles, multipart, MAX_MULTIPART, openingRejection, uploadIntent } from "../apps/web/src/modules/satisfaction/upload";
+import { completeFiles, multipart, MAX_MULTIPART, openingRejection, uploadMetadata, uploadIntent } from "../apps/web/src/modules/satisfaction/upload";
 import { formatPercent } from "../apps/web/src/modules/satisfaction/format";
 
 function grant(scope_type: AccessGrant["scope_type"], permission = "satisfaction.research.read"): AccessGrant {
@@ -53,6 +53,21 @@ describe("SAT-06-R01", () => {
   const batch = { id: "b", version: 4, number: 1 } as import("../apps/web/src/modules/satisfaction/api").Batch;
   const first = new File(["%PDF-1"], "a.pdf");
   const second = new File(["%PDF-2"], "b.pdf");
+
+  it("vincula metadados canônicos à intenção após perda de resposta", async () => {
+    const data = new FormData();
+    expect(uploadMetadata(data, 2)).toEqual({});
+    data.set("batch_name", " Lote  Único ");
+    data.set("expected_sheets", "96");
+    data.set("reference_pages", '{"2":[2,1],"1":[3]}');
+    const metadata = uploadMetadata(data, 2);
+    expect(metadata).toEqual({ batch_name: "Lote Único", expected_sheets: 96, reference_pages: { 1: [3], 2: [1, 2] } });
+    const intent = await uploadIntent(research, [first, second], undefined, undefined, metadata);
+    await expect(uploadIntent(research, [first, second], undefined, intent, { ...metadata, expected_sheets: 97 })).rejects.toThrow("metadados");
+    expect(() => uploadMetadata(data, 1)).toThrow();
+    data.set("complement_batch_id", "b");
+    expect(() => uploadMetadata(data, 2)).toThrow();
+  });
 
   it("preserva chave, pesquisa, lote e versões após recarga e rejeita substituição e reordenação", async () => {
     const intent = await uploadIntent(research, [first, second], batch);

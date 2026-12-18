@@ -6,12 +6,36 @@ const configured = Number(import.meta.env.VITE_SAT05_MAX_PDF_BYTES ?? defaultFil
 export const MAX_PDF = Number.isSafeInteger(configured) && configured > 0 && configured <= 67_108_864
   ? configured : defaultFileLimit;
 
+export type Metadata = { batch_name?: string; expected_sheets?: number; reference_pages?: Record<string, number[]> };
+
+export function uploadMetadata(data: FormData, count: number): Metadata {
+  const name = String(data.get("batch_name") ?? "").normalize("NFC").trim().replace(/\s+/gu, " ");
+  const expected = data.get("expected_sheets");
+  const refs = JSON.parse(String(data.get("reference_pages") ?? "{}"));
+  const invalid = () => new SatisfactionError("Confira o nome, a quantidade e as páginas de referência.", "input");
+  if (name.length > 120 || /[\p{C}]/u.test(name) || (expected !== null && (!/^[1-9]\d*$/.test(String(expected)) || Number(expected) > 10000))
+    || (data.has("complement_batch_id") && (name || expected)) || !refs || typeof refs !== "object" || Array.isArray(refs)) throw invalid();
+  let total = 0;
+  for (const [key, pages] of Object.entries(refs)) {
+    if (!/^[1-9]\d*$/.test(key) || Number(key) > count || !Array.isArray(pages) || !pages.length ||
+      pages.some(n => !Number.isInteger(n) || n < 1 || n > 1000) || new Set(pages).size !== pages.length) throw invalid();
+    total += pages.length;
+    pages.sort((a, b) => a - b);
+  }
+  if (total > 1000) throw invalid();
+  return { ...(name && { batch_name: name }), ...(expected && { expected_sheets: Number(expected) }),
+    ...(total && { reference_pages: refs }) };
+}
+
 export type UploadIntent = {
+  metadata?: Metadata;
   key: string; research: string; version: number; count: number;
   batch?: { id: string; version: number };
   fingerprints?: string[]; // Ausentes nas intenções anteriores à R01.
 };
-export async function uploadIntent(research: Research, files: File[], batch?: Batch, previous?: UploadIntent): Promise<UploadIntent> {
+export async function uploadIntent(research: Research, files: File[], batch?: Batch, previous?: UploadIntent, metadata: Metadata = {}): Promise<UploadIntent> {
+  if (previous && JSON.stringify(previous.metadata ?? {}) !== JSON.stringify(metadata))
+    throw new SatisfactionError("Repita os metadados do envio anterior.", "input");
   if (previous && (previous.research !== research.id || previous.count !== files.length || !previous.fingerprints)) {
     throw new SatisfactionError("Não foi possível validar a seleção anterior. Consulte o recibo antes de prosseguir.", "input");
   }
@@ -26,7 +50,7 @@ export async function uploadIntent(research: Research, files: File[], batch?: Ba
     fingerprints.push(fingerprint);
   }
   return previous ?? { key: crypto.randomUUID(), research: research.id, version: research.version, count: files.length,
-    fingerprints, batch: batch && { id: batch.id, version: batch.version } };
+    metadata, fingerprints, batch: batch && { id: batch.id, version: batch.version } };
 }
 
 export class OpeningRejected extends SatisfactionError {}
@@ -35,6 +59,7 @@ export function openingRejection(status: number, detail: unknown, key: string) {
   if (!detail || typeof detail !== "object" || !("code" in detail) || detail.code !== "sat05_begin_rejected"
     || !("request_id" in detail) || detail.request_id !== key) return;
   switch (status) {
+    case 422: return new OpeningRejected("Confira os metadados e as páginas de cada PDF.", "input");
     case 409: return new OpeningRejected("Pesquisa ou lote alterado. Confira a versão atual antes de enviar novamente.", "conflict");
     case 429: return new OpeningRejected("Cota de envio indisponível. Aguarde antes de tentar novamente.", "other");
     case 401: return new OpeningRejected("Sessão expirada. Entre novamente.", "session");
@@ -80,6 +105,10 @@ export async function upload(intent: UploadIntent, body: Blob, onProgress: (prog
     xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.setRequestHeader("If-Match", String(intent.version));
     xhr.setRequestHeader("Idempotency-Key", intent.key);
+    if (intent.metadata && Object.keys(intent.metadata).length) {
+      const bytes = new TextEncoder().encode(JSON.stringify(intent.metadata));
+      xhr.setRequestHeader("X-Sat-Metadata", btoa(String.fromCharCode(...bytes)));
+    }
     if (intent.batch) {
       xhr.setRequestHeader("X-Batch-Id", intent.batch.id);
       xhr.setRequestHeader("X-Batch-Version", String(intent.batch.version));
