@@ -11,11 +11,11 @@
 | Consolidado | Dashboard, CampaignSelect, CompetenceSelect | Expandir, filtrar e distinguir provisoriedade | 04 dashboard | Início | Parcial | Trocar competência, unidade, lote e origem |
 | Unidade | Registry, Campaigns, campaign | Resumo, recentes, histórico, busca e situação | 04 researches | Unidade | Ausente | Voltar sem perder filtro |
 | Evolução | UnitEvolution | Série, válidos e variação | 04 dashboard | Unidade | Ausente | Comparar dois períodos e série vazia |
-| Pesquisa | Campaigns | Criar, editar, concluir com confirmação e reabrir | 04 save_research, set_research_state | Cabeçalho e histórico | Parcial | Conflito e confirmação de pendência |
+| Pesquisa | Campaigns | Criar, concluir com confirmação e reabrir | 04 save_research, set_research_state | Cabeçalho e histórico | R05 sem edição cadastral | Criar e verificar ausência de Editar pesquisa e Editar unidade |
 | Painel | DashboardView, DashboardHelp, format, indicatorTone | Amostra, ajuda, ordem e indicadores | 04 dashboard | Visão geral | Parcial | Conferir denominadores e exclusões |
 | Distribuição | DistributionChart, VoteFace, voteDistribution | Cinco opções, rostos e barras | Grupos válidos | Visão geral | Parcial | Zero, empate e 100% |
 | Coletânea | DashboardComments, EvidenceCrop | Transcrições, recorte, ampliação e folha | 04 form, 06 evidence | Painel e detalhe | Parcial | Conferir e fechar objeto privado |
-| Envio | Imports | Seleção, limites, validação, recibo e repetição | Ingresso 05 e 06 upload_receipt | Importar PDFs | R01 | Perder resposta, reconciliar e duplicar |
+| Envio | Imports, Digitization | PDFs, nome, folhas físicas e referências por ordinal | Ingresso 05 e recibo 06 | Importar PDFs | R05 | Repetir, complementar e conferir que a referência não publica votos |
 | Gestão | ImportManagement | Complementar, acompanhar arquivo, trabalho, folha e finalizar | 06 jobs/pages/batches, 05 retry/cancel | Lotes | Parcial | Comparar progresso com worker |
 | Recuperação | PageRecovery, useQueueViewport | Fila, classificar, salvar, desfazer, desconsiderar, restaurar e reler | 05 decide_page | Recuperação | Parcial | Rejeitada sem formulário e versão obsoleta |
 | Manual | ManualSurvey, ManualFields, VoteOptions | Oito respostas, branco, comentário e registro | 04 create_manual | Cadastro manual | Parcial | Operar por teclado |
@@ -26,7 +26,7 @@
 | Exportação | CampaignReports | Excel e PDF anunciados no legado | Ausente | Relatórios | Posterior | Definir formato e autorização |
 | Conferência | PageAudit, PageAuditView, PdfPageViewer | Lote, documento, folha, original, votos, comentários e leitura | 06 pages/evidence, 04 form | Conferência por página | Parcial | Avançar folha e conferir origem |
 | Portabilidade | CampaignTransfer | ZIP, prévia, conflitos, importação e histórico | Sem ingresso histórico autorizado | Unidade e relatórios | SAT-07 pendente | Decidir proveniência e reconciliação |
-| Exclusão | CampaignDeletion, ImportManagement | Confirmação e remoção definitiva de pesquisa/documento | Sem autoridade | Gestão | Bloqueada | Decidir retenção e dependências |
+| Exclusão | CampaignDeletion | Pesquisa completa | 06 delete_preview, begin_delete, delete_state, finish_delete e Storage | Gestão | R05 | Confirmar frase, impedir prévia obsoleta, interromper e retomar |
 | Arquivo | Campaigns | Arquivar e restaurar | Sem contrato | Gestão | SAT-08 pendente | Decidir política |
 | Demonstração | App, api | Amostra sintética isolada | Fixtures de teste, sem modo de sessão demo | CI | Parcial | Não misturar com unidades reais |
 | Infraestrutura | api, format.test, indicatorTone.test, voteDistribution.test | Transporte e regressões de cálculo | RPCs autenticadas | Cliente e testes | Integrado | Executar suítes focadas |
@@ -60,9 +60,9 @@ Este registro prevalece sobre as escolhas visuais da primeira candidata. Compara
 
 | Área | Limite nesta candidata |
 |---|---|
-| Unidades | Cadastro, edição e fotos permanecem sob autoridade do Core. O formulário original não grava no Core. |
-| Importação | O ingresso não recebe nome, quantidade esperada ou referências antecipadas. Classificar páginas após a recepção. Recibo e reconciliação continuam acessíveis pela rota de digitalização. |
-| Gestão | Exclusão, movimentação de documentos, renomeação e reprocessamento em massa do legado não têm equivalência direta autorizada. |
+| Unidades | Cadastro, edição e fotos permanecem sob autoridade do Core. A R05 retirou a edição da unidade no módulo. |
+| Importação | A R05 recebe nome e total esperado no lote novo e referências nos PDFs novos, inclusive no complemento. Recibo e reconciliação continuam acessíveis pela rota de digitalização. |
+| Gestão | Exclusão avulsa de documento, movimentação de documentos, renomeação e reprocessamento em massa do legado não têm equivalência direta autorizada. |
 | Recuperação | Nova leitura exige justificativa. A decisão combinada com comentário ou múltiplas marcas não é atômica no contrato vigente e fica bloqueada. |
 | Manual | Consulta e criação disponíveis. Edição integral e exclusão do formulário indisponíveis. |
 | Evidências | A projeção não fornece todas as marcas individuais, recortes por tentativa, histórico detalhado de lote ou metadados de documentos do legado. |

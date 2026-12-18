@@ -170,3 +170,11 @@ Validação local no checkout `/hd/projetos-empresa/Gaucha-Gestao`, branch `code
 - Vitest focado: `tests/satisfaction-pendingCenter.test.tsx` (7 testes de abertura/fechamento, clique externo, teclado, limpeza de ouvintes e Shadow DOM), `tests/satisfaction-colors.test.tsx` (5 testes de tons, `42,9%`, ausência de votos, título e paleta localizada) e `tests/satisfaction-indicatorTone.test.ts`, `satisfaction-legacy`, `satisfaction-native`, `satisfaction-queues` e `satisfaction-live` — **7 arquivos, 35 testes aprovados**.
 
 Não executados nesta rodada: suíte completa, build/verify:build, npm audit, jornadas Chromium/Playwright contra o backend e integrações hospedadas; delegados à CI descartável da PR. O ensaio local não comprova RLS nem substitui a homologação visual/funcional do mantenedor. **PROD NO-GO.**
+
+## SAT-06-R05
+
+Em 18/12/2026, no DEV pessoal, a prova SQL revertida exercitou abertura ativa, divergência de metadados, frase incorreta, prévia obsoleta, tentativa de escrita após congelamento, finalização prematura, isolamento, auditoria e repetição. O [ledger](../../../tests/integration/sat05-ledger.sql) integra a suíte hospedada.
+
+No HTTP local, o Manager enviou PDFs sintéticos com 96 folhas esperadas e nome “Lote Único”, repetiu a intenção, tentou alterá-la, complementou o lote e conferiu o recibo. Viewer e outra unidade receberam negativas. O ensaio confirmou duplicidade, remoção física, reimportação e recibo independente. Com o worker ativo, o OMR preservou as referências sem formulário. O [percurso Chromium](../../../tests/integration/sat06-browser.mjs) interrompeu a remoção, recarregou a página, retomou e conferiu o resultado. A prova local usou Manager. A variante com Platform Administrator é da CI.
+
+Permanecem pendentes a homologação do mantenedor e a prova de órfãos físicos em caso de falha excepcional do backend. Sem segunda revisão humana registrada. Não há aceite para dados reais, SAT-07, merge ou implantação.

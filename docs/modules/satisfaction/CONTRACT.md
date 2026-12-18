@@ -98,3 +98,15 @@ A análise SAT-01 inventariou 68 operações do legado. O mapa abaixo aponta os 
 | SAT-11 — exportações Excel, PDF e evoluções | Definir formatos e validar fidelidade, autorização e escopo. |
 
 A paridade da exclusão de lote no Chromium/Windows e a homologação estatística independente do OMR ainda exigem evidências próprias. Consulte os [resultados e limites](VALIDATION.md).
+
+## Exclusão definitiva da pesquisa
+
+Decisão D-SAT-03 de 18/12/2026, aprovada pelo mantenedor na [Issue #152](https://github.com/bernardowillian/Gaucha-Gestao/issues/152).
+
+1. A exclusão abrange o cadastro, lotes, documentos, páginas, formulários, votos, comentários, revisões, recuperações, resultados, processamento e arquivos exclusivos. Preserva Core, usuários, outras pesquisas, vínculos ativos externos, backups conforme a política vigente, auditoria administrativa e recibo independente. O recibo registra UUID da pesquisa, unidade, atores, datas, quantidades e resultado sem reproduzir conteúdo.
+2. Hashes e reservas só são liberados após comprovar ausência física e exclusividade. Um PDF duplicado não dá autoridade sobre o original de outra pesquisa. Depois da limpeza, o mesmo PDF pode ser importado novamente.
+3. Satisfaction Manager global ou da unidade e Platform Administrator global usam `satisfaction.research.manage` com sessão humana vigente. Cada etapa revalida o escopo. Viewer, perfil inativo e escopo alheio recebem a mesma negativa de um alvo indisponível.
+4. Pesquisas abertas, concluídas ou com pendências são elegíveis. Ingresso, transferência ou processamento ativo bloqueiam a confirmação. A confirmação cancela filas e invalida leases vencidos, bloqueando novas escritas e publicação tardia.
+5. A prévia vem do banco. Mudança do conjunto exige nova conferência. A confirmação exige a frase exata `excluir pesquisa`.
+6. Congelamento, inventário e evento inicial são atômicos. O Storage remove as instâncias autorizadas. Ausência verificada, limpeza relacional, liberação dos hashes e recibo final precedem o sucesso. Uma falha mantém a operação pendente para retomada idempotente.
+7. O desenvolvimento e os ensaios sintéticos ficam no DEV pessoal e CI descartável. Permanecem fora do escopo a exclusão avulsa de lote ou documento, o uso de dados reais e a implantação. SAT-07 bloqueada e PROD NO-GO.

@@ -16,7 +16,7 @@ O [legado fixado em aee5f9b](https://github.com/bernardowillian/gaucha-satisfaca
 | Fila de conferência, recortes e recuperação | `/satisfaction/researches/:researchId/review` e `/satisfaction/researches/:researchId/forms/:formId` | `sat04_forms`, `sat04_form`, `sat04_review_answer`, `sat04_finalize_batch`, `sat05_decide_page`, ingresso de objetos autenticado | Tabela paginada e revisão Elo. Formulários contêm originais recuperáveis pelo UUID do documento e histórico da página associada. Faltam projeções para páginas sem formulário, lotes elegíveis com versões e chaves PNG. |
 | Transcrição e lançamento sem PDF | Detalhe do formulário e `/satisfaction/researches/:researchId/manual` | `sat04_review_comment`, `sat04_create_manual`, `satisfaction.comment.review`, `satisfaction.form.create` | Formulário, confirmação e histórico. A autorização do Core pode devolver autoria como UUID quando o nome não é visível. |
 
-Exclusão definitiva e gestão física de arquivos ficam fora deste recorte. SAT-07 mantém a migração histórica. SAT-08 mantém a política de arquivamento e restauração. SAT-09 mantém a prova de OMR integral de 1.000 páginas e carga sustentada, conforme o aceite da SAT-05B. SAT-10 e SAT-11 mantêm piloto, exportações e evoluções.
+A R05 inclui a exclusão definitiva da pesquisa completa e a limpeza de arquivos exclusivos. SAT-07 mantém a migração histórica. SAT-08 mantém a política de arquivamento e restauração. SAT-09 mantém a prova de OMR integral de 1.000 páginas e carga sustentada, conforme o aceite da SAT-05B. SAT-10 e SAT-11 mantêm piloto, exportações e evoluções.
 
 ## Aceite complementar de leitura humana
 
@@ -142,3 +142,11 @@ Quatro refinamentos solicitados pelo mantenedor foram implementados na branch `c
 4. **Título da entrada.** Em `legacy/Registry.tsx`, o `PageHeading` de `/satisfaction` passou de `Unidades` para `Pesquisas de satisfação`. O subtítulo, o breadcrumb, a seção "Unidades cadastradas", o título nativo `Pesquisa de Satisfação` de `?results=1` e os demais textos foram mantidos.
 
 **Registro do mantenedor sobre a R04:** a percepção favorável do desempenho percebido da R04 é restrita a esse aspecto e não constitui aprovação de segurança, homologação integral, aceite de merge ou liberação operacional. A PR #151 permanece em Draft; homologação humana dos ajustes e do conjunto pendente, sem segunda revisão independente. **PROD NO-GO.**
+
+## SAT-06-R05
+
+A SPA mantém criação, conclusão, reabertura e correções humanas. A edição de unidade permanece no Core. Os dois percursos retiraram a edição cadastral da pesquisa. A RPC compartilhada de criação foi preservada.
+
+No lote novo, informe opcionalmente nome de até 120 caracteres e 1 a 10.000 folhas físicas, incluindo referências. Numere páginas a partir de 1 em cada PDF. Em complementos, o lote mantém nome e total. As referências se aplicam apenas aos PDFs acrescentados. Repita o envio com a mesma seleção e metadados em caso de perda da resposta.
+
+Em **Excluir pesquisa**, confira o impacto e digite `excluir pesquisa`. Se o processamento estiver ativo, aguarde e atualize. Após falha, abra a mesma pesquisa e selecione **Excluir pesquisa → Retomar exclusão**. O estado pendente preserva os vínculos e a reserva. Consulte o [procedimento de custódia](SAT05B_IMPLEMENTATION.md#sat-06-r05) em caso de reconciliação física.

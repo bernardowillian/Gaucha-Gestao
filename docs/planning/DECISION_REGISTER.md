@@ -40,7 +40,7 @@ O mantenedor aprovou a SAT-01 em **11/12/2026** no brief da SAT-02. O [contrato 
 | --- | --- |
 | D-SAT-01 | Incorporação controlada no repositório corporativo privado, com proveniência, licenças e inventário do histórico relevante. |
 | D-SAT-02 | Manager e Viewer em escopo global ou por unidade. Ambos leem resultados, pesquisas, comentários transcritos, históricos e evidências disponíveis. O Viewer é somente leitura. Platform Administrator opera mediante capacidades explícitas. |
-| D-SAT-03 | Manager e Platform Administrator podem excluir pesquisas completas conforme escopo, estado, prévia, confirmação, concorrência, auditoria e política de tratamento dos arquivos. |
+| D-SAT-03 | Em 18/12/2026 o mantenedor aprovou as sete decisões da [Issue #152](https://github.com/bernardowillian/Gaucha-Gestao/issues/152). A SAT-06-R05 antecipa a exclusão definitiva da pesquisa completa. Valem o [contrato de exclusão](../modules/satisfaction/CONTRACT.md#exclusão-definitiva-da-pesquisa) e o aceite humano antes do merge. Arquivar e restaurar permanecem na SAT-08. |
 | D-SAT-04 | Preservar revisão, correção e tratamento de pesquisas concluídas. |
 | D-SAT-05 | Preservar deduplicação global por SHA-256 e omitir dados de registros sem acesso. A mitigação de inferência por conflito tem desenho próprio. |
 | D-SAT-06 | Manager e Platform Administrator podem operar o arquivamento de negócio no escopo. As cópias externas precisam ser independentes, verificadas e recuperáveis. Limites da solicitação de restauração e operações privilegiadas seguem decisão própria. |
