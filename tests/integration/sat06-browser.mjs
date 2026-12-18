@@ -117,6 +117,7 @@ try {
   await drawer.getByRole("button", { name: "Salvar", exact: true }).press("Enter");
   assert.equal((await response).status(), 200);
   await manager.getByRole("heading", { name: researchName, exact: true }).waitFor();
+  assert.equal(await manager.getByRole("button", { name: /^Editar (unidade|pesquisa)$/ }).count(), 0);
   const root = new URL(manager.url()).pathname;
   const research = root.split("/").at(-1);
   let bearer = await token(input.manager);

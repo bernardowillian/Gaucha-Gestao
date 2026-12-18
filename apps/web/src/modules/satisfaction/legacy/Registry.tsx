@@ -4,9 +4,9 @@ import { useUnitCovers } from '../../../core/unitCovers'
 import { Badge, Notice } from '../../../shared/ui'
 import { indicatorTone } from './indicatorTone'
 import { CampaignTransfer } from './CampaignTransfer'
-import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Building2, ChevronDown, ClipboardList, Pencil, Plus, Sparkles } from 'lucide-react'
-import { type Unit, errorMessage, request } from './api'
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Building2, ChevronDown, ClipboardList, Plus, Sparkles } from 'lucide-react'
+import { type Unit } from './api'
 import { CampaignCards, CampaignForm, Campaigns } from './Campaigns'
 import { campaignHref, type CampaignSummary } from './campaign'
 import { Dashboard } from './Dashboard'
@@ -58,65 +58,6 @@ function Modal({ label, children, onCancel }: { label: string; children: ReactNo
     const cancel = dialog.current?.querySelector<HTMLButtonElement>('button[type="button"]')
     if (!cancel?.disabled) onCancel()
   }}>{children}</dialog>
-}
-
-function UnitForm({ unit, onSaved, onCancel }: { unit?: UnitSummary; onSaved: () => void; onCancel: () => void }) {
-  const [name, setName] = useState(unit?.name ?? '')
-  const [active, setActive] = useState(unit?.active ?? true)
-  const [file, setFile] = useState<File>()
-  const [remove, setRemove] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const title = unit ? 'Editar unidade' : 'Nova unidade'
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (saving || !name.trim()) return
-    setSaving(true)
-    setError('')
-    try {
-      if (file && file.size > 10 * 1024 * 1024) throw new Error('A fotografia pode ter até 10 MiB.')
-      const payload = new FormData()
-      payload.set('name', name)
-      if (unit) {
-        payload.set('active', String(active))
-        payload.set('remove_cover', String(remove))
-      }
-      if (file) payload.set('cover', file)
-      await request(unit ? `/units/${unit.id}/profile` : '/units/profile', {
-        method: unit ? 'PUT' : 'POST', body: payload,
-      })
-      onSaved()
-    } catch (failure) { setError(errorMessage(failure)) }
-    finally { setSaving(false) }
-  }
-
-  return <Modal label={title} onCancel={onCancel}>
-    <form className="name-form" onSubmit={submit}>
-      <h2>{title}</h2>
-      <label>Nome da unidade
-        <input autoFocus autoComplete="off" value={name} maxLength={120} required
-          onChange={event => setName(event.target.value)} disabled={saving} />
-      </label>
-      <label>{unit?.cover_version ? 'Substituir fotografia de capa' : 'Fotografia de capa (opcional)'}
-        <input type="file" accept="image/jpeg,image/png,image/webp" disabled={saving || remove}
-          aria-describedby="cover-help" onChange={event => setFile(event.target.files?.[0])} />
-      </label>
-      <p className="muted" id="cover-help">JPEG, PNG ou WebP. Até 10 MiB.</p>
-      {unit?.cover_version && <label className="checkbox-label">
-        <input type="checkbox" checked={remove} disabled={saving || !!file} onChange={event => setRemove(event.target.checked)} />
-        Remover fotografia atual
-      </label>}
-      {unit && <label className="checkbox-label">
-        <input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} disabled={saving} /> Unidade ativa
-      </label>}
-      {error && <ErrorState message={error} />}
-      <div className="form-actions">
-        <button type="submit" className="button button-primary" title="Cadastro e edição disponíveis na Administração de unidades do Core" disabled={saving || !name.trim()}>{saving ? 'Salvando…' : 'Salvar'}</button>
-        <button type="button" className="button button-secondary" onClick={onCancel} disabled={saving}>Cancelar</button>
-      </div>
-    </form>
-  </Modal>
 }
 
 function Cover({ unit, banner = false }: { unit: UnitSummary; banner?: boolean }) {
@@ -257,8 +198,7 @@ export function UnitWorkspace({ id, tab, params, deleted }: {
   id: string; tab: string; params: URLSearchParams; deleted?: boolean
 }) {
   const { data: unit, failed, refresh } = useLiveResource<UnitSummary>(`/units/${id}/overview`)
-  const [form, setForm] = useState<'edit' | 'campaign' | 'transfer'>()
-  const [saved, setSaved] = useState(false)
+  const [form, setForm] = useState<'campaign' | 'transfer'>()
   if (!unit) return failed ? <><Breadcrumbs items={[]} /><ErrorState message="Não foi possível carregar a unidade." retry={refresh} /></>
     : <p className="panel loading" role="status">Carregando unidade…</p>
 
@@ -274,7 +214,6 @@ export function UnitWorkspace({ id, tab, params, deleted }: {
     ]} />
     <Cover unit={unit} banner />
     {failed && <ErrorState message="Falha ao atualizar a unidade. Exibindo a última consulta disponível." retry={refresh} />}
-    {saved && <p className="notice" role="status">Unidade salva.</p>}
     {deleted && <p className="notice" role="status">Pesquisa excluída definitivamente.</p>}
     <div className="unit-header-metrics">
       <section className="panel unit-latest"><Result item={latest} /></section>
@@ -286,14 +225,12 @@ export function UnitWorkspace({ id, tab, params, deleted }: {
       <nav className="campaign-tabs" aria-label="Abas da unidade">{unitTabs.map(([key, label]) =>
         <a key={key} href={unitHref(id, key)} aria-current={key === tab ? 'page' : undefined}>{label}</a>)}</nav>
       <div className="heading-actions">
-        <button className="button button-secondary" onClick={() => { setSaved(false); setForm('edit') }}><Pencil size={16} aria-hidden="true" /> Editar unidade</button>
         <button type="button" className="button button-secondary" disabled={!unit.active}
           onClick={() => setForm('transfer')}>Importar pesquisa completa</button>
         <button className="button button-primary" disabled={!unit.active} onClick={newCampaign}><Plus size={17} aria-hidden="true" /> Nova pesquisa</button>
       </div>
     </div>
     {!unit.active && <p className="notice">Unidade inativa. Reative o cadastro para abrir novas pesquisas.</p>}
-    {form === 'edit' && <UnitForm unit={unit} onCancel={cancel} onSaved={() => { cancel(); setSaved(true) }} />}
     {form === 'transfer' && <CampaignTransfer unitId={unit.id} onCancel={cancel}
       onImported={campaignId => { cancel(); window.location.hash = campaignHref(campaignId) }} />}
     {form === 'campaign' && <Modal label="Nova pesquisa" onCancel={cancel}>

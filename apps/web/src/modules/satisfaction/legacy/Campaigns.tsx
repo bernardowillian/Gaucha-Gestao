@@ -23,11 +23,11 @@ function suggestedName(reference: string) {
   return `${months[Number(month) - 1]} de ${year}`
 }
 
-export function CampaignForm({ campaign, unit, onSaved, onCancel }: {
-  campaign?: Campaign; unit?: Unit; onSaved: (campaign: Campaign) => void; onCancel: () => void
+export function CampaignForm({ unit, onSaved, onCancel }: {
+  unit: Unit; onSaved: (campaign: Campaign) => void; onCancel: () => void
 }) {
-  const [reference, setReference] = useState(campaign?.reference_date.slice(0, 7) ?? currentCompetence())
-  const [name, setName] = useState(campaign?.name ?? '')
+  const [reference, setReference] = useState(currentCompetence())
+  const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function save(event: FormEvent) {
@@ -37,27 +37,27 @@ export function CampaignForm({ campaign, unit, onSaved, onCancel }: {
     setError('')
     try {
       const fields = { name: name.trim() || suggestedName(reference), reference_date: reference }
-      onSaved(await request<Campaign>(campaign ? `/campaigns/${campaign.id}` : '/campaigns', {
-        method: campaign ? 'PUT' : 'POST',
+      onSaved(await request<Campaign>('/campaigns', {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(campaign ? { ...fields, version: campaign.version } : { ...fields, unit_id: unit?.id }),
+        body: JSON.stringify({ ...fields, unit_id: unit?.id }),
       }))
     } catch (failure) { setError(errorMessage(failure)) }
     finally { setBusy(false) }
   }
-  return <form className="panel import-panel campaign-form" aria-label={campaign ? 'Editar pesquisa' : 'Nova pesquisa'}
+  return <form className="panel import-panel campaign-form" aria-label="Nova pesquisa"
     onSubmit={event => void save(event)}>
-    <h2>{campaign ? 'Editar pesquisa' : 'Nova pesquisa'}</h2>
+    <h2>Nova pesquisa</h2>
     <fieldset className="import-fields" disabled={busy}>
       {unit && <p className="campaign-destination">Unidade <strong>{unit.name}</strong></p>}
       <CompetenceSelect label="Referência" value={reference} onChange={setReference} required />
-      <label>Nome da pesquisa<input maxLength={120} value={name || (!campaign ? suggestedName(reference) : '')}
-        onChange={event => setName(event.target.value)} required={!!campaign} /></label>
+      <label>Nome da pesquisa<input maxLength={120} value={name || suggestedName(reference)}
+        onChange={event => setName(event.target.value)} /></label>
     </fieldset>
     {error && <ErrorState message={error} />}
     <div className="form-actions">
-      <button className="button button-primary" disabled={busy || (!campaign && !unit?.active)}>
-        {busy ? 'Salvando…' : campaign ? 'Salvar alterações' : 'Criar e abrir pesquisa'}
+      <button className="button button-primary" disabled={busy || !unit.active}>
+        {busy ? 'Salvando…' : 'Criar e abrir pesquisa'}
       </button>
       <button type="button" className="button button-secondary" onClick={onCancel} disabled={busy}>Cancelar</button>
     </div>
@@ -160,7 +160,6 @@ export function CampaignWorkspace({ id, tab, params, onDeleted }: {
   }, [id])
   const resource = useResource(id, load)
   const [updated, setUpdated] = useState<Campaign>()
-  const [edit, setEdit] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [closing, setClosing] = useState<ClosingSummary>()
   const [busy, setBusy] = useState(false)
@@ -171,7 +170,7 @@ export function CampaignWorkspace({ id, tab, params, onDeleted }: {
   const count = notifications.data
   const batch = params.get('lote') ?? ''
   const pending = params.get('pendentes') === '1'
-  const success = (item: Campaign) => { setUpdated(item); setEdit(false) }
+  const success = (item: Campaign) => { setUpdated(item) }
 
   async function transition(action: 'close' | 'reopen', confirm = false) {
     if (busy) return
@@ -218,7 +217,6 @@ export function CampaignWorkspace({ id, tab, params, onDeleted }: {
     <section className="panel campaign-header" aria-label="Dados da pesquisa">
       <PageHeading title={campaign.name} description={`${campaign.unit} · ${periodLabel(campaign.reference_date)} · ${campaignStatus[campaign.status]}`}
         actions={<>
-          <button type="button" className="button button-secondary" disabled={busy} onClick={() => setEdit(!edit)}>Editar pesquisa</button>
           <button type="button" className="button button-secondary button-danger-outline" disabled={busy}
             onClick={() => setDeleting(true)}>
             <Trash2 size={16} aria-hidden="true" /> Excluir pesquisa
@@ -244,7 +242,6 @@ export function CampaignWorkspace({ id, tab, params, onDeleted }: {
         </div>
       </div>}
     </section>
-    {edit && <CampaignForm campaign={campaign} onSaved={success} onCancel={() => setEdit(false)} />}
     {deleting && <CampaignDeletion id={id} onCancel={() => setDeleting(false)} onDeleted={onDeleted}
       onPendingExit={() => window.location.replace(unitHref(campaign.unit_id, 'pesquisas'))} />}
     {notifications.failed && <p className="notice notice-demo" role="status">Pendências da pesquisa sem atualização.</p>}
