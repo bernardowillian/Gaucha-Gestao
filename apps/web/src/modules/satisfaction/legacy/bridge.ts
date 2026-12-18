@@ -1,7 +1,6 @@
 import type { CampaignSummary } from './campaign'
-import { listResearches, listUnits, rpc, SatisfactionError, type Batch, type Research, type Unit } from '../api'
+import { listOverview, listResearches, listUnits, rpc, SatisfactionError, type Batch, type Research, type Unit } from '../api'
 import { indicators, summarize } from '../model'
-import { measure } from '../Registry'
 import { MAX_MULTIPART, MAX_PDF } from '../upload'
 import { RequestError } from './api'
 import { records } from './records'
@@ -35,33 +34,21 @@ export async function batches(id: string, signal: AbortSignal) {
   }
 }
 
-async function overview(rows: Research[], units: Unit[], signal: AbortSignal) {
-  const campaigns: CampaignSummary[] = []
-  for (let i = 0; i < rows.length; i += 4) {
-    const measures = await Promise.all(rows.slice(i, i + 4).map((row) => measure(row, signal)))
-    for (const [index, row] of measures.entries()) {
-      signal.throwIfAborted()
-      const {
-        data,
-        votes,
-        tasks: [imports, recovery, reviews, comments],
-      } = row
-      campaigns.push({
-        ...campaign(rows[i + index], units),
-        imports,
-        recovery,
-        reviews,
-        comments,
-        surveys: data.forms,
-        batches: data.batches,
-        registered_comments: data.comments_registered,
-        provisional: data.provisional,
-        valid: votes.valid,
-        satisfaction: votes.satisfaction,
-        favorable: votes.distribution.muito_satisfeito + votes.distribution.satisfeito,
-      })
-    }
-  }
+function overview(rows: Awaited<ReturnType<typeof listOverview>>, units: Unit[]) {
+  const campaigns: CampaignSummary[] = rows.map(row => ({
+    ...campaign(row, units),
+    imports: row.imports,
+    recovery: row.recovery,
+    reviews: row.pending,
+    comments: row.comments_pending,
+    surveys: row.forms,
+    batches: row.batches,
+    registered_comments: row.comments_registered,
+    provisional: row.provisional,
+    valid: row.valid,
+    satisfaction: row.satisfaction,
+    favorable: row.favorable,
+  }))
   const sum = (key: 'imports' | 'reviews' | 'comments' | 'recovery' | 'valid' | 'favorable' | 'surveys') =>
     campaigns.reduce((n, c) => n + c[key], 0)
   const valid = sum('valid'),
@@ -278,13 +265,14 @@ export async function dispatch(path: string, init?: RequestInit): Promise<unknow
     }
   }
   if (pathname === '/units') return listUnits(signal)
-  const [units, rows] = await Promise.all([listUnits(signal), listResearches(scope, signal)])
   if (area === 'units' || area === 'notifications') {
-    const info = await overview(rows, units, signal)
+    const [units, rows] = await Promise.all([listUnits(signal), listOverview(scope, signal)])
+    const info = overview(rows, units)
     if (area === 'notifications') return { ...info.totals, campaigns: info.campaigns }
     if (action === 'overview') return info.units.find((u) => u.id === id) ?? unavailable()
     return info
   }
+  const [units, rows] = await Promise.all([listUnits(signal), listResearches(scope, signal)])
   const campaigns = rows.map((r) => campaign(r, units))
   if (area === 'campaigns' && !action) return id ? (campaigns[0] ?? unavailable()) : campaigns
   const headers: (Batch & import('./api').BatchHeader)[] = []

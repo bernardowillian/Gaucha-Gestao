@@ -32,12 +32,15 @@ export function useLiveResource<T>(endpoint: string, location = '') {
       loading = true
       try {
         const summary = await request<T>(endpoint, { signal: controller.signal })
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && !dirty) {
           setResult({ endpoint, data: summary })
           setFailed(false)
         }
       } catch {
-        if (!controller.signal.aborted) setFailed(true)
+        if (!controller.signal.aborted && !dirty) {
+          setResult(undefined)
+          setFailed(true)
+        }
       } finally {
         loading = false
         if (dirty) {
@@ -46,21 +49,20 @@ export function useLiveResource<T>(endpoint: string, location = '') {
         }
       }
     }
-    const update = () => { void load() }
-    refresh.current = update
-    update()
-    const timer = window.setInterval(() => {
-      if (!loading) update()
-    }, 15_000)
+    const update = () => { if (!loading) void load() }
+    const invalidate = () => { void load() }
+    refresh.current = invalidate
+    queueMicrotask(update)
+    const timer = window.setInterval(update, 15_000)
     document.addEventListener('visibilitychange', update)
     window.addEventListener('focus', update)
-    window.addEventListener(notificationsChanged, update)
+    window.addEventListener(notificationsChanged, invalidate)
     return () => {
       controller.abort()
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', update)
       window.removeEventListener('focus', update)
-      window.removeEventListener(notificationsChanged, update)
+      window.removeEventListener(notificationsChanged, invalidate)
     }
   }, [endpoint])
   const previousLocation = useRef(location)

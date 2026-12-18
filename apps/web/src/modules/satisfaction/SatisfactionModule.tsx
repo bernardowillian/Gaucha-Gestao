@@ -1,5 +1,4 @@
-import { lazy, Suspense } from "react";
-const Original = lazy(() => import("./legacy/App"));
+import Original from "./legacy/App";
 import { Link, Navigate, Route, Routes, useParams, useLocation } from "react-router-dom";
 import { useAuth } from "../../core/auth/AuthProvider";
 import { Notice } from "../../shared/ui";
@@ -121,7 +120,7 @@ function AuthorizedRoutes({ rows }: { rows: Unit[] }) {
   if (!rows.length) return <Notice>Não há unidades autorizadas para Pesquisa de Satisfação.</Notice>;
   return <>
     <Routes>
-      <Route index element={new URLSearchParams(search).has("results") ? <Registry units={rows}/> : <Suspense><Original/></Suspense>}/>
+      <Route index element={new URLSearchParams(search).has("results") ? <Registry units={rows}/> : <Original/>}/>
       <Route path="units/:unitId/:tab?" element={<Registry units={rows}/>}/>
       <Route path="overview" element={<Navigate replace to={SAT_ROOT + "?" + new URLSearchParams([...new URLSearchParams(search), ["results", "1"]])}/>}/>
       <Route path="comments" element={<Overview units={rows} key="comments" commentsOnly/>}/>
@@ -133,8 +132,27 @@ function AuthorizedRoutes({ rows }: { rows: Unit[] }) {
   </>;
 }
 
+// Apenas separa montagens do React. GG-05B e RLS validam o acesso no servidor.
+function sessionId(token: string): string | undefined {
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const { session_id } = JSON.parse(atob(payload));
+    return isUuid(session_id) ? session_id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function SatisfactionModule() {
   const { session, profile, grants } = useAuth();
+  const { pathname, search, hash } = useLocation();
   if (!session || !profile?.active) return <Missing to="/"/>;
-  return <Workspace key={accessKey(session.user.id, grants)}/>;
+  const id = sessionId(session.access_token);
+  if (!id) return <Missing to="/"/>;
+  const key = accessKey(session.user.id + ":" + id, grants);
+  const home = pathname.replace(/\/$/, "") === SAT_ROOT && !new URLSearchParams(search).has("results")
+    && (!hash || /^#unidades(?:\?|$)/.test(hash));
+  // A visão geral já busca e revalida as unidades junto com os indicadores.
+  if (home) return <Original key={key}/>;
+  return <Workspace key={key}/>;
 }

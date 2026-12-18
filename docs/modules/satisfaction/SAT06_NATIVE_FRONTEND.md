@@ -28,6 +28,7 @@ A [migration SAT-06](../../../supabase/migrations/20261215171949_sat06_human_rea
 
 | RPC pública | Projeção, ordenação e limite |
 | --- | --- |
+| `sat06_overview(p_unit uuid, p_research uuid, p_competence date, p_after uuid)` | Metadados e indicadores por pesquisa. Filtros opcionais, ordem por UUID, até 100 linhas e continuidade por `has_more`. |
 | `sat06_units(p_after uuid)` | UUID, código, nome e atividade da unidade, inclusive sem pesquisa. Cursor UUID, 100 linhas. |
 | `sat06_runtime(p_research uuid)` | Disponibilidade do perfil e atividade da unidade vinculada. Até uma linha. |
 | `sat06_batches(p_research uuid, p_after bigint)` | UUID, sequência, nome, situação, versão, situação da conferência, contagens de páginas, erros e desconsideradas. Cursor por sequência, 50 linhas. |
@@ -120,3 +121,13 @@ A [matriz](SAT06_PARIDADE.md) registra as lacunas. A homologação pessoal conti
 O mantenedor registrou aceite visual na tela inicial do módulo em `http://127.0.0.1:5173/satisfaction` para a remoção da barra branca superior interna do legado (cabeçalho "Gaúcha / Gestão de satisfação", instalação local e Pendências), a remoção do botão "Nova unidade" e o reposicionamento do botão "Pendências" para o lugar antes ocupado por "Nova unidade", reaproveitando o componente existente. O ajuste foi implementado pelo OpenCode com DeepSeek V4.1 Flash 1214 Free no commit [`1d088c5`](https://github.com/bernardowillian/Gaucha-Gestao/commit/1d088c5948e9c9e4fcb46d105459f0f68c0f6dca), sem alteração de backend, permissões, rotas, contratos ou dados.
 
 **Este aceite é restrito ao ajuste mencionado e não homologa a SAT-06 completa.** O controle dos ajustes, o histórico de reprovações e as pendências da R03 estão no [ROADMAP.md](ROADMAP.md#controle-dos-ajustes-e-aceites-da-homologação-sat-06).
+
+## SAT-06-R04 · Visão geral
+
+Em 18/12/2026, a [migration incremental](../../../supabase/migrations/20261218120000_sat06_overview.sql) acrescenta uma leitura humana com sessão GG-05B `application`, executor `satisfaction_domain_executor`, RLS, `search_path` vazio e execução pública restrita a `authenticated`. O administrador global mantém a cobertura do Core. Nenhum papel recebe capacidade de gestão ou acesso direto a tabelas.
+
+Nas tabelas `batches`, `pages`, `forms`, `answers` e `comment_revisions`, apenas o predicado SELECT de `sat04_read` muda de `satisfaction.in_scope('satisfaction.research.read', research_id)` para `research_id in (select r.id from satisfaction.researches r)`. O primeiro verifica a existência da pesquisa visível e reaplica `satisfaction.allowed('satisfaction.research.read', r.unit_id)`. Essa é exatamente a única política SELECT de pesquisas para o executor, sem herança ou bypass. A nova expressão avalia o conjunto por instrução e mantém a decisão no Core. Alterações futuras na RLS de pesquisas ou nas associações desse executor exigem reavaliar essa equivalência. Para reverter, retornar primeiro o cliente anterior e restaurar os cinco predicados acima por nova migration, revogando a RPC complementar. Não há dados a reconstruir.
+
+A consulta separa formulários publicados de `form_scope`, votos, lotes de `batch_quality` e páginas antes das junções finais. Um lote não vazio incompleto e não confirmado conta uma vez em Pendências. Recuperação considera página sem decisão, sem recuperação concluída e sem reconhecimento. O resultado provisório segue o dashboard. O cliente divide favoráveis pelo total válido, preserva ausência de resultado e ordena por competência e nome. Nenhum texto de comentário, histórico, PDF ou evidência compõe a resposta.
+
+O cliente avança pelo UUID da última pesquisa enquanto houver continuação. A RPC sinaliza também as linhas intermediárias se o transporte cortar uma página. Unidades, inclusive vazias, usam o cursor de 100 de `sat06_units`, abaixo do limite PostgREST de 1.000. As páginas representam leituras sucessivas, sem snapshot persistente. A entrada direta antecipa o código durante a autenticação. Registry e Central compartilham um resultado por montagem, isolada por titular, sessão e escopos. Foco, visibilidade e intervalo de 15 segundos aproveitam a leitura em curso. Uma escrita durante a leitura agenda uma nova consulta e descarta a resposta ultrapassada. Falha limpa a projeção. Detalhes e filtros analíticos continuam usando SAT-04.

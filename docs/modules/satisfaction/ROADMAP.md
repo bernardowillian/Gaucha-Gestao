@@ -1,6 +1,6 @@
 # Pesquisa de Satisfação — Roadmap central
 
-**Revisão em 17/12/2026 · branch `codex/sat-06-native-frontend` · PR #151 em Draft · PROD NO-GO**
+**Revisão em 18/12/2026 · branch `codex/sat-06-native-frontend` · PR #151 em Draft · PROD NO-GO**
 
 Este é o índice central de planejamento e acompanhamento do módulo Pesquisa de Satisfação. Os contratos, matrizes e registros de evidência continuam sendo as fontes detalhadas; este documento consolida estado, dependências, aceites e pendências sem substituí-los. O planejamento institucional aprovado permanece o do [contrato](CONTRACT.md#planejamento-aprovado) e o das [decisões D-SAT-01 a D-SAT-07](../../planning/DECISION_REGISTER.md#pesquisa-de-satisfação--decisões-da-sat-01).
 
@@ -25,7 +25,7 @@ Estados usados nas etapas: **concluída** (etapa de análise, decisão ou propos
 | SAT-04 | Fundação do domínio PostgreSQL | Integrada | [PR #147](https://github.com/bernardowillian/Gaucha-Gestao/pull/147), [Modelo SAT-04](SAT04_POSTGRESQL.md), [VAL-04](VALIDATION.md#sat-04--postgresql-autorização-e-paridade) |
 | SAT-05A | Proposta de segurança de ingestão e OMR | Concluída como proposta; absorvida pela SAT-05B | [Proposta SAT-05A](SAT05A_SECURITY_PROPOSAL.md) |
 | SAT-05B | Custódia privada, fila e processamento OMR | Integrada, com homologação sintética aceita | [PR #150](https://github.com/bernardowillian/Gaucha-Gestao/pull/150), [SAT-05B](SAT05B_IMPLEMENTATION.md) |
-| SAT-06 | Frontend e jornadas operacionais na SPA | Em homologação (R03); aceite visual parcial em `1d088c5` | [PR #151](https://github.com/bernardowillian/Gaucha-Gestao/pull/151), [SAT-06](SAT06_NATIVE_FRONTEND.md), [Paridade](SAT06_PARIDADE.md) |
+| SAT-06 | Frontend e jornadas operacionais na SPA | Em homologação (R03 e R04); aceite visual parcial em `1d088c5` | [PR #151](https://github.com/bernardowillian/Gaucha-Gestao/pull/151), [SAT-06](SAT06_NATIVE_FRONTEND.md), [Paridade](SAT06_PARIDADE.md) |
 | SAT-07 | Migração das pesquisas históricas | Pendente | [Contrato](CONTRACT.md#planejamento-aprovado), [Paridade](SAT06_PARIDADE.md) |
 | SAT-08 | Arquivamento, restauração e continuidade | Pendente | [Contrato](CONTRACT.md#storage-arquivamento-e-transferência), [Paridade](SAT06_PARIDADE.md) |
 | SAT-09 | Homologação integral e capacidade | Pendente | [Contrato](CONTRACT.md#planejamento-aprovado), [Guia Mestre](../../planning/GUIA_MESTRE_PREPARACAO_USO_GAUCHA_GESTAO_2026-11-04.md) |
@@ -120,7 +120,9 @@ Após as reprovações visuais e operacionais anteriores — implementação ini
 
 **Aceite visual parcial de 17/12/2026 (`1d088c5`):** o mantenedor aceitou visualmente, na tela inicial do módulo em `localhost:5173/satisfaction`, a remoção da barra branca superior interna herdada do legado (cabeçalho "Gaúcha / Gestão de satisfação", instalação local e Pendências), a remoção do botão "Nova unidade" e o reposicionamento do botão "Pendências" para o lugar antes ocupado por "Nova unidade", reutilizando o componente existente. O ajuste foi implementado pelo **OpenCode com DeepSeek V4.1 Flash 1214 Free** no commit [`1d088c5`](https://github.com/bernardowillian/Gaucha-Gestao/commit/1d088c5948e9c9e4fcb46d105459f0f68c0f6dca), sem alteração de backend, permissões, rotas, contratos ou dados. **Este aceite é restrito ao ajuste mencionado e não homologa a SAT-06 completa nem as demais telas da R03.**
 
-**Pendências de homologação da SAT-06/R03:** validação humana da matriz de paridade e dos itens do [roteiro](SAT06_PARIDADE.md), incluindo estados de modais, erros, volumes, páginas preenchidas, ações concorrentes, rasterização e diferença de dimensões a 343 px; conferir ordenação de competências, ajuda de cálculo, recortes/PDF real sintético, fila de comentários e produtividade de votos; confirmar o fechamento isolado de "Ver demonstração"; medir latência/volume de consultas e avaliar a proposta de projeções agregadas antes de qualquer mudança de banco; revisão independente adicional não realizada; aceite final e decisão de merge pendentes.
+**SAT-06-R04 · 18/12/2026.** O mantenedor autorizou a projeção consolidada e a reescrita equivalente de cinco predicados de leitura. A [implementação](SAT06_NATIVE_FRONTEND.md#sat-06-r04--visão-geral) substitui a consolidação por pesquisa na entrada e nas rotas de compatibilidade. Os [ensaios](VALIDATION.md#sat-06-r04--carregamento-e-autorização) cobrem paridade, escopo, crescimento e latência. A candidata permanece na PR #151 em Draft, sem aceite adicional ou liberação operacional.
+
+**Pendências de homologação da SAT-06/R03:** validação humana da matriz de paridade e dos itens do [roteiro](SAT06_PARIDADE.md), incluindo estados de modais, erros, volumes, páginas preenchidas, ações concorrentes, rasterização e diferença de dimensões a 343 px; conferir ordenação de competências, ajuda de cálculo, recortes/PDF real sintético, fila de comentários e produtividade de votos; confirmar o fechamento isolado de "Ver demonstração"; conferir a experiência da R04 no notebook; revisão independente adicional não realizada; aceite final e decisão de merge pendentes.
 
 ## SAT-07 — migração das pesquisas históricas
 

@@ -5,9 +5,9 @@
 | Tela legado | Componente | Funcionalidade | Backend integrado disponível | Destino no Elo | Estado de implementação inicial | Evidência de aceite esperada |
 |---|---|---|---|---|---|---|
 | Entrada | main, App, navigation, ui, notifications, styles | Rotas, retorno, mensagens, erros, vazios e modais | GG-05B | Shell e Drawer | Parcial | Voltar pelo teclado e tentar novamente após erro |
-| Unidades | Registry, UnitSelect | Busca, situação, cartões, capa, último resultado | 06 units, Core, 04 dashboard | Início | Ausente | Inativa, sem pesquisa e concluída sem voto |
+| Unidades | Registry, UnitSelect | Busca, situação, cartões, capa, último resultado | 06 units, 06 overview, Core | Início | Integrado na R04 | Inativa, sem pesquisa e concluída sem voto |
 | Cadastro | Registry | Criar, editar e inativar unidade | Core | Administração | Delegado | Conferir acesso por papel |
-| Central | PendingCenter | Lote, página, voto, comentário e atalhos | 06 batches/pages, 04 dashboard | Início e resumo | Ausente | Abrir cada fila na pesquisa correta |
+| Central | PendingCenter | Lote, página, voto, comentário e atalhos | 06 overview | Início e resumo | Integrado na R04 | Abrir cada fila na pesquisa correta |
 | Consolidado | Dashboard, CampaignSelect, CompetenceSelect | Expandir, filtrar e distinguir provisoriedade | 04 dashboard | Início | Parcial | Trocar competência, unidade, lote e origem |
 | Unidade | Registry, Campaigns, campaign | Resumo, recentes, histórico, busca e situação | 04 researches | Unidade | Ausente | Voltar sem perder filtro |
 | Evolução | UnitEvolution | Série, válidos e variação | 04 dashboard | Unidade | Ausente | Comparar dois períodos e série vazia |

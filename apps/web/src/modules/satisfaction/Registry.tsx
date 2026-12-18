@@ -4,43 +4,19 @@ import { useAuth } from "../../core/auth/AuthProvider";
 import { UnitCover, UnitCardFrame } from "../../core/UnitIdentity";
 import { useUnitCovers } from "../../core/unitCovers";
 import { Badge, Metric, PageTitle } from "../../shared/ui";
-import { listResearches, rpc, SAT_ROOT, type Research, type Unit, type Page } from "./api";
+import { listOverview, SAT_ROOT, type Research, type Unit } from "./api";
 import { formatPercent, periodLabel } from "./format";
-import { summarize } from "./model";
 import { Consolidated, Demo } from "./Consolidated";
 import { indicatorTone } from "./indicatorTone";
 import { Icon } from "../../shared/icons";
 import { ResearchEditor } from "./Researches";
 import { Missing, NavRow, Result, useData } from "./shared";
 
-export async function measure(row: Research, signal: AbortSignal) {
-  const data = await rpc("sat04_dashboard", { p_research: row.id }, signal);
-  const votes = summarize(data.groups);
-  let pages = 0, batches = 0;
-  if (data.batches) {
-    let cursor = 0;
-    while (!signal.aborted) {
-      const list = await rpc("sat06_batches", { p_research: row.id, p_after: cursor }, signal);
-      batches += list.filter(b => !b.is_empty && (b.incomplete || b.unconfirmed)).length;
-      if (list.length < 50) break;
-      cursor = list[49].number;
-    }
-    let document: string | null = null, page = 0;
-    while (!signal.aborted) {
-      const list: Page[] = await rpc("sat06_pages", { p_research: row.id, p_after_document: document, p_after_page: page || null }, signal);
-      pages += list.filter(p => !p.disposition && p.recovery_state !== "recovered" && p.status !== "recognized").length;
-      if (list.length < 50) break;
-      document = list[49].document_id;
-      page = list[49].page_number;
-    }
-  }
-  return { ...row, data, votes, forms: data.forms, tasks: [batches, pages, votes.pending, data.comments_pending] };
-}
-type Row = Awaited<ReturnType<typeof measure>>;
+type Row = Awaited<ReturnType<typeof listOverview>>[number];
 const tasks = [["Lotes aguardando ação", "digitization"], ["Páginas para recuperar", "recovery"], ["Votos para revisar", "review"], ["Comentários para transcrever", "comments"]];
 const path = (r: Row) => SAT_ROOT + "/researches/" + r.id;
 const pending = (r: Row) => r.tasks.some(Boolean);
-const latest = (rows: Row[]) => rows.find(r => r.closed_at && r.votes.valid);
+const latest = (rows: Row[]) => rows.find(r => r.closed_at && r.valid);
 const open = (rows: Row[]) => rows.filter(r => !r.closed_at).length;
 
 function Pending({ rows }: { rows: Row[] }) {
@@ -55,15 +31,15 @@ function Pending({ rows }: { rows: Row[] }) {
 }
 
 function Evolution({ rows }: { rows: Row[] }) {
-  const series = rows.filter(r => r.closed_at && r.votes.valid).reverse();
+  const series = rows.filter(r => r.closed_at && r.valid).reverse();
   return <section className="card sat-section"><h2>Evolução da satisfação</h2>
     {!series.length && <p>Não há pesquisas concluídas com votos válidos.</p>}
     {series.map((r, i) => {
-      const value = r.votes.satisfaction ?? 0;
-      const delta = value - (series[i-1]?.votes.satisfaction ?? value);
+      const value = r.satisfaction ?? 0;
+      const delta = value - (series[i-1]?.satisfaction ?? value);
       return <div className="sat-trend" key={r.id}><Link to={path(r)}>{periodLabel(r.competence)} · {r.name}</Link>
         {series.length > 1 && <progress aria-label={r.name} value={value} max={100}/>}
-        <strong>{formatPercent(value)}</strong><span>{r.votes.valid} válidos {i > 0 && ' · ' + delta.toLocaleString("pt-BR", { signDisplay: "always", maximumFractionDigits: 2 }) + ' p.p.'}</span></div>;
+        <strong>{formatPercent(value)}</strong><span>{r.valid} válidos {i > 0 && ' · ' + delta.toLocaleString("pt-BR", { signDisplay: "always", maximumFractionDigits: 2 }) + ' p.p.'}</span></div>;
     })}
   </section>;
 }
@@ -87,11 +63,7 @@ export function Registry({ units }: { units: Unit[] }) {
   const { covers, reportError } = useUnitCovers(unitId ? unit ? [unit.id] : [] : units.map(u => u.id));
   const query = useData(unitId ?? "all", async signal => {
     if (unitId && !unit) return [];
-    const list = await listResearches({ p_unit: unitId ?? null }, signal);
-    const rows: Row[] = [];
-    for (let i = 0; i < list.length && !signal.aborted; i += 4)
-      rows.push(...await Promise.all(list.slice(i, i+4).map(r => measure(r, signal))));
-    return rows;
+    return listOverview({ p_unit: unitId ?? null }, signal);
   });
   if (unitId && (!unit || !["resumo","pesquisas","evolucao"].includes(tab))) return <Missing to={SAT_ROOT}/>;
   const base = SAT_ROOT + "/units/" + unitId;
@@ -100,11 +72,11 @@ export function Registry({ units }: { units: Unit[] }) {
   return <Result query={query} label="Consolidando pesquisas…">{rows => {
     const last = latest(rows);
     const forms = rows.reduce((n,r) => n + r.forms, 0);
-    const valid = rows.reduce((n,r) => n + r.votes.valid, 0);
-    const positive = rows.reduce((n,r) => n + r.votes.distribution.satisfeito + r.votes.distribution.muito_satisfeito, 0);
+    const valid = rows.reduce((n,r) => n + r.valid, 0);
+    const positive = rows.reduce((n,r) => n + r.favorable, 0);
     const score = valid ? positive * 100 / valid : null;
     const metrics = <div className={unit ? "sat-metrics" : "sat-home-metrics"}>
-      {unit ? <Metric label="Última satisfação" value={formatPercent(last?.votes.satisfaction ?? null)} hint={last?.name ?? "Sem conclusão com votos válidos"}/> :
+      {unit ? <Metric label="Última satisfação" value={formatPercent(last?.satisfaction ?? null)} hint={last?.name ?? "Sem conclusão com votos válidos"}/> :
         <><div className="sat-primary" data-tone={indicatorTone(score)}>
           <Metric label="Satisfação geral" value={formatPercent(score)} hint={positive + " favoráveis de " + valid + " votos válidos" + (rows.some(pending) ? " · Resultado provisório" : "")}/>
         </div>
@@ -152,7 +124,7 @@ export function Registry({ units }: { units: Unit[] }) {
               to={SAT_ROOT + "/units/" + u.id} footer={list.length + " pesquisas · " + open(list) + " em andamento"}>
               <div className="unit-card-score">
                 <div className="unit-card-result"><span className="unit-card-caption">Última satisfação concluída</span>
-                  {result ? <strong className="sat-unit-score" data-tone={indicatorTone(result.votes.satisfaction)}>{formatPercent(result.votes.satisfaction)}</strong>
+                  {result ? <strong className="sat-unit-score" data-tone={indicatorTone(result.satisfaction)}>{formatPercent(result.satisfaction)}</strong>
                     : <span className="unit-card-empty">Sem resultado final</span>}
                 </div>
                 <p className="unit-card-badges"><Badge tone={u.active ? "success" : "neutral"}>{u.active ? "Ativa" : "Inativa"}</Badge></p>
@@ -184,7 +156,7 @@ export function Registry({ units }: { units: Unit[] }) {
         {!visible.length && <p>Nenhuma pesquisa encontrada.</p>}
         <div className="sat-grid sat-directory">{visible.map(r => <Link key={r.id} className="card sat-tile" to={path(r)} state={{ from: base + (tab === "resumo" ? "" : "/pesquisas") + "?" + params }}>
           <div><Badge>{r.closed_at ? "Concluída" : "Em andamento"}</Badge><h3>{r.name}</h3>{periodLabel(r.competence)}
-          <p><strong>{formatPercent(r.votes.satisfaction)}</strong> · {r.forms} formulários · {r.votes.valid} válidos</p>{pending(r) && "Com pendências"}</div>
+          <p><strong>{formatPercent(r.satisfaction)}</strong> · {r.forms} formulários · {r.valid} válidos</p>{pending(r) && "Com pendências"}</div>
         </Link>)}</div>
         <p className="muted">Importação histórica, arquivamento, restauração e exclusão definitiva indisponíveis nesta etapa.</p>
         {creating && <ResearchEditor units={[unit]} close={() => create(false)} saved={id => navigate(SAT_ROOT+"/researches/"+id)}/>}

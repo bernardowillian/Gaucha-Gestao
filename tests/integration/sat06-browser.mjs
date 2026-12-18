@@ -80,9 +80,25 @@ try {
   const manager = await actorPage(input.manager);
   const menu = manager.getByRole("navigation", { name: "Navegação principal" });
   await menu.getByRole("button", { name: "Qualidade", exact: true }).press("Enter");
+  const homeCalls = [];
+  const trackHome = request => {
+    const name = new URL(request.url()).pathname.split("/").at(-1);
+    if (name.startsWith("sat0")) homeCalls.push(name);
+  };
+  manager.on("request", trackHome);
   await menu.getByRole("link", { name: "Pesquisa de Satisfação", exact: true }).press("Enter");
   assert.equal(await menu.locator('a[href="/satisfaction"]').count(), 1);
   await manager.locator(".unit-card-link").first().waitFor();
+  assert.deepEqual(homeCalls.sort(), ["sat06_overview", "sat06_units"]);
+  homeCalls.length = 0;
+  const updated = manager.waitForResponse(r => r.url().endsWith("/rpc/sat06_overview"));
+  await manager.evaluate(() => {
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await updated;
+  manager.off("request", trackHome);
+  assert.deepEqual(homeCalls.sort(), ["sat06_overview", "sat06_units"]);
   assert.equal(await menu.getByRole("link", { name: "Unidades", exact: true }).count(), 0);
   assert.equal(await manager.getByText("Gerenciar unidades").count(), 0);
   assert.equal(await manager.locator(".home-pending :is(details,button,a)").count(), 0);

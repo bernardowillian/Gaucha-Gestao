@@ -1,7 +1,7 @@
 import { InstitutionalCards } from './Isolation'
 import { UnitCardFrame } from '../../../core/UnitIdentity'
 import { useUnitCovers } from '../../../core/unitCovers'
-import { Badge } from '../../../shared/ui'
+import { Badge, Notice } from '../../../shared/ui'
 import { indicatorTone } from './indicatorTone'
 import { CampaignTransfer } from './CampaignTransfer'
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
@@ -19,6 +19,7 @@ const UnitEvolution = lazy(() => import('./UnitEvolution'))
 
 type UnitSummary = Unit & { cover_version: string | null; campaigns: CampaignSummary[] }
 type Overview = {
+  campaigns: CampaignSummary[]
   units: UnitSummary[]
   totals: Summary & {
     active_units: number; campaigns: number; open_campaigns: number; surveys: number
@@ -178,7 +179,7 @@ function Metric({ label, value, detail, primary = false }: { label: string; valu
 }
 
 export function Registry({ params, location }: { params: URLSearchParams; location: string }) {
-  const { data, failed, refresh } = useLiveResource<Overview>('/units/overview')
+  const { data, failed, refresh } = useLiveResource<Overview>('/units/overview', location)
   const search = params.get('nome') ?? ''
   const current = filters.find(({ id }) => id === params.get('filtro')) ?? filters[0]
   const normalize = (name: string) => name.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR')
@@ -192,10 +193,11 @@ export function Registry({ params, location }: { params: URLSearchParams; locati
   if (expanded) next.delete('resultados')
   else next.set('resultados', '1')
   const totals = data?.totals
+  if (data && !data.units.length) return <Notice>Não há unidades autorizadas para Pesquisa de Satisfação.</Notice>
 
   return <>
     <PageHeading title="Unidades" description="Acompanhe os resultados e a operação das pesquisas de satisfação por unidade."
-      actions={<PendingCenter location={location} />} />
+      actions={<PendingCenter location={location} data={data && { ...data.totals, campaigns: data.campaigns }} failed={failed} refresh={refresh} />} />
     {failed && <ErrorState message={data ? 'Falha ao atualizar as unidades. Exibindo a última consulta disponível.' : 'Não foi possível carregar as unidades.'} retry={refresh} />}
     {!data && !failed && <p className="panel loading" role="status">Carregando unidades…</p>}
     {totals && <section aria-label="Indicadores consolidados">

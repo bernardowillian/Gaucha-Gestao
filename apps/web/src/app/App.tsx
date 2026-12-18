@@ -39,7 +39,13 @@ const RoomsPage = lazy(() => import("../modules/rooms/RoomsPage").then(module =>
 const AbcModule = lazy(() => import("../modules/abc/AbcModule").then(module => ({ default: module.AbcModule })));
 const AnnouncementsPage = lazy(() => import("../modules/announcements/AnnouncementsPage").then(module => ({ default: module.AnnouncementsPage })));
 const FeedbackPage = lazy(() => import("../modules/feedback/FeedbackPage").then(module => ({ default: module.FeedbackPage })));
-const SatisfactionModule = lazy(() => import("../modules/satisfaction/SatisfactionModule").then(module => ({ default: module.SatisfactionModule })));
+const loadSatisfaction = () => import("../modules/satisfaction/SatisfactionModule").then(module => ({ default: module.SatisfactionModule }));
+const LazySatisfaction = lazy(loadSatisfaction);
+let loadedSatisfaction: Awaited<ReturnType<typeof loadSatisfaction>> | undefined;
+// Na entrada direta, antecipa apenas o código durante a validação da sessão.
+if (typeof window !== "undefined" && window.location.pathname === "/satisfaction") {
+  void loadSatisfaction().then(module => { loadedSatisfaction = module; }).catch(() => undefined);
+}
 const SalesModule = lazy(() => import("../modules/sales/SalesModule").then(module => ({ default: module.SalesModule })));
 
 function Logout({ compact = false }: { compact?: boolean }) {
@@ -524,6 +530,7 @@ function Guard({ path, children }: { path: string; children: ReactNode }) {
   );
 }
 function Shell() {
+  const [SatisfactionModule] = useState(() => loadedSatisfaction?.default ?? LazySatisfaction);
   const auth = useAuth();
   const location = useLocation();
   const [drawer, setDrawer] = useState(false);

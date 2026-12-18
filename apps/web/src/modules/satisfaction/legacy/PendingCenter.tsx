@@ -2,13 +2,14 @@ import { useEffect, useRef } from 'react'
 import { Bell } from 'lucide-react'
 import { campaignHref, type Campaign } from './campaign'
 import { formatNumber } from './format'
-import { pendingTypes, useLiveResource, type Summary } from './notifications'
+import { pendingTypes, type Summary } from './notifications'
 
 type Pending = Summary & { campaigns: (Campaign & Summary)[] }
 
-export function PendingCenter({ location }: { location: string }) {
+export function PendingCenter({ location, data, failed, refresh }: {
+  location: string; data?: Pending; failed: boolean; refresh: () => void
+}) {
   const panel = useRef<HTMLDetailsElement>(null)
-  const { data, failed, refresh } = useLiveResource<Pending>('/notifications/campaigns', location)
   useEffect(() => { if (panel.current) panel.current.open = false }, [location])
   const hasPending = data && pendingTypes.some(({ key }) => data[key] > 0)
 

@@ -5,7 +5,6 @@ import { rpc } from "../apps/web/src/modules/satisfaction/api";
 import { campaignTabs } from "../apps/web/src/modules/satisfaction/legacy/campaign";
 
 vi.mock("../apps/web/src/modules/satisfaction/api", async (original) => ({ ...await original<object>(), rpc: vi.fn() }));
-vi.mock("../apps/web/src/modules/satisfaction/Registry", () => ({ measure: vi.fn() }));
 vi.mock("../apps/web/src/core/client", () => ({ client: null }));
 
 describe("SAT-06-R03 · fronteira do frontend original", () => {

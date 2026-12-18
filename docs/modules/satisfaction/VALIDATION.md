@@ -134,3 +134,25 @@ No fluxo real do legado, esvaziar o lote por remoção do último documento prod
 ## SAT-06 na SPA
 
 A SAT-06 verifica autorização e projeções no backend real, regras de apresentação e jornada Chromium contra Compose com GG-05B, ingresso privado e worker SAT-05. A homologação humana e a CI candidata têm registros próprios. [Roteiro, limites e evidências SAT-06](SAT06_NATIVE_FRONTEND.md)
+
+## SAT-06-R04 · Carregamento e autorização
+
+18/12/2026 · DEV pessoal `gaucha-gestao-local`, Vite aquecido, Chromium 1366×900. Referência fornecida em `4623a56`. A repetição usou uma conta sintética temporária com apenas Platform Administrator, removida após a medição, e uma sessão compartilhada entre os contextos novos e seus reloads. A sessão original do diagnóstico não foi reutilizada. Mesmas sete unidades, sete pesquisas, 18 formulários e 144 respostas. O tempo termina no primeiro quadro com indicadores e cards. Os percentis são descritivos da amostra local, sem extrapolação para produção.
+
+A [suíte SAT-04](../../../tests/integration/sat04.mjs) passou antes e depois. Em transação revertida, a comparação das chaves visíveis pelo executor nas cinco tabelas encontrou zero diferenças entre 11 contextos, três com formulários visíveis. O ensaio inicial sem a reescrita das políticas levou 616 ms com o mesmo ajuste local do plano. A [justificativa de equivalência](SAT06_NATIVE_FRONTEND.md#sat-06-r04--visão-geral) depende da política de pesquisas e do isolamento do executor.
+
+O oráculo compara a linha inteira com metadados, dashboard, lotes e páginas de cada pesquisa sintética. Passaram casos com unidade inativa, pesquisa vazia, aberta e concluída, manual e digitalizada, recuperação desfeita e restaurada, descarte, divergências de lote, votos e comentários antes e depois das revisões, inclusive zero válidos. Os filtros por unidade, revogação, logout, perfil inativo, setor, ausência de papel, sessão temporária ou sem admissão e administrador global sem Manager em duas unidades passaram. A [identidade técnica SAT-05](../../../tests/integration/sat05-identity.mjs) recebeu 403. A prova local de ledger SAT-05 foi revertida ao exigir NOLOGIN dos papéis de transferência e ingestão ativos na homologação. A CI descartável é a referência para essa pré-condição.
+
+| Indicador | Antes | Depois, mediana / p95 observado / máximo |
+|---|---|---|
+| Frio, 30 contextos novos | 4,55–5,66 s | 790 / 1.039 / 1.121 ms |
+| Quente, 30 reloads | 5,20–5,27 s | 629 / 719 / 784 ms |
+| RPCs totais / do módulo | 48 / 44 | 5 / 2 em todas as cargas |
+| Dashboard individual / lotes / páginas na entrada | 14 / 10 / 10 | 0 / 0 / 0 |
+| Corpos das respostas RPC | ~42,5 KB | ~10,2 KB |
+| RPC principal, frio / quente | dashboard concorrente ~1,45–1,55 s | 142 / 180 / 220 ms e 138 / 170 / 207 ms |
+| SQL com buffers | 860 ms e 59.117 hits para um dashboard | 94 / 116 / 150 ms para sete pesquisas, 5.429 hits em 49 de 50 execuções e 7.681 na primeira |
+
+O teste usou `EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM public.sat06_overview()` sob `authenticated` com sessão de aplicação. A mediana SQL atende 100 ms, o p95 excede o alvo. O reload excede a meta de 500 ms. FCP mediano de 250/130 ms e maior tarefa de 165 ms. Foco junto com visibilidade e o ciclo de 15 s produziram, cada um, uma leitura de unidades e uma de indicadores. O [teste React](../../../tests/satisfaction-live.test.tsx) cobre StrictMode, escrita concorrente e erro.
+
+Com 101 pesquisas sintéticas adicionais sem formulários, a integração recuperou 100 + 1 UUIDs sem perda nem repetição. Uma execução isolada da primeira página em transação revertida levou 823 ms e 34.395 hits. A autorização por pesquisa ainda pesa com crescimento. Não houve ensaio pesado ou prova de capacidade para 500–1.000 pesquisas. O DEV retornou às sete pesquisas. Sem novos índices, cache persistente, mudança visual ou ampliação de autoridade. Revisão pelo agente, sem segunda revisão independente. O aceite visual de `1d088c5` permanece parcial. PROD NO-GO.

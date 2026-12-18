@@ -47,5 +47,5 @@ export function summarize(groups: CountGroup[]): Counts {
 
 export function accessKey(actor: string, grants: AccessGrant[]) {
   return JSON.stringify([actor, grants.filter(g => g.permission.startsWith("satisfaction."))
-    .map(g => JSON.stringify([g.permission, g.scope_type, g.unit_id])).sort()]);
+    .map(g => JSON.stringify([g.permission, g.scope_type, g.unit_id, g.sector_id])).sort()]);
 }

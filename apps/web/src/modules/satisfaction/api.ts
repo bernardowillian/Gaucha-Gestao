@@ -10,6 +10,13 @@ export type Unit = { id: string; code: string; name: string; active: boolean };
 export type Research = {
   id: string; unit_id: string; name: string; created_at?: string; updated_at?: string; competence: string; version: number; closed_at: string | null;
 };
+export type OverviewRow = Research & {
+  forms: number; manual: number; imported: number; recovered: number;
+  comments_pending: number; comments_registered: number; batches: number;
+  batches_incomplete: number; batches_unconfirmed: number; imports: number; recovery: number;
+  valid: number; favorable: number; pending: number; blank: number; invalid: number; excluded: number;
+  provisional: boolean; has_more: boolean;
+};
 export type AnswerState = "valid" | "blank" | "pending" | "invalid" | "excluded";
 export type Answer = { indicator: string; state: AnswerState; final_option: VoteCode | null; version: number };
 export type Origin = "manual" | "imported";
@@ -75,6 +82,7 @@ type Contracts = {
   sat05_retry: number;
   sat05_cancel: number;
   sat05_decide_page: number;
+  sat06_overview: OverviewRow[];
   sat06_units: Unit[];
   sat06_runtime: { enabled: boolean; unit_active: boolean }[];
   sat06_batches: Batch[];
@@ -104,6 +112,7 @@ export async function accessToken() {
 
 export async function rpc<Name extends keyof Contracts>(name: Name, args: Args = {}, signal?: AbortSignal): Promise<Contracts[Name]> {
   const token = await accessToken();
+  signal?.throwIfAborted();
   const request = (client as unknown as SupabaseClient).schema("public")
     .rpc(name, args).setHeader("Authorization", `Bearer ${token}`);
   if (signal) request.abortSignal(signal);
@@ -138,6 +147,27 @@ export async function listUnits(signal: AbortSignal) {
   return units.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
 }
 
+function byPeriod(a: Research, b: Research) {
+  return b.competence.localeCompare(a.competence) || a.name.localeCompare(b.name, "pt-BR");
+}
+
+export async function listOverview(args: Args, signal: AbortSignal) {
+  const rows: OverviewRow[] = [];
+  let after: string | null = null;
+  while (true) {
+    signal.throwIfAborted();
+    const page: OverviewRow[] = await rpc("sat06_overview", { ...args, p_after: after }, signal);
+    rows.push(...page);
+    const last = page.at(-1);
+    if (!last?.has_more) break;
+    after = last.id;
+  }
+  return rows.sort(byPeriod).map(row => ({
+    ...row, satisfaction: row.valid ? row.favorable * 100 / row.valid : null,
+    tasks: [row.imports, row.recovery, row.pending, row.comments_pending],
+  }));
+}
+
 export async function listResearches(args: Args, signal: AbortSignal) {
   const rows: Research[] = [];
   let after: string | null = null;
@@ -147,5 +177,5 @@ export async function listResearches(args: Args, signal: AbortSignal) {
     if (page.length < 100) break;
     after = page[page.length - 1].id;
   }
-  return rows.sort((a, b) => b.competence.localeCompare(a.competence) || a.name.localeCompare(b.name, "pt-BR"));
+  return rows.sort(byPeriod);
 }
