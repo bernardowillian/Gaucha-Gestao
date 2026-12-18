@@ -617,7 +617,8 @@ try {
   await expect(close(global, empty, 1), 409);
   await expect(close(global, empty, 1, true), 200).then((version) => assert.equal(version, 2));
   phase = "projeções humanas SAT-06";
-  assert.equal(sql(`select count(*)=10 and bool_and(p.prosecdef and
+  assert.equal(sql(`select count(*)=14 and count(*) filter (where p.proname in
+    ('sat06_delete_preview','sat06_begin_delete','sat06_delete_state','sat06_finish_delete'))=4 and bool_and(p.prosecdef and
     'search_path=""'=any(p.proconfig) and has_function_privilege('authenticated',p.oid,'execute')
     and not has_function_privilege('anon',p.oid,'execute')
     and not has_function_privilege('service_role',p.oid,'execute')
@@ -667,11 +668,22 @@ try {
     if (Array.isArray(data)) assert.deepEqual(data, []);
   });
   for (const person of [unadmitted, temporary]) await expect(sat06("units", person), 401, 403);
+  phase = "SAT-06-R05 · negação uniforme e administração global";
+  for (const person of [viewerA, noRole, sectorOnly, sat06Manager]) {
+    for (const id of [researchB, randomUUID(), ...(person === sat06Manager ? [] : [researchA])]) {
+      for (const name of ["delete_preview", "delete_state", "begin_delete", "finish_delete"]) {
+        const extra = name === "begin_delete" ? { p_version: "inválida", p_phrase: "excluir pesquisa" } : {};
+        await expect(sat06(name, person, { p_research: id, ...extra }), 403);
+      }
+    }
+  }
+  await expect(sat06("delete_preview", inactive, { p_research: researchA }), 401, 403);
   const sat06Admin = await actor("sat06-admin", { role: "platform_administrator", scope: "global" });
   for (const id of [researchA, researchB, empty]) await parity(sat06Admin, id);
   const adminUnits = (await expect(sat06("units", sat06Admin), 200)).map(row => row.id);
   for (const unit of [unitA, unitB]) assert.ok(adminUnits.includes(unit));
   for (const id of [researchA, researchB]) {
+    assert.equal((await expect(sat06("delete_preview", sat06Admin, { p_research: id }), 200)).id, id);
     assert.ok((await expect(sat06("batches", sat06Admin, { p_research: id }), 200)).length > 0);
   }
   assert.equal(sql(`select count(*) from core.user_role_assignments where user_id='${sat06Admin.id}'`), "1");

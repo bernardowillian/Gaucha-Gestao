@@ -527,6 +527,25 @@ class Proof:
             "PASS R02: conclusão, rejeição, falha, expiração final, cancelamento, complementação e recuperação."
         )
 
+    def deletion_race(self, human, worker):
+        _, research, _ = self.fixture()
+        human.query(f"begin; {self.human()}")
+        try:
+            version = human.query(
+                f"select public.sat06_delete_preview('{research}')->>'preview_version'"
+            )
+            # A consulta fica aberta enquanto o worker adquire o lease em outra conexão.
+            lease = self.claim(worker)
+            assert lease
+            human.query(
+                f"select public.sat06_begin_delete('{research}','{version}','excluir pesquisa')",
+                "PT409",
+            )
+        finally:
+            human.query("rollback")
+        assert worker.query(self.promote(lease))
+        print("PASS R05: prévia não impede lease e a confirmação concorrente é recusada.")
+
     def competing_claims(self, first, second, *, expired_first):
         doc, _, _ = self.fixture()
         first.query("begin")
@@ -783,6 +802,7 @@ def verify_r01(project):
             proof.authority(first)
             proof.terminal(first)
             proof.administrative_rollback(human, other)
+            proof.deletion_race(human, first)
             proof.competing_claims(first, second, expired_first=True)
             proof.competing_claims(second, first, expired_first=False)
             for order in (True, False):

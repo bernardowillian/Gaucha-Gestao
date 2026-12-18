@@ -55,6 +55,11 @@ export async function uploadImport(
   ))) throw new Error('Metadados divergentes do recibo.')
   if (!completeFiles(confirmed, intent.count))
     throw new Error('Recibo incompleto. Consulte a reconciliação antes de repetir.')
+  if (confirmed.every(r => r.status === 'duplicate')) {
+    // Sem original novo não há criação de lote. O recibo terminal libera a intenção.
+    sessionStorage.removeItem(storage)
+    throw new Error('PDF já importado. Confira os documentos antes de prosseguir.')
+  }
   const row = (await batches(id, controller.signal)).find((b) => b.id === receipt[0].batch_id)
   if (!row) throw new Error('Lote indisponível. Consulte a reconciliação.')
   sessionStorage.removeItem(storage)
