@@ -1,6 +1,14 @@
 # SAT-06-R03 · Matriz de paridade e roteiro de homologação
 
-17/12/2026 · Legado aee5f9b, manual 04.7, SPA inicial 73faf54. Cada última coluna é uma prova a executar, sem aceite humano presumido. Os prefixos 04, 05 e 06 indicam RPCs sat04_, sat05_ e sat06_.
+## Escopo homologado
+
+O mantenedor aceitou as jornadas até a R07 em `bc1a82f`. O [fechamento de 21/12/2026](VALIDATION.md#fechamento-da-sat-06) consolida os aceites. A matriz de 17/12 e as reprovações abaixo documentam a evolução da candidata.
+
+Por [decisão do mantenedor](https://github.com/bernardowillian/Gaucha-Gestao/issues/152#issuecomment-7921529840), ficam adiados edição e exclusão de formulário manual, edição de metadados de lote, movimentação e renomeação, reprocessamento em massa, histórico detalhado de tentativas, projeções adicionais e otimização de filas. A exclusão de PDF e lote foi entregue na R07. Migração histórica, arquivamento e exportações mantêm os recortes de SAT-07, SAT-08 e SAT-11.
+
+## Matriz original
+
+17/12/2026 · Legado aee5f9b, manual 04.7, SPA inicial 73faf54. Os prefixos 04, 05 e 06 indicam RPCs sat04_, sat05_ e sat06_.
 
 | Tela legado | Componente | Funcionalidade | Backend integrado disponível | Destino no Elo | Estado de implementação inicial | Evidência de aceite esperada |
 |---|---|---|---|---|---|---|

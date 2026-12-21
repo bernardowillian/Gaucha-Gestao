@@ -1,6 +1,10 @@
 # SAT-06 · Pesquisa de Satisfação na SPA
 
-**Recorte inicial no DEV pessoal · 15/12/2026 · PROD NO-GO**
+**Homologação integral até R07 · `bc1a82f` · PR #151 Draft · PROD NO-GO**
+
+Consulte o [fechamento de 21/12/2026](VALIDATION.md#fechamento-da-sat-06) e os [adiamentos](SAT06_PARIDADE.md#escopo-homologado). Os checkpoints abaixo preservam o estado de cada rodada. Desde R02, Platform Administrator tem autoridade operacional global conforme ADR-005. A R05 mantém a edição de pesquisa e retira a edição de unidade.
+
+## Recorte inicial de 15/12/2026
 
 A [PR #150](https://github.com/bernardowillian/Gaucha-Gestao/pull/150) integrou a SAT-05B em `b802f9a6f4dd3b41029b9337740441668efc19ba`. O [aceite do mantenedor](https://github.com/bernardowillian/Gaucha-Gestao/pull/150#issuecomment-7743113605) registra a homologação sintética do SHA `8da43284f9c1d397883ec3f5b93eeb1aed99030c`. A [Fundação](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/49598056661) e a [Infraestrutura](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/49598056766) passaram no SHA da main, 7/7 e 3/3. Os logs confirmam SAT-02, SAT-04, SAT-05B e SAT-05B-R01, Chromium, Firefox, auditoria npm e auditoria dos locks Python.
 
@@ -86,7 +90,7 @@ Com a sessão humana `application` vigente, entre em **Qualidade → Pesquisa de
 6. Conclua e reabra a pesquisa. Confirme as pendências quando o contrato exigir e verifique a trilha de transições.
 7. Como Viewer, consulte resultados, comentários, formulários e os arquivos que o backend autorizar. Os controles de escrita ficam indisponíveis. Como Manager da outra unidade, abra o mesmo link e confira a indisponibilidade uniforme.
 8. Use Tab, Enter e Escape em filtros, tabelas e caixas de edição. Confira a navegação no notebook e em viewport móvel.
-9. Ao encerrar a homologação, aplique a desabilitação e revogação do perfil pelo procedimento SAT-05B. Confira logins fixos em `NOLOGIN`, drene as sessões técnicas e remova somente as unidades, usuários, pesquisas, objetos e trilhas identificados no inventário SAT-06. Registre a decisão do mantenedor na PR. [Operação delimitada no DEV](SAT05B_IMPLEMENTATION.md#operação-delimitada-no-dev)
+9. A desativação do perfil de ensaio e a remoção de fixtures exigem inventário e autorização específica. No encerramento de 21/12, preservar serviços e sessões em uso no DEV pessoal. Ver [operação delimitada](SAT05B_IMPLEMENTATION.md#operação-delimitada-no-dev).
 
 O ensaio de navegador da CI roda no Compose descartável já usado pelas regressões SAT-05B, com os mesmos dez jobs corporativos. O artefato `sat06-screenshots` reúne as telas sintéticas capturadas durante o ensaio. [Prova Chromium](../../../tests/integration/sat06-browser.mjs) · [Matriz de projeções e escopos](../../../tests/integration/sat04.mjs) · [Negação com identidade técnica](../../../tests/integration/sat05-identity.mjs)
 

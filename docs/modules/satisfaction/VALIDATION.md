@@ -1,4 +1,4 @@
-# Pesquisa de Satisfação — validação SAT-02 a SAT-04
+# Pesquisa de Satisfação — validação SAT-02 a SAT-06
 
 **Ambiente autorizado.** Ubuntu nativo, checkout principal `/hd/projetos-empresa/Gaucha-Gestao`, projeto `gaucha-gestao-local`, PostgreSQL 17 e perfil Identity GG-05B ativo. API FastAPI em `http://127.0.0.1:8012` durante o ensaio. Vite e os demais módulos têm o runtime habitual. O CLI de prova reutiliza GoTrue, Kong, Identity, PostgREST e Storage. A aplicação legada na porta 8000 permanece separada.
 
@@ -197,4 +197,29 @@ Em 21/12/2026, a fixture sintética transacional de `tests/integration/sat05-led
 
 A prova independente `bash tests/integration/sat06-orphan.sh` executou o reconciliador da R05 na imagem fixada v1.72.1 com rede desativada e volume temporário em memória. Encontrou uma versão sintética sem catálogo, preservou-a na consulta, removeu-a na aplicação e confirmou zero na repetição. O controle externo permaneceu intacto. Esse ensaio cobre o manipulador físico. Não injeta falha no volume pessoal nem testa a gravação de `verified_at` pelo invólucro Python no Compose persistente.
 
-Sem segunda revisão independente. A homologação humana da R07, o aceite final das Issues #152 e #155 e o merge continuam pendentes. PROD NO-GO.
+## Fechamento da SAT-06
+
+Em 21/12/2026, o mantenedor homologou integralmente a candidata funcional `bc1a82f51ba547867bd14d813bb114abb877546b`. Os estados pendentes nos checkpoints anteriores são históricos. A [matriz](SAT06_PARIDADE.md#escopo-homologado) delimita os adiamentos.
+
+| Rodada | Aceite e evidência |
+| --- | --- |
+| R01–R03 | Recuo seguro, autoridade global e incorporação da interface original após reprovações. O [aceite consolidado](https://github.com/bernardowillian/Gaucha-Gestao/issues/152#issuecomment-7921485775) cobre também as 16 jornadas complementares, demonstração e telas menores. |
+| R04 e ajustes | Paridade e negativas de escopo na visão geral, quatro refinamentos aceitos em 18/12. |
+| R05 | Em `ffca44a`, retirada da edição de unidade, edição de pesquisa restaurada, ingresso com metadados e exclusão de pesquisa aceitos. Ver ensaios de lease, retomada e reimportação acima. |
+| R06-A/B | [Processamento](SAT06_NATIVE_FRONTEND.md#sat-06-r06-a--tempo-de-processamento-dos-formulários) aceito e [recuperação 20/20](https://github.com/bernardowillian/Gaucha-Gestao/issues/154#issuecomment-7915152264), com rollback e disputa entre gestores. Demora relatada em telas de revisão permanece sem nova medição. |
+| R07 | 16 critérios aceitos na [#155](https://github.com/bernardowillian/Gaucha-Gestao/issues/155#issuecomment-7922552233) e [#152](https://github.com/bernardowillian/Gaucha-Gestao/issues/152#issuecomment-7922553191). [Fundação](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/50865719481) e [infraestrutura](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/50865719517) verdes no SHA funcional. |
+
+### Revisão e DEV pessoal
+
+Revisão dirigida do diff contra `origin/main` e segunda leitura estática por agente independente, sem bloqueante identificado. A confirmação revalida sessão humana e gestão na unidade, serializa pela pesquisa e rejeita versão obsoleta. A finalização exige ausência no catálogo e prova adicional quando indicada. Foram revistos inventário, RLS, reservas, vínculos entre alvos, recibos, recálculo e versões da recuperação. A CI funcional cobriu Viewer, outra unidade, revogação, ingresso, lease, falha parcial e retomada. Sem segunda revisão humana ou aprovação formal de merge.
+
+Conferência somente leitura em `gaucha-gestao-local`. Ledger coincidente até `20261221175935`, quatro serviços SAT ativos e localhost HTTP 200. Duas unidades da fixture com 13 pesquisas, dois consumidores habilitados com sessões Auth vinculadas e sem revogação, 71 jobs concluídos, nenhuma operação aberta ou exclusão pendente. Todos os 559 formulários presentes tinham oito respostas. Fixtures, serviços e dados preservados durante a conferência.
+
+A fotografia da R06-B antecede a homologação R07. Na mesma pesquisa ainda existente, os recibos de dois PDFs e do lote restante somam 10 documentos, 96 páginas e 96 formulários. O estado atual sem lotes é coerente com essas remoções registradas. O recibo anterior de pesquisa completa corresponde a outro alvo. Conferência agregada, sem comparação de bytes ou atribuição de autoria.
+
+### Limites operacionais
+
+- A [prova isolada](https://github.com/bernardowillian/Gaucha-Gestao/issues/152#issuecomment-7922068531) e o SQL revertido não demonstram o ciclo completo do invólucro Python no volume pessoal. Inventário e gravação de `verified_at` são etapas separadas por pesquisa. Usar um operador por pesquisa até finalizar, sem concorrência ou troca de alvo. Em dúvida, manter o congelamento e reconferir o inventário.
+- Timer `gg-sat05.timer` ativo e `Linger=yes` comprovam configuração. A retomada após recarga não demonstra boot físico, renovação das duas sessões e processamento após reinício. Conferir esses pontos no próximo boot autorizado conforme o [guia](SAT06_NATIVE_FRONTEND.md#sat-06-r05). Nenhuma falha induzida ou reinicialização neste fechamento.
+
+Esses limites permanecem como riscos operacionais para o mantenedor. A CI do commit documental e a decisão de merge são acompanhadas na [PR #151](https://github.com/bernardowillian/Gaucha-Gestao/pull/151). SAT-07 não iniciada. PROD NO-GO.
