@@ -179,3 +179,31 @@ docker ps --filter name=gaucha-gestao-local-satisfaction --format '{{.Names}} {{
 Para manutenção, desative primeiro o timer com `systemctl --user disable --now gg-sat05.timer` e aguarde o fim do serviço. Parar o timer não revoga consumidores. Para retirar o perfil, siga a desabilitação e drenagem do SAT-05B. O linger mantém o gerenciador de usuário ativo sem login e afeta também outros serviços do usuário. Revise essas dependências antes de desfazê-lo.
 
 Após reinício, confira os quatro contêineres, o resultado do serviço e a renovação dos dois consumidores. Um worker pode estar ativo aguardando stdin. Confirme o processamento pela evolução de um lote sintético. Se o proxy responder 503, confira primeiro a transferência e o ingresso. Preserve a aba original, pois `sessionStorage` difere entre `localhost` e `127.0.0.1`. Consulte o recibo na rota de digitalização antes de iniciar qualquer repetição.
+
+## SAT-06-R06-A — tempo de processamento dos formulários
+
+A [issue #153](https://github.com/bernardowillian/Gaucha-Gestao/issues/153) compara o DEV pessoal em `3736be9` com o [leitor legado](https://github.com/bernardowillian/gaucha-satisfacao/blob/aee5f9b/backend/app/import_worker.py). Ambos executam um processo por folha e OpenCV com uma thread. O legado persiste localmente em SQLite. A SAT-05 grava e relê cada PNG privado. Para 89 folhas reconhecidas são 801 recortes e 1.602 transferências, cada uma com autorização e encerramento duráveis. No notebook, o volume PostgreSQL fica no HD rotacional em `/hd`. As esperas entre objetos e os débitos dominam o tempo. A duração interna do débito exclui parte dos commits e do transporte.
+
+O [worker](../../../apps/satisfaction/sat05_worker.py) valida os recortes e planeja até nove por folha em uma transação curta. Só após o commit envia pares pelas duas vagas existentes. Cada objeto mantém POST sem sobrescrita, GET, tamanho, digest, versão e recibo próprios. A sessão e a conexão do worker ficam no coordenador. A [transferência](../../../apps/satisfaction/sat05_transfer.py) reutiliza até duas conexões SQL em autocommit, com nova decisão por operação e descarte em erro. Permanecem o limite global de duas vagas, o consumidor por unidade, o confinamento, o motor, as cotas e a promoção com fence. Uma falha no par pode deixar um objeto já enviado para reconciliação. Avaliar contenção com ingressos simultâneos na homologação.
+
+### Ensaio no notebook
+
+Em duas pesquisas exclusivas da fixture DEV, enviar pelo ingresso autenticado dez PDFs de 10 × 6 e 9 × 4 folhas (36,27 MiB). Usar `tests/synthetic_pdf.py` com oito respostas alternadas, quatro orientações, inclinação de −1,2° a +1,2°, comentários alternados, ruído de 0 a 7 (semente 153) e sete folhas sem grade. Um comentário PDF antes de EOF distingue a segunda série para a deduplicação global. Comparar o raster e os resultados por ordinal e página, incluindo todas as alternativas, e os hashes dos PNGs entre execuções. Não usar digitalizações reais.
+
+No mesmo notebook o leitor legado em modo híbrido rc.2 levou 50,13 s nas 96 folhas, sem ingresso, SQLite ou UI. Amostra instrumentada de dez folhas no subprocesso atual com confinamento ativo, em média por folha, deu 45 ms de inicialização até carregar o domínio, 19 ms de renderização, 407 ms de leitura do bitmap (inclui imports nativos), 27 ms de conversão PNG e 578 ms totais incluindo abertura, serialização e saída. São medições auxiliares, com carga de fundo variável.
+
+| Etapa em segundos | 3736be9 | 315c044 |
+| --- | ---: | ---: |
+| Ingresso (abertura até fechamento) | 12,57 | 12,84 |
+| Fila até primeira aquisição / espera média por documento | 1,83 / 230,67 | 0,59 / 123,47 |
+| GET dos originais, soma dos débitos | 1,02 | 0,82 |
+| POST / GET dos recortes, soma dos débitos | 119,75 / 65,98 | 124,27 / 53,20 |
+| Persistência final, soma do último GET até processed_at por PDF | 1,07 | 0,84 |
+| Abertura até última folha persistida | **543,30** | **289,53** |
+| Uma atualização das RPCs principais do resumo com 89 formulários | 10,00 | 6,63 |
+
+Não somar as linhas. O ingresso já libera documentos enquanto recebe os demais. Os débitos se sobrepõem na candidata. A duração média entre fim do POST e início do GET caiu de 131 para 42 ms na sequência global dos débitos de cada tentativa, que agora intercala objetos. A UI aguarda 700 ms após a resposta. A amostra de RPCs reproduz paginação, detalhes em grupos de quatro, painel e histórico, sem pintura do navegador e fora do total. A referência de UI coincidiu com atividade de fundo. Nenhuma alteração de UI. A RPC de detalhe retornou `confirmed_marks` como lista e o adaptador compara com o número 1. O zero exibido requer revisão separada.
+
+**Ganho de 46,7% no tempo total. Meta de 60 s não atingida.** Restam 229,53 s acima da meta. A leitura isolada estimada em 55,4 s (96 × 0,5775) deixaria 4,6 s para as demais etapas. Só os 1.602 débitos de recortes medidos na candidata ocupam ao menos 88,7 s de relógio com duas vagas. O total é 5,78 vezes a leitura legada isolada. Uma execução por versão, com carga variável, não demonstra o tempo completo da aplicação antiga.
+
+Em cada série, 10 documentos com uma tentativa cada, 96 páginas, 89 reconhecidas e 7 rejeitadas por geometria. Nenhuma diferença frente ao leitor antigo nos rasters, motivos, sinalização de comentário ou nas 712 respostas (estado, sugestão e marcações). Os 801 PNGs verificados por série têm objetos distintos e hashes idênticos entre séries. Na janela monitorada (fim da referência e candidata, amostras a cada 10 s), pico de 79 °C e contador térmico do pacote estável em 20. Sem migration ou mudança de limites de CPU. Homologação e aceite humano pendentes.
