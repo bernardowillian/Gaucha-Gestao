@@ -342,7 +342,7 @@ export function FormReview({ form, research, reloaded, advance, focus }: { advan
       }}>
       {form.document_id && form.page_number && <PageFiles research={research.id} document={form.document_id} page={form.page_number} focus={answer.indicator}/>}
       {form.answer_readings.filter(r => r.indicator === answer.indicator).slice(-1).map(r =>
-        <p key={r.attempt}>Sugestão automática · {voteLabel(r.suggested_option)} · {r.confirmed_marks ?? "—"} marcações confirmadas · {r.reason_code}</p>)}
+        <p key={r.attempt}>Sugestão automática · {voteLabel(r.suggested_option)} · {r.confirmed_marks?.length ?? "—"} marcações confirmadas · {r.reason_code}</p>)}
       <VoteSelect name="vote" label="Decisão do voto" initial={answer.final_option ?? answer.state}
         states={form.origin === "manual" ? ["blank"] : ["blank", "pending", "excluded"]}/>
       <label>Justificativa<textarea name="reason" maxLength={500}/></label>
@@ -376,7 +376,7 @@ export function FormReview({ form, research, reloaded, advance, focus }: { advan
           return <tr key={row.indicator}><th scope="row">{indicatorLabel(row.indicator)}</th>
             <td><Badge tone={row.state === "pending" ? "warning" : "neutral"}>{row.final_option ? voteLabel(row.final_option) : stateLabel(row.state)}</Badge></td>
             <td>{reading ? [stateLabel(reading.automatic_state), reading.suggested_option ? voteLabel(reading.suggested_option) : null,
-              reading.confirmed_marks === null ? null : `${reading.confirmed_marks} marcações`, reading.reason_code].filter(Boolean).join(" · ") : "—"}</td>
+              !reading.confirmed_marks ? null : `${reading.confirmed_marks.length} marcações`, reading.reason_code].filter(Boolean).join(" · ") : "—"}</td>
             <td>{editable(row) && <button onClick={() => open(row.indicator, row.version)} aria-label={`Revisar ${indicatorLabel(row.indicator)}`}>Revisar</button>}</td>
           </tr>;
         })}

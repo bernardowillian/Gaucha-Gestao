@@ -1,6 +1,6 @@
 import { FormIdentification, type FormNumbering } from './FormIdentification'
 import { PrivateCrop } from './PrivateMedia'
-import { PdfPageViewer } from './PdfPageViewer'
+import { PdfPageViewer, usePageView } from './PdfPageViewer'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { MessageSquareText } from 'lucide-react'
 import { batchLabel, errorMessage, periodLabel, request } from './api'
@@ -40,7 +40,8 @@ function OriginLabel({ item }: { item: Origin }) {
   </div>
 }
 
-function CommentEditor({ item, details, busy, setBusy, input, onSaved, onPrevious, onNext }: {
+function CommentEditor({ view, item, details, busy, setBusy, input, onSaved, onPrevious, onNext }: {
+  view: ReturnType<typeof usePageView>
   item: Origin; details: Details; busy: boolean; setBusy: (busy: boolean) => void; input: RefObject<HTMLTextAreaElement | null>; onSaved: (next: boolean, decision: Decision) => void
   onPrevious?: () => void; onNext?: () => void
 }) {
@@ -86,7 +87,7 @@ function CommentEditor({ item, details, busy, setBusy, input, onSaved, onPreviou
       {details.updated_at && details.updated_at !== details.registered_at &&
         <p>Última edição em {formatTimestamp(details.updated_at)}</p>}
     </div><span className="status">{decisionStates[details.state]}</span></header>
-    {item.document_id && item.page && <PdfPageViewer document={item.document_id} page={item.page} transcription />}
+    {item.document_id && item.page && <PdfPageViewer view={view} document={item.document_id} page={item.page} transcription />}
     {details.evidence && <details className="comment-crop" open>
       <summary>Recorte do comentário</summary>
       <PrivateCrop key={details.evidence} id={details.evidence} selector="comment" alt="Recorte original da área manuscrita" />
@@ -119,6 +120,7 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
   initialBatch?: string; initialUnit?: string; initialMonth?: string; initialPending?: boolean
   initialCampaign?: string; fixedCampaign?: string
 }) {
+  const view = usePageView()
   const [lookup, setLookup] = useState(false)
   const [selectedCampaign, setCampaign] = useState(initialCampaign)
   const campaign = fixedCampaign ?? selectedCampaign
@@ -276,7 +278,7 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
         {selected && <div className="comment-editor-slot">
           {details.error && <ErrorState message={details.error} retry={details.reload} />}
           {!details.error && !details.data && <p className="panel loading" role="status">Carregando transcrição…</p>}
-          {details.data && <CommentEditor key={selected.survey_id} item={selected} details={details.data}
+          {details.data && <CommentEditor view={view} key={selected.survey_id} item={selected} details={details.data}
             input={input} busy={working || details.refreshing} setBusy={setBusy} onSaved={saved}
             onPrevious={hasPrevious ? () => select(offset + current - 1) : undefined}
             onNext={hasNext ? () => select(offset + current + 1) : undefined} />}

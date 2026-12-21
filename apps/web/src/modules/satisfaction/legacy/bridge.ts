@@ -305,7 +305,7 @@ export async function dispatch(path: string, init?: RequestInit): Promise<unknow
         unit: c.unit,
         unit_id: c.unit_id,
         competence: c.competence,
-        created_at: null,
+        created_at: b.received_at ?? null,
       })
   }
   if (area === 'imports' && !id)

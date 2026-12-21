@@ -1,27 +1,36 @@
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useMedia } from './PrivateMedia'
-import { Expand, Minus, MoveHorizontal, Plus, RotateCw, Scan, Shrink } from 'lucide-react'
+import { Expand, Minus, MoveHorizontal, Plus, RotateCcw, RotateCw, Scan, Shrink } from 'lucide-react'
 
 type Mode = 'page' | 'width' | 'zoom'
 const minZoom = 15
 const maxZoom = 300
 
-export function PdfPageViewer({ document, page, transcription = false }: {
+export function usePageView(initial: Mode = 'width') {
+  const [mode, setMode] = useState<Mode>(initial)
+  const [zoom, setZoom] = useState(100)
+  const [turn, setTurn] = useState(0)
+  return { mode, setMode, zoom, setZoom, turn, setTurn }
+}
+type View = ReturnType<typeof usePageView>
+
+export function PdfPageViewer({ document, page, view, transcription = false }: {
+  view?: View
   document: string; page: number; transcription?: boolean
 }) {
   const media=useMedia(document,page)
-  return media ? <PageImageViewer page={page} transcription={transcription} embeddedSource={media.url} /> : <p role="status">Carregando página…</p>
+  return media ? <PageImageViewer view={view} page={page} transcription={transcription} embeddedSource={media.url} /> : <p role="status">Carregando página…</p>
 }
 
-type PageImageProps = { embeddedSource?: string } & (
+type PageImageProps = { view?: View; embeddedSource?: string } & (
   | { page: number; crop?: false; transcription?: boolean; sourceForTurn?: (turn: number) => string }
   | { crop: true; page?: never; transcription?: never; sourceForTurn?: never }
 )
 
-export function PageImageViewer({ page, crop = false, transcription = false, sourceForTurn, embeddedSource }: PageImageProps) {
-  const [mode, setMode] = useState<Mode>(transcription || crop ? 'width' : 'page')
-  const [zoom, setZoom] = useState(100)
-  const [turn, setTurn] = useState(0)
+export function PageImageViewer({ view, page, crop = false, transcription = false, sourceForTurn, embeddedSource }: PageImageProps) {
+  const initial = transcription || crop ? 'width' : 'page'
+  const local = usePageView(initial)
+  const { mode, setMode, zoom, setZoom, turn, setTurn } = view ?? local
   const [expanded, setExpanded] = useState(false)
   const [failed, setFailed] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
@@ -61,6 +70,7 @@ export function PageImageViewer({ page, crop = false, transcription = false, sou
   const heading = crop ? 'Recorte do comentário' : 'Página completa'
   const alt = crop ? 'Recorte original do comentário manuscrito' : `Página original ${page} do PDF`
   const buttons = [
+    { label: 'Redefinir visualização', icon: RotateCcw, click: () => { setMode(initial); setZoom(100); setTurn(0) } },
     { label: 'Reduzir', icon: Minus, click: () => magnify(-25), disabled: mode === 'zoom' && zoom === minZoom },
     { label: 'Ampliar', icon: Plus, click: () => magnify(25), disabled: mode === 'zoom' && zoom === maxZoom },
     { label: 'Ajustar à largura', icon: MoveHorizontal, click: () => setMode('width'), pressed: mode === 'width' },

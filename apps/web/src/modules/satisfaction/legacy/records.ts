@@ -75,7 +75,8 @@ type Decision = {
   justification: string
   marks: Record<string, string[]>
   comment: string
-  text: string
+  comment_version?: string | null
+  text: string | null
 }
 export async function records(
   path: string,
@@ -165,11 +166,6 @@ export async function records(
     const p = rows.find((p) => p.document_id === doc && p.page === Number(num))
     if (!p) unavailable()
     if (method !== 'GET') {
-      if (
-        body.action === 'save' &&
-        (body.comment !== 'none' || Object.values(body.marks).some((m) => m.length > 1))
-      )
-        throw new Error('A recuperação com comentário ou múltiplas marcas não está disponível nesta operação.')
       await rpc('sat05_decide_page', {
         p_document: doc,
         p_page: p.page,
@@ -180,20 +176,19 @@ export async function records(
         p_answer_versions: body.action === 'save' ? body.versions : null,
         p_answers:
           body.action === 'save'
-            ? Object.fromEntries(
-                indicators.map(([code]) => {
-                  const option = body.marks[code]?.[0] ?? null
-                  return [code, { state: option ? 'valid' : 'blank', option }]
-                }),
-              )
+            ? { marks: body.marks, comment: body.comment, text: body.text,
+                comment_version: Number(body.comment_version ?? 0) }
             : null,
       })
       return records(path, q, signal, campaigns, headers, 'GET', body)
     }
     const f = p.form_id ? await rpc('sat04_form', { p_form: p.form_id }, signal) : null
-    const history = (
+    const history = f ? f.page_history.map(h => ({ ...h, at: h.decided_at, marks: h.details?.marks })) : (
       await rpc('sat06_page_history', { p_research: c.id, p_document: doc, p_page: p.page }, signal)
     ).map((h) => ({ ...h, at: h.decided_at }))
+    const saved = f?.page_history.slice().reverse().find(event => event.action === 'save')?.details
+    const marks = saved?.marks as Record<string, string[]> | undefined
+    const versions = saved?.answer_versions as Record<string, number> | undefined
     const attempts = f?.page_attempts.map((a) => ({ ...a, at: a.processed_at, reason: a.reason_code })) ?? []
     const counts = summarize(
       f?.published ? f.answers.map((a) => ({ ...a, option: a.final_option, total: 1 })) : [],
@@ -212,7 +207,8 @@ export async function records(
       survey_id: f?.id,
       versions: f ? Object.fromEntries(f.answers.map((a) => [a.indicator, a.version])) : null,
       marks: Object.fromEntries(
-        f?.answers.map((a) => [a.indicator, a.final_option ? [a.final_option] : []]) ?? [],
+        f?.answers.map((a) => [a.indicator,
+          marks && versions?.[a.indicator] === a.version ? marks[a.indicator] : a.final_option ? [a.final_option] : []]) ?? [],
       ),
       comment: f?.comment_state
         ? { state: f.comment_state, text: f.body, updated_at: String(f.comment_version) }
@@ -328,7 +324,7 @@ export async function records(
     const count = (group: Page[], status: string) =>
       group.filter((p) => p.status === status || p.recovery_state === status || p.disposition === status).length
     const references = count(sheets, 'reference'),
-      expected = data.forms * indicators.length
+      expected = (Math.max(b.expected_sheets ?? 0, b.pages_found) - references) * indicators.length
     const final = summarize(data.groups)
     const readings = list
       .filter((f) => f.published)
@@ -362,7 +358,7 @@ export async function records(
           pending,
           status: b.status,
           byte_size: null,
-          received_at: null,
+          received_at: group[0]?.received_at ?? null,
           recognized: count(group, 'recognized'),
           recovered: count(group, 'recovered'),
           errors: group.filter((p) => p.status === 'failed' || p.status === 'geometry').length,
@@ -375,16 +371,17 @@ export async function records(
         recognized: count(sheets, 'recognized'),
         recovered: data.recovered,
         rescan: count(sheets, 'rescan'),
-        awaiting_recovery: count(sheets, 'pending'),
+        awaiting_recovery: sheets.filter(p => p.status !== 'recognized' && !p.disposition &&
+          (!p.recovery_state || p.recovery_state === 'pending')).length,
         historical_errors: count(sheets, 'failed') + count(sheets, 'geometry'),
         difference: b.expected_sheets === null ? null : b.pages_found - b.expected_sheets,
       },
       processing: {
-        single: readings.filter((a) => a.confirmed_marks === 1).length,
-        multiple: readings.filter((a) => (a.confirmed_marks ?? 0) > 1).length,
+        single: readings.filter((a) => a.automatic_state === 'valid' && !a.rule).length,
+        multiple: readings.filter((a) => !!a.rule).length,
       },
-      automatic_coverage: { covered: readings.filter((a) => a.automatic_state === 'valid').length, expected },
-      operational_coverage: { covered: expected - final.pending, expected },
+      automatic_coverage: { covered: readings.filter((a) => a.automatic_state === 'valid' || a.automatic_state === 'blank' || a.rule).length, expected },
+      operational_coverage: { covered: final.valid + final.blank + final.invalid + final.excluded, expected },
       final_counts: final,
       events,
     }
@@ -399,7 +396,7 @@ export async function records(
     const all = filtered
       .filter((f) => f.published)
       .flatMap((f) =>
-        votes(f).map((v) => ({ ...f, ...v, detected: v.detected, multiple: v.reason_code === 'multiple' })),
+        votes(f).map((v) => ({ ...f, ...v, detected: v.detected, multiple: !!v.rule })),
       )
     const view = q.get('view')
     return {

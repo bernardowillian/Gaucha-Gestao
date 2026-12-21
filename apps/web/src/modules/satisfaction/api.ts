@@ -37,7 +37,7 @@ export type FormDetail = FormRow & {
   answers: Answer[]; answer_history: Event[]; comment_history: Event[]; page_history: Event[];
   page_attempts: { attempt: number; status: string; processed_at: string; reason_code: string | null }[];
   answer_readings: {
-    indicator: string; attempt: number; automatic_state: string; automatic_option: VoteCode | null; rule: string | null; confirmed_marks: number | null;
+    indicator: string; attempt: number; automatic_state: string; automatic_option: VoteCode | null; rule: string | null; confirmed_marks: VoteCode[] | null;
     suggested_option: VoteCode | null; reason_code: string | null;
   }[];
 };
@@ -49,12 +49,13 @@ export type Dashboard = {
   comments_registered: number; provisional: boolean; comments: CommentRow[]; groups: CountGroup[];
 };
 export type Batch = {
+  received_at?: string;
   id: string; number: number; name: string | null; status: string; finalized_at: string | null;
   expected_sheets: number | null; pages_found: number; errors: number; disregarded: number;
   is_empty: boolean; version: number; incomplete: boolean; unconfirmed: boolean;
 };
 export type Page = {
-  batch_id: string; document_id: string; page_number: number; original_name: string; status: string;
+  batch_id: string; document_id: string; page_number: number; original_name: string; received_at?: string; status: string;
   disposition: string | null; recovery_state: string | null; recovery_version: number;
   reason_code: string | null; form_id: string | null;
 };

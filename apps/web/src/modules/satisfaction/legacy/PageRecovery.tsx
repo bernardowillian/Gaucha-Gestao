@@ -4,7 +4,7 @@ import { batchLabel, errorMessage, options, request, type BatchHeader } from './
 import { canAddEntries, campaignHref, type Campaign } from './campaign'
 import { formatPercent, formatTimestamp } from './format'
 import { indicatorTone } from './indicatorTone'
-import { PdfPageViewer } from './PdfPageViewer'
+import { PdfPageViewer, usePageView } from './PdfPageViewer'
 import { VoteOptions } from './VoteOptions'
 import { EmptyState, ErrorState, PageHeading } from './ui'
 import { useQueueViewport } from './useQueueViewport'
@@ -75,6 +75,7 @@ export function RecoveryHistory({ history, attempts }: { history: RecoveryEvent[
 }
 
 export function PageRecovery({ campaign, params }: { campaign: Campaign; params: URLSearchParams }) {
+  const view = usePageView()
   const path = `/campaigns/${campaign.id}/page-recovery`
   const [batches, setBatches] = useState<BatchHeader[]>([])
   const [catalog, setCatalog] = useState<ManualIndicator[]>([])
@@ -253,7 +254,7 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
 
   return <>
     <PageHeading title="Recuperação de páginas" description="Confira o PDF original e registre as respostas das páginas rejeitadas." />
-    <fieldset className="panel import-fields" disabled={busy}>
+    <fieldset className="panel import-fields import-panel review-filters" aria-label="Filtros da recuperação" disabled={busy}>
       <label>Lote<select value={batch} onChange={event => changeFilters({ batch: event.target.value, file: '', reason: '' })}>
         <option value="">Todos os lotes</option>
         {batches.map(item => <option value={item.id} key={item.id}>{batchLabel(item)}</option>)}
@@ -304,7 +305,7 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
           <p><strong>{recoveryStates[detail.state]}</strong></p>
           {detail.reason && <p>{detail.reason}</p>}
           {detail.algorithm_version && <p className="muted">OMR · {detail.algorithm_version}</p>}
-          <PdfPageViewer key={detail.batch_id} document={detail.document_id} page={detail.page} transcription />
+          <PdfPageViewer view={view} key={detail.batch_id} document={detail.document_id} page={detail.page} transcription />
           <h3>Respostas da página</h3>
           <p>Selecione todas as marcas confirmadas ou indique Em branco. Se houver dúvida que possa mudar a resposta, mantenha a página pendente.</p>
           <div className="manual-indicators">

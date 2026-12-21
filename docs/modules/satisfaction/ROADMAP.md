@@ -186,7 +186,7 @@ Após as reprovações visuais e operacionais anteriores — implementação ini
 | Arquivar e restaurar (arquivo de negócio) | Ausente; sem contrato | SAT-08; decisão de política (D-SAT-06 aprovada no produto) |
 | Edição de metadados do lote e remoção de documentos | Sem equivalência autorizada | Decisão pendente; não atribuída arbitrariamente a outra etapa |
 | Movimentação de documentos, renomeação e reprocessamento em massa | Sem equivalência autorizada | Decisão pendente; não atribuída arbitrariamente a outra etapa |
-| Decisão de recuperação combinada com comentário ou múltiplas marcas de forma atômica | Bloqueada pelo contrato vigente | Decisão pendente sobre contrato transacional; não atribuída arbitrariamente a outra etapa |
+| Recuperação integral de páginas | R06-B implementada na PR #151 | Homologação humana das sete páginas de Hebrom pendente na #154. Desempenho R06-A aceito pelo mantenedor em 21/12/2026 (#153). |
 | Edição integral e exclusão de formulário manual | Indisponíveis; consulta e criação disponíveis | Decisão pendente sobre contrato; SAT-06 registra o limite |
 | Projeção de todas as marcas individuais, recortes por tentativa, histórico detalhado de lote e metadados de documentos legados | Incompleta; projeção atual não fornece tudo | Decisão pendente sobre novas projeções (inclui proposta de projeções agregadas/por ocorrência sujeita a aprovação antes de alterar banco) |
 | Cadastro, edição e fotos de unidade | Fora do módulo; delegado ao Core | Administração/Core conforme [SAT06_PARIDADE.md](SAT06_PARIDADE.md) |
