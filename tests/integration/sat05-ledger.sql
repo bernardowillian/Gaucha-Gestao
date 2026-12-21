@@ -336,6 +336,87 @@ select count(*) = 8 as atomic_answers from satisfaction.forms f join satisfactio
   do $$ begin raise exception 'Promoção parcial das respostas'; end $$;
 \endif
 set constraints all deferred;
+-- SAT-06-R06-B: falha na última escrita deve reverter inclusive a transcrição.
+savepoint before_recovery;
+select set_config('sat06_fixture.research',:'research',true) as fixture_research \gset
+select set_config('sat06_fixture.file',:'file',true) as fixture_file,
+  set_config('sat06_fixture.payload',jsonb_build_object('comment','transcribe','text','Texto sintético',
+    'comment_version',0,'marks',jsonb_object_agg(code,case when ordinal=1 then '[]'::jsonb
+      else '["insatisfeito","satisfeito"]'::jsonb end))::text,true) as fixture_payload
+  from satisfaction.indicators \gset
+savepoint without_scope;
+delete from core.user_role_assignments where user_id=:'actor' and unit_id=:'unit';
+set local role authenticated;
+do $$ begin
+  perform public.sat05_decide_page(current_setting('sat06_fixture.file')::uuid,2,0,gen_random_uuid(),'save',
+    null,current_setting('sat06_fixture.payload')::jsonb);
+  raise exception 'Recuperação sem escopo aceita';
+exception when insufficient_privilege then null;
+end $$;
+rollback to without_scope;
+create function pg_temp.reject_decision() returns trigger language plpgsql as $$
+begin raise exception 'Falha sintética' using errcode='P0606'; end $$;
+create trigger reject_decision before insert on satisfaction.page_decisions
+  for each row execute function pg_temp.reject_decision();
+set local role authenticated;
+do $$ begin
+  perform public.sat05_decide_page(current_setting('sat06_fixture.file')::uuid,2,0,gen_random_uuid(),'save',
+    null,current_setting('sat06_fixture.payload')::jsonb);
+  raise exception 'Falha final não exercitada';
+exception when sqlstate 'P0606' then null;
+end $$;
+reset role;
+do $$ begin
+  if exists(select from satisfaction.forms where document_id=current_setting('sat06_fixture.file')::uuid and page_number=2)
+    or exists(select from satisfaction.pages where document_id=current_setting('sat06_fixture.file')::uuid
+      and page_number=2 and recovery_version<>0) then raise exception 'Recuperação parcial'; end if;
+end $$;
+drop trigger reject_decision on satisfaction.page_decisions;
+set local role authenticated;
+do $$
+declare
+  doc uuid := current_setting('sat06_fixture.file')::uuid;
+  payload jsonb := current_setting('sat06_fixture.payload')::jsonb;
+  req uuid := gen_random_uuid();
+  r uuid := current_setting('sat06_fixture.research')::uuid;
+  f jsonb;
+  totals jsonb;
+begin
+  for i in 1..2 loop
+    if public.sat05_decide_page(doc,2,0,req,'save',null,payload)<>1 then raise exception 'Repetição divergente'; end if;
+  end loop;
+  begin
+    perform public.sat05_decide_page(doc,2,0,req,'save',null,payload||'{"text":"Outro"}');
+    raise exception 'Repetição divergente aceita';
+  exception when sqlstate 'PT409' then null; end;
+  begin
+    perform public.sat05_decide_page(doc,2,0,gen_random_uuid(),'save',null,payload);
+    raise exception 'Versão obsoleta aceita';
+  exception when sqlstate 'PT409' then null; end;
+  select public.sat04_form(form_id) into strict f from public.sat06_pages(r,null,doc,2) where received_at is not null;
+  totals := public.sat04_dashboard(p_research=>r);
+  if not exists(select from public.sat06_batches(r) where received_at is not null) then raise exception 'Lote sem data'; end if;
+  if (f->>'body') is distinct from 'Texto sintético' or jsonb_array_length(f->'comment_history')<>1
+    or (select count(*) from jsonb_array_elements(f->'answers') a where a->>'final_option'='satisfeito')<>7
+    or (select count(*) from jsonb_array_elements(f->'answers') a where a->>'state'='blank')<>1
+    or (totals->>'recovered')::int is distinct from 1 or (totals->>'forms')::int is distinct from 2
+    or (totals->>'comments_registered')::int is distinct from 1 then raise exception 'Totais divergentes'; end if;
+  begin
+    perform public.sat05_decide_page(doc,2,1,gen_random_uuid(),'save',null,payload,
+      f#>'{page_history,0,details,answer_versions}');
+    raise exception 'Comentário obsoleto aceito';
+  exception when sqlstate 'PT409' then null; end;
+  perform public.sat05_decide_page(doc,2,1,gen_random_uuid(),'undo','Teste sintético');
+  if public.sat04_form((f->>'id')::uuid)->>'body' is not null then raise exception 'Comentário residual'; end if;
+  perform public.sat05_decide_page(doc,2,2,gen_random_uuid(),'save',null,
+    payload||'{"comment":"later","text":null,"comment_version":2}',
+    public.sat04_form((f->>'id')::uuid)#>'{page_history,1,details,answer_versions}');
+  if public.sat04_form((f->>'id')::uuid)->>'comment_state' is distinct from 'pending' then
+    raise exception 'Pendência perdida'; end if;
+end $$;
+reset role;
+rollback to before_recovery;
+\echo PASS SAT-06-R06-B: atomicidade, idempotência, conflitos, comentário, marcas e totais.
 select gen_random_uuid() as recover,gen_random_uuid() as undo,
   jsonb_object_agg(code,jsonb_build_object('state','valid','option','satisfeito')) as recovered_answers
   from satisfaction.indicators \gset
