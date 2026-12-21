@@ -207,3 +207,47 @@ Não somar as linhas. O ingresso já libera documentos enquanto recebe os demais
 **Ganho de 46,7% no tempo total. Meta de 60 s não atingida.** Restam 229,53 s acima da meta. A leitura isolada estimada em 55,4 s (96 × 0,5775) deixaria 4,6 s para as demais etapas. Só os 1.602 débitos de recortes medidos na candidata ocupam ao menos 88,7 s de relógio com duas vagas. O total é 5,78 vezes a leitura legada isolada. Uma execução por versão, com carga variável, não demonstra o tempo completo da aplicação antiga.
 
 Em cada série, 10 documentos com uma tentativa cada, 96 páginas, 89 reconhecidas e 7 rejeitadas por geometria. Nenhuma diferença frente ao leitor antigo nos rasters, motivos, sinalização de comentário ou nas 712 respostas (estado, sugestão e marcações). Os 801 PNGs verificados por série têm objetos distintos e hashes idênticos entre séries. Na janela monitorada (fim da referência e candidata, amostras a cada 10 s), pico de 79 °C e contador térmico do pacote estável em 20. Sem migration ou mudança de limites de CPU. Homologação e aceite humano pendentes.
+
+### R06-A · segunda rodada de 21/12/2026
+
+[Complemento da #153](https://github.com/bernardowillian/Gaucha-Gestao/issues/153#issuecomment-7911643105) · referência `2ccb3a2` (código `315c044`) · worker `26ceca8`. No mesmo DEV, os dez PDFs sintéticos de semente 153 receberam um comentário distinto antes do EOF por pesquisa para evitar a deduplicação entre séries. O PostgreSQL continuou no HD, com `fsync` e `synchronous_commit` ligados.
+
+O coordenador planeja uma folha por transação. Após o commit, mantém até dois envios em curso, inclusive na transição de folha. Assim que uma vaga fica livre, ela recebe outro PNG. Os recibos seguem a ordem do plano. Um único subprocesso confinado pode ler a folha seguinte do mesmo PDF enquanto os envios avançam. O coordenador controla SQL, renovação e sessão. Cada envio recebe uma cópia dos tokens. Erros interrompem a publicação, aguardam os trabalhos em curso e podem deixar planos ou objetos para reconciliação. A promoção continua sujeita ao fence. O ingresso privado, GoTrue, RLS, cotas, versões, releitura e digest continuam por objeto. Sem migration ou alteração do supervisor, do motor ou dos limites de recursos.
+
+Um protótipo local aguardou até 6 ms para compartilhar um commit entre duas decisões SQL individuais da mesma tentativa, método e fase. Economizou 208 commits em 3.264 decisões do ingresso (incluindo originais) e levou 265,33 s. A espera média do fim do POST ao início do GET **da mesma chave** passou de 142,83 para 147,40 ms. Houve atividade de build durante parte do ensaio. Não se pode atribuir o resultado a uma única mudança. O agrupamento SQL foi descartado. A métrica de 42 ms da primeira rodada intercala chaves diferentes.
+
+**Legado com persistência.** No checkout `aee5f9b`, motor híbrido rc.2, a fixture de teste usou FastAPI TestClient, arquivos e SQLite exclusivos no mesmo HD. Foram 3,31 s para o ingresso dos dez arquivos, 90,05 s desde o início do ingresso até esvaziar a fila com `work_one` sequencial e mais 0,07 s para detalhe do lote e painel. As 96 folhas resultaram em 89 reconhecidas e sete rejeitadas. O pico amostrado a cada 5 s foi 80 °C e o contador de throttling do pacote avançou de 20 para 23 durante o ensaio legado. Não houve medição da pintura da UI ou do agendamento normal do piloto. O legado não executa a mesma custódia privada de evidências. Os 50,13 s anteriores mediam apenas leitura.
+
+**Caminho crítico de `26ceca8`.** Uma imagem temporária do DEV mediu intervalos monotônicos em tmpfs, sem conteúdo ou identificadores. Em 189,71 s de relógio, a união dos intervalos de POST até o recibo do GET ocupou 170,38 s. Dos 67,01 s de leitura isolada, 57,21 s coincidiram com transferências. A inspeção dos dez PDFs consumiu 1,34 s, os 89 planos 5,62 s e as dez chamadas de publicação 0,88 s. A renderização está incluída na leitura. A amostra anterior de dez folhas mediu 19 ms de renderização por folha. Não somar etapas sobrepostas.
+
+| Trecho instrumentado dos PNGs | Chamadas | Soma em segundos |
+| --- | ---: | ---: |
+| Identidade, incluindo GoTrue | 1.602 | 85,53 |
+| Autorização e commit antes do Storage | 1.602 | 64,97 |
+| Envio ao Storage, incluindo cópia de entrada | 801 | 76,14 |
+| Releitura do Storage até a cópia integral | 801 | 22,81 |
+| Encerramento e commit | 1.602 | 79,70 |
+| Worker, POST até recibo conferido, incluindo os trechos acima | 801 | 338,02 |
+
+A diferença entre as medições do worker e do ingresso foi 8,87 s agregados. Inclui HTTP interno, entrega, digest e agendamento. As 3.264 chamadas de autorização do login de transferência, incluindo originais, consumiram 6,82 s de execução no `pg_stat_statements`. Só nos PNGs, as duas fases SQL em autocommit levaram 144,67 s no cliente. A diferença de pelo menos 137,85 s inclui confirmação durável, transporte e espera. Não isola o tempo de fsync. A espera média entre fim do POST e início do GET da mesma chave caiu para 121,74 ms. A soma das lacunas sem nenhum PNG entre o primeiro POST e o último GET de cada documento caiu de 102,91 para 15,10 s, pela união dos intervalos do ledger.
+
+**Limite de decisão.** Com os custos medidos e duas vagas, 338,02 ÷ 2 dá um piso de 169,01 s para as transferências. Para caber em 60 s, cada PNG teria de ocupar em média no máximo 149,8 ms contra 422,0 ms, redução mínima de 64,5%, mesmo sem outras esperas. A leitura de 67,01 s também excedeu a meta nesta série. Não há evidência de equivalência para substituir o GET por metadados do POST.
+
+- Mesmo eliminando hipoteticamente todo o custo das duas fases SQL, sobrariam 96,68 s de transferências com duas vagas. Um ensaio autorizado de disco de menor latência com a mesma durabilidade poderia medir uma fração desse ganho.
+- Um pacote por folha reconhecida reduziria 801 objetos para 89 e 1.602 operações para 178. A 422 ms por pacote, a conta idealizada seria 18,8 s com duas vagas, sem estimar o custo dos bytes adicionais. Exigiria novo contrato para isolamento, acesso por recorte, verificação, recibos, cotas e reconciliação. Não resolve sozinho o custo do leitor. Nenhuma dessas alternativas foi aplicada.
+
+| Medição em segundos | Referência | Instrumentada | Sem instrumentação |
+| --- | ---: | ---: | ---: |
+| Ingresso | 12,84 | 15,63 | 11,69 |
+| Primeira aquisição / espera média | 0,59 / 123,47 | 0,77 / 84,86 | 9,54 / 83,33 |
+| GET de originais, soma dos débitos | 0,82 | 0,82 | 0,93 |
+| POST / GET de PNGs, soma dos débitos | 124,27 / 53,20 | 108,69 / 54,66 | 90,19 / 56,14 |
+| Último GET até persistência, soma por PDF | 0,84 | 0,85 | 0,89 |
+| Abertura até última persistência | **289,53** | **189,71** | **187,73** |
+| Atualização das RPCs, medida à parte | 6,63 | 7,45 | 9,63 |
+
+**Resultado.** Redução de 34,5% e 35,2% frente à referência. Amplitude de 1,98 s em duas séries com instrumentação diferente e carga variável, insuficientes para estimar percentis. A espera do POST ao GET da mesma chave foi 110,61 ms na repetição. O tempo até a UI concluída continua sem medição. As consultas de resumo ocorreram depois da persistência e não incluem a espera de 700 ms nem a pintura.
+
+Nas três séries novas, incluindo o protótipo, houve dez documentos com uma tentativa cada, 89 reconhecidas e sete rejeitadas por geometria. Nenhuma diferença de raster, motivo, comentário ou nas 712 respostas frente ao leitor legado. Cada série teve 801 recibos verificados, 801 objetos distintos, zero duplicação por documento, folha, tipo e indicador e zero diferenças de SHA-256 por recorte contra a referência. Apenas pesquisas sintéticas novas. Hebrom, R04, R05 e `confirmed_marks` permanecem intactos.
+
+Amostras de 5 s do pacote mostraram 80 °C e contador 20 → 20 no protótipo, 85 °C e 23 → 23 na série instrumentada, 81 °C e 23 → 25 na repetição sem instrumentação. O contador é global e o pico amostrado não captura transientes. Houve throttling na janela final, sem atribuição exclusiva ao processo. Ensaios de carga encerrados. **Estabilidade térmica, meta de 60 s e aceite humano pendentes.** A última série excedeu a meta em 127,73 s. Sem mudança de arquitetura, segurança ou durabilidade.
