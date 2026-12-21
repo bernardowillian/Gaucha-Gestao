@@ -9,8 +9,7 @@ import re
 import struct
 import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
-from itertools import batched
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 from time import monotonic, sleep, time
 from uuid import UUID
@@ -184,15 +183,15 @@ def send_evidence(client, job, tokens, evidence_id, data, digest):
         raise WorkError("integrity") from None
 
 
-def page_evidence(connection, client, job, tokens, page, crops, executor):
-    # Validar todos os recortes antes de adquirir locks. Nenhum HTTP dentro da transação.
+def plan_evidence(connection, job, page, crops):
+    # Validar antes dos locks. O coordenador não aguarda HTTP dentro da transação.
     prepared = []
     for kind, indicator, encoded in crops:
         if encoded is not None:
             data = png_bytes(encoded)
             prepared.append((kind, indicator, data, hashlib.sha256(data).digest()))
     if not prepared:
-        return
+        return []
     plans = []
     with connection.transaction():
         renew(connection, job)
@@ -203,17 +202,29 @@ def page_evidence(connection, client, job, tokens, page, crops, executor):
                 raise WorkError("transport")
             plans.append((evidence_id, data, digest))
 
-    # Duas vagas no ingresso. Só o coordenador renova a sessão e usa a conexão SQL.
-    # Cada par termina antes de iniciar o próximo, inclusive em caso de falha.
+    return plans
+
+
+def send_plans(connection, client, job, tokens, plans, executor):
+    # O coordenador mantém a ordem dos recibos mesmo quando a segunda vaga libera antes.
     renewed = monotonic()
-    for pair in batched(plans, 2):
+    receipts = []
+    pending = {}
+    for plan in plans:
+        if len(pending) == 2:
+            done, _ = wait(pending, return_when=FIRST_COMPLETED)
+            for future in done:
+                receipts[pending.pop(future)] = future.result()
         if monotonic() - renewed >= 30:
             renew(connection, job)
             renewed = monotonic()
         refresh_if_due(client, tokens)
-        pending = [executor.submit(send_evidence, client, job, tokens, *plan) for plan in pair]
-        for future in pending:
-            yield future.result()
+        future = executor.submit(send_evidence, client, job, tokens.copy(), *plan)
+        pending[future] = len(receipts)
+        receipts.append(None)
+    for future, index in pending.items():
+        receipts[index] = future.result()
+    return receipts
 
 
 def page_result(result, page):
@@ -286,11 +297,35 @@ def answer_result(row, indicator):
     }
 
 
+def document_plans(connection, client, job, tokens, path, pages, reader, output):
+    # Um único leitor confinado adianta no máximo uma folha do mesmo documento.
+    refresh_if_due(client, tokens)
+    renew(connection, job)
+    reading = reader.submit(read_isolated, path, pages[0], png_evidence=True)
+    for index, page in enumerate(pages):
+        result = reading.result()
+        item = page_result(result, page)
+        crops = []
+        for row, (indicator, _) in zip(result.get("rows", []), INDICATORS):
+            item["rows"].append(answer_result(row, indicator))
+            crops.append(("answer", indicator, row.get("crop")))
+        crops.append(("comment", None, result.get("comment_crop")))
+        plans = plan_evidence(connection, job, page, crops)
+        if index + 1 < len(pages):
+            refresh_if_due(client, tokens)
+            if not plans:  # Com recortes, o planejamento já renovou o lease.
+                renew(connection, job)
+            reading = reader.submit(read_isolated, path, pages[index + 1], png_evidence=True)
+        yield from plans
+        output["pages"].append(item)
+
+
 def process(connection, client, job, tokens):
     output = {"pages": [], "evidence": []}
     with (
         tempfile.TemporaryDirectory(prefix="sat05-work-") as workdir,
         ThreadPoolExecutor(max_workers=2) as executor,
+        ThreadPoolExecutor(max_workers=1) as reader,
     ):
         path = Path(workdir) / "original.pdf"
         with path.open("xb") as sink:
@@ -309,20 +344,8 @@ def process(connection, client, job, tokens):
         if inspected.get("pages") != job["page_count"]:
             raise WorkError("integrity")
         pages = [job["page_number"]] if job["page_number"] else range(1, job["page_count"] + 1)
-        for page in pages:
-            refresh_if_due(client, tokens)
-            renew(connection, job)
-            result = read_isolated(path, page, png_evidence=True)
-            item = page_result(result, page)
-            crops = []
-            for row, (indicator, _) in zip(result.get("rows", []), INDICATORS):
-                item["rows"].append(answer_result(row, indicator))
-                crops.append(("answer", indicator, row.get("crop")))
-            crops.append(("comment", None, result.get("comment_crop")))
-            output["evidence"].extend(
-                page_evidence(connection, client, job, tokens, page, crops, executor)
-            )
-            output["pages"].append(item)
+        plans = document_plans(connection, client, job, tokens, path, pages, reader, output)
+        output["evidence"] = send_plans(connection, client, job, tokens, plans, executor)
     return output
 
 

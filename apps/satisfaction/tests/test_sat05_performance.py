@@ -4,8 +4,8 @@ import asyncio
 import hashlib
 import warnings
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
-from threading import Barrier
+from contextlib import contextmanager, nullcontext
+from threading import Barrier, Event
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -50,7 +50,8 @@ def page(monkeypatch):
     def run():
         connection = SimpleNamespace(transaction=transaction)
         with ThreadPoolExecutor(max_workers=2) as executor:
-            return list(worker.page_evidence(connection, None, job, {}, 1, crops, executor))
+            plans = worker.plan_evidence(connection, job, 1, crops)
+            return worker.send_plans(connection, None, job, {}, plans, executor)
 
     monkeypatch.setattr(worker, "scalar", scalar)
     monkeypatch.setattr(worker, "refresh_if_due", lambda *_: None)
@@ -123,3 +124,98 @@ def test_sql_reuse_checks_each_debit_and_discards_broken_connection(monkeypatch)
     assert connection.execute.await_count == 3
     connection.close.assert_awaited_once()
     assert not state.idle
+
+
+def test_resume_after_uncertain_post_requires_matching_readback():
+    data = b"synthetic"
+    key = uuid4()
+    job = {"proof": uuid4()}
+    tokens = {"access_token": "fixture"}
+    calls = []
+
+    def handle(request):
+        calls.append(request.method)
+        if request.method == "POST":
+            raise worker.httpx.ReadTimeout("uncertain")
+        return worker.httpx.Response(
+            200,
+            headers={
+                "Content-Type": "image/png",
+                "X-SAT05-Object": str(uuid4()),
+                "X-SAT05-Transfer": str(uuid4()),
+                "X-SAT05-Version": "v1",
+            },
+            stream=worker.httpx.ByteStream(data),
+        )
+
+    with worker.httpx.Client(transport=worker.httpx.MockTransport(handle)) as client:
+        send = worker.send_evidence
+        with pytest.raises(worker.WorkError, match="integrity"):
+            send(client, job, tokens, key, data, hashlib.sha256(b"wrong").digest())
+        receipt = send(client, job, tokens, key, data, hashlib.sha256(data).digest())
+        assert receipt["id"] == str(key)
+        assert receipt["version"] == "v1"
+    assert calls == ["POST", "GET"] * 2
+
+
+def test_free_slot_starts_third_object_before_first_finishes(page, monkeypatch):
+    run, _, ids = page
+    started = Event()
+
+    def send(client, job, tokens, key, data, digest):
+        if key == ids[0]:
+            assert started.wait(3)
+        if key == ids[2]:
+            started.set()
+        return key
+
+    monkeypatch.setattr(worker, "send_evidence", send)
+    assert run() == ids
+
+
+def test_reader_failure_does_not_publish_partial_document(monkeypatch):
+    job = {
+        "attempt_id": uuid4(),
+        "fence": 3,
+        "page_count": 2,
+        "page_number": None,
+        "object_key": "fixture.pdf",
+        "byte_size": 1,
+        "sha256": b"",
+    }
+    sql = []
+    reading = Event()
+    sent = Event()
+
+    def read(path, page, **kwargs):
+        if not page:
+            return {"pages": 2}
+        if page == 1:
+            return {"comment_crop": b"png"}
+        reading.set()
+        assert sent.wait(3)
+        raise worker.IsolatedPdfError("fixture")
+
+    def send(*args):
+        assert reading.wait(3)
+        sent.set()
+        return {}
+
+    def scalar(connection, query, args):
+        sql.append(query)
+        return uuid4()
+
+    connection = SimpleNamespace(
+        execute=lambda *_: SimpleNamespace(fetchone=lambda: job),
+        transaction=nullcontext,
+    )
+    monkeypatch.setattr(worker, "scalar", scalar)
+    monkeypatch.setattr(worker, "refresh_if_due", lambda *_: None)
+    monkeypatch.setattr(worker, "object_stream", lambda *_: None)
+    monkeypatch.setattr(worker, "png_bytes", lambda value: value)
+    monkeypatch.setattr(worker, "page_result", lambda *_: {"rows": []})
+    monkeypatch.setattr(worker, "read_isolated", read)
+    monkeypatch.setattr(worker, "send_evidence", send)
+    assert worker.process_next(connection, None, {})
+    assert sent.is_set()
+    assert sql == [worker.RENEW, worker.RENEW, worker.PLAN, worker.FAIL]
