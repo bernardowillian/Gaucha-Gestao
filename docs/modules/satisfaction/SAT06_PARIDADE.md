@@ -11,7 +11,7 @@
 | Consolidado | Dashboard, CampaignSelect, CompetenceSelect | Expandir, filtrar e distinguir provisoriedade | 04 dashboard | Início | Parcial | Trocar competência, unidade, lote e origem |
 | Unidade | Registry, Campaigns, campaign | Resumo, recentes, histórico, busca e situação | 04 researches | Unidade | Ausente | Voltar sem perder filtro |
 | Evolução | UnitEvolution | Série, válidos e variação | 04 dashboard | Unidade | Ausente | Comparar dois períodos e série vazia |
-| Pesquisa | Campaigns | Criar, concluir com confirmação e reabrir | 04 save_research, set_research_state | Cabeçalho e histórico | R05 sem edição cadastral | Criar e verificar ausência de Editar pesquisa e Editar unidade |
+| Pesquisa | Campaigns | Criar, editar, concluir com confirmação e reabrir | 04 save_research, set_research_state | Cabeçalho e histórico | R05 corrigida em 21/12 | Editar nome e competência, recarregar, negar edição ao Viewer e verificar ausência de Editar unidade |
 | Painel | DashboardView, DashboardHelp, format, indicatorTone | Amostra, ajuda, ordem e indicadores | 04 dashboard | Visão geral | Parcial | Conferir denominadores e exclusões |
 | Distribuição | DistributionChart, VoteFace, voteDistribution | Cinco opções, rostos e barras | Grupos válidos | Visão geral | Parcial | Zero, empate e 100% |
 | Coletânea | DashboardComments, EvidenceCrop | Transcrições, recorte, ampliação e folha | 04 form, 06 evidence | Painel e detalhe | Parcial | Conferir e fechar objeto privado |

@@ -111,13 +111,17 @@ try {
   await month.fill("");
   await click(manager, "Nova pesquisa");
   const drawer = manager.getByRole("dialog", { name: "Nova pesquisa" });
-  await drawer.getByLabel("Nome da pesquisa").fill(researchName);
+  await drawer.getByLabel("Nome da pesquisa").fill(researchName + " inicial");
   await drawer.getByLabel("Competência").fill("2096-02");
   const response = manager.waitForResponse(res => res.url().endsWith("/sat04_save_research"));
   await drawer.getByRole("button", { name: "Salvar", exact: true }).press("Enter");
   assert.equal((await response).status(), 200);
+  await click(manager, "Editar pesquisa");
+  const editor = manager.getByRole("dialog", { name: "Editar pesquisa" });
+  assert.equal(await editor.getByLabel("Nome da pesquisa").inputValue(), researchName + " inicial");
+  await editor.getByLabel("Nome da pesquisa").fill(researchName);
+  await editor.getByRole("button", { name: "Salvar", exact: true }).click();
   await manager.getByRole("heading", { name: researchName, exact: true }).waitFor();
-  assert.equal(await manager.getByRole("button", { name: /^Editar (unidade|pesquisa)$/ }).count(), 0);
   const root = new URL(manager.url()).pathname;
   const research = root.split("/").at(-1);
   let bearer = await token(input.manager);
@@ -176,6 +180,8 @@ try {
   const [current] = await rpc("sat04_researches", bearer, { p_research: research });
   await manager.locator('a[href="/satisfaction#unidades/' + current.unit_id + '"]').press("Enter");
   const unitTabs = manager.getByRole("navigation", { name: "Abas da unidade" });
+  await unitTabs.waitFor();
+  assert.equal(await manager.getByRole("button", { name: "Editar unidade" }).count(), 0);
   await unitTabs.getByText("Evolução").press("Enter");
   await manager.getByRole("heading", { name: "Evolução da satisfação" }).waitFor();
   await unitTabs.getByText("Pesquisas").press("Enter");

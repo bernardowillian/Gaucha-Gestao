@@ -145,8 +145,8 @@ Quatro refinamentos solicitados pelo mantenedor foram implementados na branch `c
 
 ## SAT-06-R05
 
-A SPA mantém criação, conclusão, reabertura e correções humanas. A edição de unidade permanece no Core. Os dois percursos retiraram a edição cadastral da pesquisa. A RPC compartilhada de criação foi preservada.
+A SPA mantém criação, conclusão, reabertura e correções humanas. A edição de unidade permanece no Core. Em 21/12/2026 o mantenedor aprovou a retirada da edição de unidade e solicitou a volta de **Editar pesquisa** nos dois percursos. A edição envia nome, competência e versão a `sat04_save_research`, exige gestão na unidade e preserva a unidade de origem.
 
-No lote novo, informe opcionalmente nome de até 120 caracteres e 1 a 10.000 folhas físicas, incluindo referências. Numere páginas a partir de 1 em cada PDF. Em complementos, o lote mantém nome e total. As referências se aplicam apenas aos PDFs acrescentados. Repita o envio com a mesma seleção e metadados em caso de perda da resposta.
+No lote novo, informe opcionalmente nome de até 120 caracteres e 1 a 10.000 folhas físicas, incluindo referências. Numere páginas a partir de 1 em cada PDF. Em complementos, o lote mantém nome e total. As referências se aplicam apenas aos PDFs acrescentados. Se perder a resposta, preserve a aba e consulte o recibo antes de repetir. Use a intenção original com a mesma seleção e os mesmos metadados. Se a sessão mudou ou houver resultado parcial, reconcilie antes de prosseguir.
 
 Em **Excluir pesquisa**, confira o impacto e digite `excluir pesquisa`. Se o processamento estiver ativo, aguarde e atualize. Após falha, abra a mesma pesquisa e selecione **Excluir pesquisa → Retomar exclusão**. O estado pendente preserva os vínculos e a reserva. Consulte o [procedimento de custódia](SAT05B_IMPLEMENTATION.md#sat-06-r05) em caso de reconciliação física.

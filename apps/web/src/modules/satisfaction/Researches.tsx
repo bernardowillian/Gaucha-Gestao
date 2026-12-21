@@ -3,7 +3,7 @@ import { CampaignDeletion } from "./legacy/CampaignDeletion";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../core/auth/AuthProvider";
-import { Badge, Confirm, Drawer, EmptyState, Form, PageTitle, Table } from "../../shared/ui";
+import { Badge, Confirm, Drawer, EmptyState, Form, Notice, PageTitle, Table } from "../../shared/ui";
 import { listResearches, rpc, SAT_ROOT, SatisfactionError, errorText, type Research, type Unit } from "./api";
 import { currentCompetence, formatTimestamp, periodLabel } from "./format";
 import { History, PageButtons, Result, useData } from "./shared";
@@ -43,21 +43,45 @@ export function Researches({ units }: { units: Unit[] }) {
   </>;
 }
 
-export function ResearchEditor({ units, close, saved }: {
-  units: Unit[]; close: () => void; saved: (id: string) => void;
+export function ResearchEditor({ research, units, close, saved, revalidate }: {
+  research?: Research; units: Unit[]; close: () => void; saved: (id: string) => void;
+  revalidate?: () => Promise<Research | undefined>;
 }) {
-  return <Drawer label="Nova pesquisa" onClose={close}>
-    <Form onCancel={close} formatError={errorText} onSave={async form => {
-      saved(await rpc("sat04_save_research", {
-        p_name: form.get("name"), p_competence: `${form.get("competence")}-01`, p_unit: form.get("unit"),
-      }));
+  const [version, setVersion] = useState(research?.version);
+  const [current, setCurrent] = useState<Research>();
+  const [conflict, setConflict] = useState(false);
+  const [reloadError, setReloadError] = useState("");
+  return <Drawer label={research ? "Editar pesquisa" : "Nova pesquisa"} onClose={close}>
+    <Form onCancel={close} formatError={errorText} saveDisabled={conflict} onSave={async form => {
+      try {
+        const id = await rpc("sat04_save_research", {
+          p_name: form.get("name"), p_competence: `${form.get("competence")}-01`,
+          ...(research ? { p_research: research.id, p_version: version } : { p_unit: form.get("unit") }),
+        });
+        saved(id);
+      } catch (e) {
+        if (e instanceof SatisfactionError && e.kind === "conflict") setConflict(true);
+        throw e;
+      }
     }}>
-      <label>Unidade<select name="unit" required defaultValue={units.length === 1 ? units[0].id : ""}>
+      {!research && <label>Unidade<select name="unit" required defaultValue={units.length === 1 ? units[0].id : ""}>
         <option value="">Selecione</option>
         {units.map(unit => <option value={unit.id} key={unit.id}>{unit.name}</option>)}
-      </select></label>
-      <label>Nome da pesquisa<input name="name" required maxLength={120}/></label>
-      <label>Competência<input type="month" name="competence" required defaultValue={currentCompetence()}/></label>
+      </select></label>}
+      <label>Nome da pesquisa<input name="name" required maxLength={120} defaultValue={research?.name}/></label>
+      <label>Competência<input type="month" name="competence" required defaultValue={research?.competence.slice(0, 7) ?? currentCompetence()}/></label>
+      {conflict && <div className="actions"><button type="button" onClick={async () => {
+        try {
+          const latest = await revalidate?.();
+          if (!latest) { setReloadError("Pesquisa indisponível."); return; }
+          setCurrent(latest);
+          setVersion(latest.version);
+          setConflict(false);
+          setReloadError("");
+        } catch (e) { setReloadError(errorText(e)); }
+      }}>Recarregar estado atual</button></div>}
+      {current && <Notice tone="warning">Versão vigente {current.version} · {current.name} · {periodLabel(current.competence)}. Confira os valores antes de salvar seu rascunho.</Notice>}
+      {reloadError && <Notice error>{reloadError}</Notice>}
     </Form>
   </Drawer>;
 }
@@ -66,6 +90,7 @@ export function ResearchHome({ research, unit, reload }: { research: Research; u
   const { can } = useAuth();
   const navigate = useNavigate();
   const [deleting, setDeleting] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [transition, setTransition] = useState<{ version: number; closing: boolean }>();
   const [pending, setPending] = useState(false);
   const [offset, setOffset] = useState(0);
@@ -78,6 +103,7 @@ export function ResearchHome({ research, unit, reload }: { research: Research; u
       <Badge>{closing ? "Em andamento" : "Concluída em " + formatTimestamp(research.closed_at)}</Badge>
         {manage && <>
           <button onClick={() => setDeleting(true)}>Excluir pesquisa</button>
+          <button onClick={() => setEditing(true)}>Editar pesquisa</button>
           <button onClick={() => { setPending(false); setTransition({ version: research.version, closing }); }}>{closing ? "Concluir pesquisa" : "Reabrir pesquisa"}</button>
         </>}
     </PageTitle>
@@ -90,6 +116,9 @@ export function ResearchHome({ research, unit, reload }: { research: Research; u
     </details>
     {deleting && manage && <Isolation><CampaignDeletion id={research.id} onCancel={() => setDeleting(false)}
       onPendingExit={() => navigate(SAT_ROOT + "/researches")} onDeleted={() => navigate(SAT_ROOT + "/researches")}/></Isolation>}
+    {editing && manage && <ResearchEditor research={research} units={[unit]} close={() => setEditing(false)}
+      revalidate={async () => (await rpc("sat04_researches", { p_research: research.id }))[0]}
+      saved={() => { setEditing(false); reload(); }}/>}
     {transition && manage && <Confirm
       title={transition.closing ? "Concluir pesquisa" : "Reabrir pesquisa"}
       description={pending ? "Existem pendências de processamento, conferência ou revisão. Confirme para concluir mesmo assim."

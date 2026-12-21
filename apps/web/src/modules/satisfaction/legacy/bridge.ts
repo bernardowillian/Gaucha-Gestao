@@ -119,11 +119,11 @@ export async function dispatch(path: string, init?: RequestInit): Promise<unknow
   }
   if (method !== 'GET') {
     if (area === 'units') throw new Error('Operação indisponível nesta tela. Use a Administração do Core para cadastrar ou editar unidades.')
-    if (area === 'campaigns' && !id && method === 'POST') {
+    if (area === 'campaigns' && ((!id && method === 'POST') || (id && !action && method === 'PUT'))) {
       const key = await rpc('sat04_save_research', {
         p_name: body.name,
         p_competence: body.reference_date + '-01',
-        p_unit: body.unit_id,
+        ...(id ? { p_research: id, p_version: body.version } : { p_unit: body.unit_id }),
       })
       return dispatch('/campaigns/' + key)
     }
