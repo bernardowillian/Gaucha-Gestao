@@ -63,7 +63,7 @@ Este registro prevalece sobre as escolhas visuais da primeira candidata. Compara
 | Unidades | Cadastro, edição e fotos permanecem sob autoridade do Core. A R05 retirou a edição da unidade no módulo. |
 | Importação | A R05 recebe nome e total esperado no lote novo e referências nos PDFs novos, inclusive no complemento. Recibo e reconciliação continuam acessíveis pela rota de digitalização. |
 | Gestão | Exclusão avulsa de documento, movimentação de documentos, renomeação e reprocessamento em massa do legado não têm equivalência direta autorizada. |
-| Recuperação | Nova leitura exige justificativa. A R06-B registra marcas, respostas e comentário na mesma decisão. Conferir a opção mais favorável, brancos, histórico, desfazer e navegação com ajustes preservados. |
+| Recuperação | Nova leitura exige justificativa. A R06-B registra marcas, respostas e comentário na mesma decisão. Aceite humano 20/20 na #154, inclusive filtros e ajustes de visualização. [Concorrência verificada](VALIDATION.md#sat-06-r06-b). |
 | Manual | Consulta e criação disponíveis. Edição integral e exclusão do formulário indisponíveis. |
 | Evidências | A projeção não fornece todas as marcas individuais, recortes por tentativa, histórico detalhado de lote ou metadados de documentos do legado. |
 | Relatórios | Demonstração, relatório HTML portátil, transferência ZIP e contagem de recortes para exportação permanecem sem serviço equivalente. |

@@ -260,6 +260,6 @@ A transação bloqueia pesquisa, lote e página, verifica sessão, unidade, perm
 
 Em Importar, `sat06_pages.received_at` vem do documento e `sat06_batches.received_at` vem do lote (migration `20261221121000`). A cobertura usa o maior número entre folhas esperadas e encontradas, descontadas as referências. A contagem segue o legado por leitura automática mais recente. Voto válido sem regra é único, a regra de melhor marca identifica os múltiplos resolvidos e o branco entra na cobertura automática. Marcas humanas não viram leituras OMR. O campo `confirmed_marks` é uma lista.
 
-Para homologar, navegar entre páginas na recuperação e nos comentários após girar, ampliar ou ajustar à página. Redefinir deve voltar a 0°, 100% e ajuste à largura. A memória pertence à tela montada, sem alterar o original. Conferir os quatro filtros no padrão visual de Revisão de votos. Conferir a fila, o comentário, a auditoria e os totais após salvar. As sete páginas de Hebrom ficam para o mantenedor.
+Em 21/12/2026, o mantenedor aprovou os 20 critérios da [#154](https://github.com/bernardowillian/Gaucha-Gestao/issues/154#issuecomment-7915152264), inclusive os filtros. A [validação técnica](VALIDATION.md#sat-06-r06-b) registra o estado após as decisões humanas, a auditoria do DEV e a concorrência.
 
 A R06-A foi aceita pelo mantenedor em 21/12/2026. Há relato de demora ao carregar recuperação, revisão e comentários. Esta rodada não altera desempenho nem executa benchmarks intensivos. A #152 permanece aberta. Sem SAT-07 ou liberação de produção.
