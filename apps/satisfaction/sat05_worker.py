@@ -9,8 +9,10 @@ import re
 import struct
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from itertools import batched
 from pathlib import Path
-from time import sleep, time
+from time import monotonic, sleep, time
 from uuid import UUID
 
 import httpx
@@ -157,18 +159,7 @@ def png_bytes(value):
         raise WorkError("malformed") from None
 
 
-def evidence(connection, client, job, tokens, page, kind, indicator, encoded):
-    if encoded is None:
-        return None
-    data = png_bytes(encoded)
-    refresh_if_due(client, tokens)
-    renew(connection, job)
-    digest = hashlib.sha256(data).digest()
-    evidence_id = scalar(
-        connection, PLAN, (*lease_args(job), page, ENGINE, kind, indicator, len(data), digest)
-    )
-    if not isinstance(evidence_id, UUID):
-        raise WorkError("transport")
+def send_evidence(client, job, tokens, evidence_id, data, digest):
     bucket = "satisfaction-evidence"
     key = f"{evidence_id}.png"
     try:
@@ -191,6 +182,38 @@ def evidence(connection, client, job, tokens, page, kind, indicator, encoded):
         }
     except ValueError, KeyError:
         raise WorkError("integrity") from None
+
+
+def page_evidence(connection, client, job, tokens, page, crops, executor):
+    # Validar todos os recortes antes de adquirir locks. Nenhum HTTP dentro da transação.
+    prepared = []
+    for kind, indicator, encoded in crops:
+        if encoded is not None:
+            data = png_bytes(encoded)
+            prepared.append((kind, indicator, data, hashlib.sha256(data).digest()))
+    if not prepared:
+        return
+    plans = []
+    with connection.transaction():
+        renew(connection, job)
+        for kind, indicator, data, digest in prepared:
+            args = (*lease_args(job), page, ENGINE, kind, indicator, len(data), digest)
+            evidence_id = scalar(connection, PLAN, args)
+            if not isinstance(evidence_id, UUID):
+                raise WorkError("transport")
+            plans.append((evidence_id, data, digest))
+
+    # Duas vagas no ingresso. Só o coordenador renova a sessão e usa a conexão SQL.
+    # Cada par termina antes de iniciar o próximo, inclusive em caso de falha.
+    renewed = monotonic()
+    for pair in batched(plans, 2):
+        if monotonic() - renewed >= 30:
+            renew(connection, job)
+            renewed = monotonic()
+        refresh_if_due(client, tokens)
+        pending = [executor.submit(send_evidence, client, job, tokens, *plan) for plan in pair]
+        for future in pending:
+            yield future.result()
 
 
 def page_result(result, page):
@@ -265,7 +288,10 @@ def answer_result(row, indicator):
 
 def process(connection, client, job, tokens):
     output = {"pages": [], "evidence": []}
-    with tempfile.TemporaryDirectory(prefix="sat05-work-") as workdir:
+    with (
+        tempfile.TemporaryDirectory(prefix="sat05-work-") as workdir,
+        ThreadPoolExecutor(max_workers=2) as executor,
+    ):
         path = Path(workdir) / "original.pdf"
         with path.open("xb") as sink:
             object_stream(
@@ -288,18 +314,14 @@ def process(connection, client, job, tokens):
             renew(connection, job)
             result = read_isolated(path, page, png_evidence=True)
             item = page_result(result, page)
+            crops = []
             for row, (indicator, _) in zip(result.get("rows", []), INDICATORS):
                 item["rows"].append(answer_result(row, indicator))
-                crop = evidence(
-                    connection, client, job, tokens, page, "answer", indicator, row.get("crop")
-                )
-                if crop is not None:
-                    output["evidence"].append(crop)
-            crop = evidence(
-                connection, client, job, tokens, page, "comment", None, result.get("comment_crop")
+                crops.append(("answer", indicator, row.get("crop")))
+            crops.append(("comment", None, result.get("comment_crop")))
+            output["evidence"].extend(
+                page_evidence(connection, client, job, tokens, page, crops, executor)
             )
-            if crop is not None:
-                output["evidence"].append(crop)
             output["pages"].append(item)
     return output
 
