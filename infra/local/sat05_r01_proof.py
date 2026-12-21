@@ -528,15 +528,25 @@ class Proof:
         )
 
     def deletion_race(self, human, worker):
-        _, research, _ = self.fixture()
+        doc, research, _ = self.fixture()
         human.query(f"begin; {self.human()}")
         try:
             version = human.query(
                 f"select public.sat06_delete_preview('{research}')->>'preview_version'"
             )
+            target = f"'{research}','document','{doc}'"
+            preview = human.query(
+                f"select public.sat06_import_preview({target})->>'preview_version'"
+            )
             # A consulta fica aberta enquanto o worker adquire o lease em outra conexão.
             lease = self.claim(worker)
             assert lease
+            human.query("savepoint r07")
+            human.query(
+                f"select public.sat06_begin_import_delete({target},'{preview}','excluir pdf')",
+                "PT409",
+            )
+            human.query("rollback to r07")
             human.query(
                 f"select public.sat06_begin_delete('{research}','{version}','excluir pesquisa')",
                 "PT409",

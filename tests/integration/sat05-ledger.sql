@@ -77,6 +77,20 @@ select exists(select from satisfaction.documents where id=:'pdf')
 \else
   do $$ begin raise exception 'Isolamento ou recibo divergente'; end $$;
 \endif
+-- Simulação transacional do comprovante do operador. A prova física roda separadamente.
+update satisfaction_control.deletions set verified_at=clock_timestamp() where research_id=:'research';
+set local role authenticated;
+select public.sat06_finish_import_delete(:'research','document',:'pdf');
+select public.sat06_finish_import_delete(:'research','document',:'pdf');
+reset role;
+select exists(select from satisfaction.batches where id=:'lot' and is_empty and status='failed' and expected_sheets=2)
+  and exists(select from satisfaction.forms where research_id=:'research' and document_id is null)
+  and not exists(select from satisfaction.documents where id=:'pdf')
+  and exists(select from satisfaction_control.import_receipts where target_id=:'pdf') as r07_empty \gset
+\if :r07_empty
+\else
+  do $$ begin raise exception 'Último PDF ou formulário manual divergente'; end $$;
+\endif
 rollback to before_r07;
 set local role authenticated;
 select * from public.sat05_begin(:'research',1,:'request',null,null,
@@ -219,7 +233,8 @@ select (select count(*) from satisfaction_control.jobs where document_id = :'fil
 savepoint before_r05;
 set local role authenticated;
 select set_config('sat06_fixture.research',:'research',true) as r05_research \gset
-select set_config('sat06_fixture.request',:'request',true) as r05_request \gset
+select set_config('sat06_fixture.ingress',:'file',true) as r07_ingress,
+  set_config('sat06_fixture.request',:'request',true) as r05_request \gset
 do $$
 declare r uuid := current_setting('sat06_fixture.research')::uuid;
 begin
@@ -227,6 +242,8 @@ begin
     perform public.sat05_begin(r,1,current_setting('sat06_fixture.request')::uuid);
     raise exception 'Aceitou reuso sem os metadados';
   exception when sqlstate 'PT409' then null; end;
+  if not (public.sat06_import_preview(r,'document',current_setting('sat06_fixture.ingress')::uuid)->>'processing')::boolean
+    then raise exception 'Exclusão do PDF ignorou ingresso ativo'; end if;
   if not (public.sat06_delete_preview(r)->>'processing')::boolean then raise exception 'Ingresso ativo ignorado'; end if;
   begin
     perform public.sat06_begin_delete(r,public.sat06_delete_preview(r)->>'preview_version','excluir pesquisa');

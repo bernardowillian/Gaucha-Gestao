@@ -230,9 +230,17 @@ begin
     delete from satisfaction.research_events where research_id=p_research and batch_id=b;
     delete from satisfaction.batches where research_id=p_research and id=b;
   else
+    -- Mesma derivação terminal de refresh_batch_state, sem conceder ao
+    -- executor humano acesso à rotina privada do worker.
     update satisfaction.batches set version=version+1,finalized_at=null,
-      is_empty=not exists(select from satisfaction.documents where batch_id=b) where id=b;
-    perform satisfaction_control.refresh_batch_state(b);
+      is_empty=not exists(select from satisfaction.documents where batch_id=b),
+      status=(case
+        when exists(select from satisfaction_control.jobs where batch_id=b and state='leased') then 'processing'
+        when exists(select from satisfaction_control.jobs where batch_id=b and state in ('queued','suspended')) then 'queued'
+        when exists(select from satisfaction.pages where batch_id=b and
+          (status='recognized' or recovery_state='recovered' or disposition in ('reference','disregarded'))) then 'completed'
+        else 'failed' end)::satisfaction.batch_status
+      where id=b;
   end if;
   d.completed_by := auth.uid();
   d.completed_at := clock_timestamp();

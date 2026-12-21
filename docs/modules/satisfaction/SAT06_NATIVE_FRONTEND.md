@@ -263,3 +263,9 @@ Em Importar, `sat06_pages.received_at` vem do documento e `sat06_batches.receive
 Em 21/12/2026, o mantenedor aprovou os 20 critérios da [#154](https://github.com/bernardowillian/Gaucha-Gestao/issues/154#issuecomment-7915152264), inclusive os filtros. A [validação técnica](VALIDATION.md#sat-06-r06-b) registra o estado após as decisões humanas, a auditoria do DEV e a concorrência.
 
 A R06-A foi aceita pelo mantenedor em 21/12/2026. Há relato de demora ao carregar recuperação, revisão e comentários. Esta rodada não altera desempenho nem executa benchmarks intensivos. A #152 permanece aberta. Sem SAT-07 ou liberação de produção.
+
+## SAT-06-R07
+
+Em **Importar PDFs**, selecione o lote. Use **Excluir PDF** junto ao arquivo ou **Excluir lote** no cabeçalho. Confira a unidade, a pesquisa, o lote, as páginas de referência e os registros afetados. Digite `excluir pdf` ou `excluir lote`, marque a ciência e confirme. Aguarde o recibo antes de sair. A operação é definitiva.
+
+Se o processamento estiver ativo, aguarde e consulte novamente. Se a conexão cair, volte à mesma ação no mesmo alvo e selecione **Retomar exclusão**. Mesmo com zero arquivos no catálogo, a reconciliação excepcional pode ser necessária. O operador usa o UUID da pesquisa conforme o [procedimento de custódia](SAT05B_IMPLEMENTATION.md#sat-06-r07). A pesquisa permanece congelada até a conclusão.

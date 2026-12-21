@@ -37,7 +37,7 @@
 |---|---|---|
 | Entrada e unidade | Grade de capas do Core, seis filtros com contadores, pendências por pesquisa, resumo, busca, competência, situação, criação e série com variação | Medir volume real de consultas e validar ordenação de competências empatadas |
 | Pesquisa | Oito abas, histórico, edição e transições, painel interativo, distribuição, indicadores, recorte e transcrições | Conferir ordenação por formulário ou satisfação, ajuda, recortes e ausência de votos válidos com o operador |
-| Importar | Seleção nominal, acompanhamento do OMR, ações de trabalho, complementação e acesso às folhas do lote | O contrato não expõe edição dos metadados do lote nem remoção de documentos. Validar identificação antes da primeira folha |
+| Importar | Seleção nominal, acompanhamento do OMR, ações de trabalho, complementação e acesso às folhas do lote | R07 permite excluir PDF ou lote com confirmação textual. Edição dos metadados permanece indisponível. Validar identificação antes da primeira folha |
 | Recuperação e conferência | Lote, PDF, folha, navegação, decisões versionadas, original e respostas | Validar leitor PDF do navegador, páginas rejeitadas, zoom e recortes reais sintéticos |
 | Manual | Oito grupos com cinco rostos e branco, comentário, histórico e revisão | A ordem do cursor é por UUID. Não há numeração estável do legado |
 | Votos e comentários | Fila por ocorrência, filtros, anterior, pular, editor, motivos, versões e Ctrl+Enter para salvar e avançar | Filtro local por página de 100 formulários. Medir produtividade entre páginas e conferir sugestões e conflitos |
@@ -62,7 +62,7 @@ Este registro prevalece sobre as escolhas visuais da primeira candidata. Compara
 |---|---|
 | Unidades | Cadastro, edição e fotos permanecem sob autoridade do Core. A R05 retirou a edição da unidade no módulo. |
 | Importação | A R05 recebe nome e total esperado no lote novo e referências nos PDFs novos, inclusive no complemento. Recibo e reconciliação continuam acessíveis pela rota de digitalização. |
-| Gestão | Exclusão avulsa de documento, movimentação de documentos, renomeação e reprocessamento em massa do legado não têm equivalência direta autorizada. |
+| Gestão | Movimentação de documentos, renomeação e reprocessamento em massa do legado não têm equivalência direta autorizada. |
 | Recuperação | Nova leitura exige justificativa. A R06-B registra marcas, respostas e comentário na mesma decisão. Aceite humano 20/20 na #154, inclusive filtros e ajustes de visualização. [Concorrência verificada](VALIDATION.md#sat-06-r06-b). |
 | Manual | Consulta e criação disponíveis. Edição integral e exclusão do formulário indisponíveis. |
 | Evidências | A projeção não fornece todas as marcas individuais, recortes por tentativa, histórico detalhado de lote ou metadados de documentos do legado. |
@@ -79,3 +79,9 @@ O mantenedor aceitou visualmente, na tela inicial em `http://127.0.0.1:5173/sati
 ## Ajustes de interface pós-R04 · 18/12/2026
 
 Quatro refinamentos implementados e aguardando homologação humana: a Central de pendências fica acima dos cartões no empilhamento legado sem cobrir cabeçalho ou modais; fecha por clique/ponteiro externo com suporte a Shadow DOM e preservação de interações internas, botão, `Escape` e limpeza de ouvintes; os percentuais de satisfação recebem a regra e a paleta do legado (`>=80` alto, `>=60` moderado, abaixo baixo, `null`/sem votos vazio; `42,9%` como baixo e `Sem dados` preservado), com a limitação registrada de que o baseline aplicava o tom apenas a `.indicator-summary-card`; e o título principal de `/satisfaction` passa a ser "Pesquisas de satisfação". Detalhes e validação local em [SAT06_NATIVE_FRONTEND.md](SAT06_NATIVE_FRONTEND.md#ajustes-de-interface-pós-r04--18122026) e [VALIDATION.md](VALIDATION.md#ajustes-de-interface-pós-r04--18122026). CI hospedada, conferência visual/funcional no notebook e aceite permanecem pendentes; nenhuma nova permissão, migration, consulta ou alteração de backend. **PROD NO-GO.**
+
+## SAT-06-R07
+
+Na homologação sintética, exclua um PDF entre dois, confira os indicadores e a manutenção das folhas esperadas. Exclua o último e confira **Sem documentos**. Remova o lote vazio e outro completo. Confira a pesquisa e os manuais após a última remoção. Reimporte o mesmo PDF após o recibo.
+
+A SAT-04 compara folhas esperadas com todas as páginas encontradas, inclusive referências. Uma referência não publica votos. O lote vazio fica fora das contagens de importações pendentes e dos indicadores de incompletude do painel. A conclusão da pesquisa continua pedindo confirmação adicional para lote com falha sem conferência, como no teste de fechamento da SAT-04.

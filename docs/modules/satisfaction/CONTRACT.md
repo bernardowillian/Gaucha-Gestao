@@ -109,4 +109,10 @@ Decisão D-SAT-03 de 18/12/2026, aprovada pelo mantenedor na [Issue #152](https:
 4. Pesquisas abertas, concluídas ou com pendências são elegíveis. Ingresso, transferência ou processamento ativo bloqueiam a confirmação. A confirmação cancela filas e invalida leases vencidos, bloqueando novas escritas e publicação tardia.
 5. A prévia vem do banco. Mudança do conjunto exige nova conferência. A confirmação exige a frase exata `excluir pesquisa`.
 6. Congelamento, inventário e evento inicial são atômicos. O Storage remove as instâncias autorizadas. Ausência verificada, limpeza relacional, liberação dos hashes e recibo final precedem o sucesso. Uma falha mantém a operação pendente para retomada idempotente.
-7. O desenvolvimento e os ensaios sintéticos ficam no DEV pessoal e CI descartável. Permanecem fora do escopo a exclusão avulsa de lote ou documento, o uso de dados reais e a implantação. SAT-07 bloqueada e PROD NO-GO.
+7. O desenvolvimento e os ensaios sintéticos ficam no DEV pessoal e CI descartável. No recorte original da R05 a exclusão era restrita à pesquisa. Dados reais e implantação continuam fora do escopo. SAT-07 bloqueada e PROD NO-GO.
+
+### D-SAT-03 ampliada em 21/12/2026
+
+A [Issue #155](https://github.com/bernardowillian/Gaucha-Gestao/issues/155) autoriza excluir um PDF ou um lote na pesquisa aberta. Aplicam-se a mesma sessão, permissão por unidade, custódia, auditoria e retomada da R05. A prévia vincula pesquisa, lote, tipo, UUID, impacto e versão. A frase exata é `excluir pdf` ou `excluir lote`. A barreira da pesquisa serializa a limpeza com as demais escritas. Uma retomada exige o mesmo alvo e revalida a autoridade atual.
+
+A exclusão alcança somente os registros exclusivos do alvo. Permanecem a pesquisa, os manuais, os demais PDFs e lotes, o Core, a auditoria e os backups previstos. O último PDF deixa o lote em `failed`, com `is_empty=true`. A remoção de todos os lotes preserva a pesquisa. A conferência do lote remanescente reabre sem alterar nome, número ou total esperado. O recibo independente conserva identificadores, atores, datas e contagens, sem nomes de arquivos nem respostas.

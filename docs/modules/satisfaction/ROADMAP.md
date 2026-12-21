@@ -25,7 +25,7 @@ Estados usados nas etapas: **concluída** (etapa de análise, decisão ou propos
 | SAT-04 | Fundação do domínio PostgreSQL | Integrada | [PR #147](https://github.com/bernardowillian/Gaucha-Gestao/pull/147), [Modelo SAT-04](SAT04_POSTGRESQL.md), [VAL-04](VALIDATION.md#sat-04--postgresql-autorização-e-paridade) |
 | SAT-05A | Proposta de segurança de ingestão e OMR | Concluída como proposta; absorvida pela SAT-05B | [Proposta SAT-05A](SAT05A_SECURITY_PROPOSAL.md) |
 | SAT-05B | Custódia privada, fila e processamento OMR | Integrada, com homologação sintética aceita | [PR #150](https://github.com/bernardowillian/Gaucha-Gestao/pull/150), [SAT-05B](SAT05B_IMPLEMENTATION.md) |
-| SAT-06 | Frontend e jornadas operacionais na SPA | R05 em homologação. Aceites visuais parciais em `1d088c5` e `3300302` | [PR #151](https://github.com/bernardowillian/Gaucha-Gestao/pull/151), [SAT-06](SAT06_NATIVE_FRONTEND.md), [Paridade](SAT06_PARIDADE.md) |
+| SAT-06 | Frontend e jornadas operacionais na SPA | R07 em homologação. Aceite funcional anterior registrado na #155 | [PR #151](https://github.com/bernardowillian/Gaucha-Gestao/pull/151), [SAT-06](SAT06_NATIVE_FRONTEND.md), [Paridade](SAT06_PARIDADE.md) |
 | SAT-07 | Migração das pesquisas históricas | Pendente | [Contrato](CONTRACT.md#planejamento-aprovado), [Paridade](SAT06_PARIDADE.md) |
 | SAT-08 | Arquivamento, restauração e continuidade | Pendente | [Contrato](CONTRACT.md#storage-arquivamento-e-transferência), [Paridade](SAT06_PARIDADE.md) |
 | SAT-09 | Homologação integral e capacidade | Pendente | [Contrato](CONTRACT.md#planejamento-aprovado), [Guia Mestre](../../planning/GUIA_MESTRE_PREPARACAO_USO_GAUCHA_GESTAO_2026-11-04.md) |
@@ -182,9 +182,10 @@ Após as reprovações visuais e operacionais anteriores — implementação ini
 | Transferência ZIP v1/v2, prévia, conflitos e importação histórica | Ausente; ingresso histórico não autorizado | SAT-07; decisão sobre proveniência e reconciliação |
 | Relatório HTML portátil/offline, navegação com originais e comentários | Mantido na instalação local; sem contrato de saída na plataforma | SAT-11 ou decisão própria de permissão, auditoria e custódia offline (SAT-03/SAT-06) |
 | Exportação Excel e PDF | Ausente; apenas anunciada no legado | SAT-11; decisão de formatos e autorização |
-| Exclusão definitiva de pesquisa completa | R05 implementada, aguardando homologação | [D-SAT-03](CONTRACT.md#exclusão-definitiva-da-pesquisa). A remoção avulsa de documento continua fora do recorte. |
+| Exclusão definitiva de pesquisa completa | R05 com aceite funcional anterior à R07 | [D-SAT-03](CONTRACT.md#exclusão-definitiva-da-pesquisa). A R07 estende a decisão a PDF e lote. |
 | Arquivar e restaurar (arquivo de negócio) | Ausente; sem contrato | SAT-08; decisão de política (D-SAT-06 aprovada no produto) |
-| Edição de metadados do lote e remoção de documentos | Sem equivalência autorizada | Decisão pendente; não atribuída arbitrariamente a outra etapa |
+| Exclusão de PDF e lote | [R07 · #155](https://github.com/bernardowillian/Gaucha-Gestao/issues/155) em homologação na PR Draft #151 | Última ampliação funcional autorizada. #152 e #155 abertas até o aceite final. SAT-07 bloqueada. |
+| Edição de metadados do lote | Sem equivalência autorizada | Decisão pendente; não atribuída arbitrariamente a outra etapa |
 | Movimentação de documentos, renomeação e reprocessamento em massa | Sem equivalência autorizada | Decisão pendente; não atribuída arbitrariamente a outra etapa |
 | Recuperação integral de páginas | R06-B homologada na PR Draft #151 | Aceite 20/20 e [verificação técnica](VALIDATION.md#sat-06-r06-b) concluída na #154. Desempenho R06-A aceito pelo mantenedor em 21/12/2026 (#153). |
 | Edição integral e exclusão de formulário manual | Indisponíveis; consulta e criação disponíveis | Decisão pendente sobre contrato; SAT-06 registra o limite |
@@ -196,7 +197,7 @@ Após as reprovações visuais e operacionais anteriores — implementação ini
 
 ### Próximas ações
 
-1. Concluir a homologação humana da SAT-06, incluindo a R04 e a R05 no notebook em `http://127.0.0.1:5173`, percorrendo a [matriz de paridade](SAT06_PARIDADE.md) e registrando novos aceites apenas quando explícitos e com SHA/escopo identificados.
+1. Concluir a homologação humana da SAT-06, com a R07 no notebook em `http://127.0.0.1:5173`, percorrendo a [matriz de paridade](SAT06_PARIDADE.md) e registrando novos aceites apenas quando explícitos e com SHA/escopo identificados.
 2. Tratar as pendências de validação da R03 e as decisões de contrato listadas acima; qualquer migration, permissão, projeção nova ou ampliação de escopo exige autorização própria.
 3. Após o aceite completo da SAT-06, avaliar diff, CI e riscos do HEAD final da PR #151 e registrar a decisão de merge pelo mantenedor; a PR permanece em Draft até então.
 4. Somente depois de autorização, iniciar a SAT-07; não antecipar SAT-07 nesta PR.
