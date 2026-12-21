@@ -17,6 +17,67 @@ select private.identity_admit(:'actor',:'sess',1) = 'application' as admitted \g
 insert into satisfaction.researches(unit_id,name,competence) values (:'unit','Pesquisa sintética','2086-07-01') returning id as research \gset
 update satisfaction_control.settings set enabled=true;
 select set_config('request.jwt.claims', json_build_object('sub',:'actor','role','authenticated','session_id',:'sess')::text,true) as claims \gset
+savepoint before_r07;
+insert into satisfaction.batches(research_id,status,expected_sheets) values (:'research','completed',2) returning id as lot \gset
+insert into satisfaction.batches(research_id,status,is_empty) values (:'research','failed',true) returning id as other_lot \gset
+select gen_random_uuid() as pdf \gset
+insert into satisfaction.documents(id,research_id,batch_id,original_name,custody_state,object_key)
+values (:'pdf',:'research',:'lot','Sintético.pdf','online',:'pdf'||'.pdf');
+insert into satisfaction.pages(research_id,batch_id,document_id,page_number,disposition)
+values (:'research',:'lot',:'pdf',1,'reference');
+select set_config('sat06_fixture.research',:'research',true) as r07_research,
+  set_config('sat06_fixture.pdf',:'pdf',true) as r07_pdf \gset
+set local role authenticated;
+select public.sat06_begin_import_delete(:'research','batch',:'other_lot',
+  public.sat06_import_preview(:'research','batch',:'other_lot')->>'preview_version','excluir lote');
+select public.sat06_finish_import_delete(:'research','batch',:'other_lot');
+select public.sat06_finish_import_delete(:'research','batch',:'other_lot');
+do $$
+declare r uuid := current_setting('sat06_fixture.research')::uuid;
+  pdf uuid := current_setting('sat06_fixture.pdf')::uuid;
+  v jsonb := public.sat06_import_preview(r,'document',pdf);
+begin
+  if v#>>'{counts,references}'<>'1' or v->>'last_document'<>'true' then raise exception 'Prévia divergente'; end if;
+  perform public.sat04_create_manual(r,'{}','Sintético');
+  begin
+    perform public.sat06_begin_import_delete(r,'document',pdf,v->>'preview_version','excluir pdf');
+    raise exception 'Prévia obsoleta aceita';
+  exception when sqlstate 'PT409' then null; end;
+  v := public.sat06_import_preview(r,'document',pdf);
+  begin
+    perform public.sat06_begin_import_delete(r,'document',pdf,v->>'preview_version','excluir lote');
+    raise exception 'Frase incorreta aceita';
+  exception when invalid_parameter_value then null; end;
+  perform public.sat06_begin_import_delete(r,'document',pdf,v->>'preview_version','excluir pdf');
+  perform public.sat06_begin_import_delete(r,'document',pdf,v->>'preview_version','excluir pdf');
+  if public.sat06_import_state(r,'document',pdf)->>'reconcile'<>'true' then raise exception 'Ausência sem reconciliação'; end if;
+  begin
+    perform public.sat06_finish_import_delete(r,'document',pdf);
+    raise exception 'Limpeza sem prova física';
+  exception when sqlstate 'PT409' then null; end;
+  begin
+    perform public.sat06_finish_delete(r);
+    raise exception 'Retomada cruzada';
+  exception when sqlstate 'PT409' then null; end;
+  begin
+    perform public.sat06_begin_delete(r,'obsoleta','excluir pesquisa');
+    raise exception 'Exclusão concorrente';
+  exception when sqlstate 'PT409' then null; end;
+  begin
+    perform public.sat04_create_manual(r,'{}');
+    raise exception 'Escrita durante limpeza';
+  exception when sqlstate 'PT409' then null; end;
+end $$;
+reset role;
+select exists(select from satisfaction.documents where id=:'pdf')
+  and not exists(select from satisfaction.batches where id=:'other_lot')
+  and exists(select from satisfaction_control.import_receipts where target_id=:'other_lot')
+  and (select count(*)=2 from core.system_audit_log where entity_id=:'other_lot' and module='satisfaction') as r07_ok \gset
+\if :r07_ok
+\else
+  do $$ begin raise exception 'Isolamento ou recibo divergente'; end $$;
+\endif
+rollback to before_r07;
 set local role authenticated;
 select * from public.sat05_begin(:'research',1,:'request',null,null,
   '{"expected_sheets":96,"batch_name":"Lote Único","reference_pages":{"1":[3],"2":[1]}}') \gset

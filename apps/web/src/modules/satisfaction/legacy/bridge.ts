@@ -99,6 +99,22 @@ export async function dispatch(path: string, init?: RequestInit): Promise<unknow
     }
   }
   if (q.get('mode') === 'demo') unavailable()
+  if (area === 'imports' && id === 'deletion') {
+    const [, , , kind, target, step] = pathname.split('/')
+    const args = { p_research: q.get('campaign_id'), p_kind: kind, p_target: target }
+    const state = () => rpc('sat06_import_state', args, signal)
+    if (method === 'GET' && step === 'status') return state()
+    if (method === 'GET' && step === 'preview') {
+      const preview = await rpc('sat06_import_preview', args, signal)
+      return { ...preview, ...preview.counts }
+    }
+    if (method === 'DELETE' && body.confirm === true) {
+      await rpc('sat06_begin_import_delete', { ...args, p_version: body.preview_version, p_phrase: body.identification })
+    } else if (method !== 'POST' || step !== 'cleanup') unavailable()
+    const result = await removeDeletionObjects(client?.storage, state, () => rpc('sat06_finish_import_delete', args))
+    if (result !== 'completed') throw new RequestError('Solicite ao operador a conferência física do Storage.', {})
+    return state()
+  }
   if (area === 'campaigns' && id) {
     const args = { p_research: id }
     const state = () => rpc('sat06_delete_state', args, signal)
@@ -301,6 +317,7 @@ export async function dispatch(path: string, init?: RequestInit): Promise<unknow
     for (const b of await batches(c.id, signal))
       headers.push({
         ...b,
+        status: b.is_empty ? 'empty' : b.status,
         campaign_id: c.id,
         unit: c.unit,
         unit_id: c.unit_id,
@@ -309,7 +326,7 @@ export async function dispatch(path: string, init?: RequestInit): Promise<unknow
       })
   }
   if (area === 'imports' && !id)
-    return headers.filter((b) => q.get('awaiting_action') !== 'true' || b.incomplete || b.unconfirmed)
+    return headers.filter((b) => q.get('awaiting_action') !== 'true' || (!b.is_empty && (b.incomplete || b.unconfirmed)))
   if (action === 'dashboard-filters')
     return { manual: (await rpc('sat04_dashboard', { p_research: id }, signal)).manual > 0, batches: headers }
   return records(pathname, q, signal, campaigns, headers, method, body)

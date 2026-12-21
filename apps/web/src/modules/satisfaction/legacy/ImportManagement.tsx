@@ -22,6 +22,8 @@ type Preview = {
   unit_active: boolean
   processing: boolean
   last_document: boolean
+  files: number
+  references: number
   documents: number
   pages: number
   forms: number
@@ -35,7 +37,10 @@ type Preview = {
   destinations: Destination[]
 }
 
-type DeletionStatus = { state: 'not_started' | 'cleanup_pending' | 'completed'; pending_files: number }
+type DeletionStatus = { state: 'not_started' | 'cleanup_pending' | 'completed'; pending_files: number
+  reconcile: boolean
+  receipt?: { completed_at: string; target_id: string; counts: { files: number } }
+}
 
 export function ImportManagement({ campaign, operation, sourceId, onClose, onChanged }: {
   campaign: string; operation: ImportOperation
@@ -44,8 +49,15 @@ export function ImportManagement({ campaign, operation, sourceId, onClose, onCha
   onChanged: (message: string, destination?: Destination) => void
 }) {
   const { kind, id, transfer } = operation
-  const path = `/imports/management/${kind}/${id}`
-  const load = useCallback((signal: AbortSignal) => request<Preview>(`${path}/preview?campaign_id=${campaign}&batch_id=${sourceId}`, { signal }), [path,campaign,sourceId])
+  const path = `/imports/${transfer ? 'management' : 'deletion'}/${kind}/${id}`
+  const query = `?campaign_id=${campaign}&batch_id=${sourceId}`
+  const load = useCallback(async (signal: AbortSignal) => {
+    if (!transfer) {
+      const status = await request<DeletionStatus>(`${path}/status${query}`, { signal })
+      if (status.state !== 'not_started') return { status }
+    }
+    return { item: await request<Preview>(`${path}/preview${query}`, { signal }) }
+  }, [path, query, transfer])
   const preview = useResource(path, load)
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
@@ -55,13 +67,17 @@ export function ImportManagement({ campaign, operation, sourceId, onClose, onCha
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [pending, setPending] = useState(0)
+  const [recovered, setRecovered] = useState<DeletionStatus>()
+  const status = recovered ?? preview.data?.status
+  const pending = status?.state === 'cleanup_pending'
+  const completed = status?.state === 'completed'
   const [uncertain, setUncertain] = useState(false)
-  const data = preview.data
+  const data = preview.data?.item
   const lot = kind === 'batch'
+  const phrase = lot ? 'excluir lote' : 'excluir pdf'
   const doneMessage = lot ? 'Lote excluído.' : 'PDF excluído.'
   const ready = data && !data.closed && !data.processing && data.batch.id === sourceId &&
-    (transfer ? data.unit_active && !!destination : confirmed && identification === data.identification)
+    (transfer ? data.unit_active && !!destination : confirmed && identification === phrase)
 
   useEffect(() => {
     const element = dialog.current!
@@ -78,18 +94,17 @@ export function ImportManagement({ campaign, operation, sourceId, onClose, onCha
 
   function close() {
     if (busy) return
-    if (pending) onChanged(`${doneMessage} Há arquivos aguardando remoção na próxima inicialização.`)
+    if (completed) onChanged(doneMessage)
     else onClose()
   }
 
   async function recover(message: string) {
     try {
-      const status = await request<DeletionStatus>(`${path}/status`)
+      const status = await request<DeletionStatus>(`${path}/status${query}`)
       setUncertain(false)
-      if (status.state === 'completed') onChanged(doneMessage)
-      else if (status.state === 'cleanup_pending') setPending(status.pending_files)
-      else refresh()
-      setError(message)
+      if (status.state === 'not_started') refresh()
+      else setRecovered(status)
+      setError(status.state === 'completed' ? '' : message)
     } catch {
       setUncertain(true)
       setError('Não foi possível consultar a situação da exclusão. Consulte novamente antes de confirmar.')
@@ -111,11 +126,11 @@ export function ImportManagement({ campaign, operation, sourceId, onClose, onCha
         })
         onChanged(`PDF transferido para ${batchLabel(result)}.`, result)
       } else {
-        await request(pending ? `${path}/cleanup` : path, pending ? { method: 'POST' } : {
+        const result = await request<DeletionStatus>(pending ? `${path}/cleanup${query}` : path + query, pending ? { method: 'POST' } : {
           method: 'DELETE', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ identification, confirm: confirmed, preview_version: data?.preview_version }),
         })
-        onChanged(doneMessage)
+        setRecovered(result)
       }
     } catch (failure) {
       const message = errorMessage(failure)
@@ -127,22 +142,30 @@ export function ImportManagement({ campaign, operation, sourceId, onClose, onCha
   return <dialog className="unit-dialog deletion-dialog" aria-labelledby={title} ref={dialog}
     onCancel={event => { event.preventDefault(); close() }}>
     <div className="campaign-deletion-content">
-      <p role="status">Transferência e exclusão indisponíveis na Gaúcha Gestão.</p>
-      <h2 id={title}>{pending ? 'Remoção de PDFs pendente' : transfer ? 'Transferir PDF para outro lote'
+      {transfer && <p role="status">Transferência indisponível na Gaúcha Gestão.</p>}
+      {completed ? <>
+        <h2 id={title}>{doneMessage}</h2>
+        <p role="status">Recibo de exclusão · {status.receipt?.target_id}</p>
+        <p>{new Date(status.receipt!.completed_at).toLocaleString('pt-BR')} · Arquivos removidos: {status.receipt?.counts.files}</p>
+        <button className="button button-primary" onClick={close}>Voltar às importações</button>
+      </> : <>
+      <h2 id={title}>{pending ? 'Exclusão pendente' : transfer ? 'Transferir PDF para outro lote'
         : lot ? 'Excluir lote definitivamente?' : 'Excluir PDF definitivamente?'}</h2>
-      {pending > 0 && <p>{doneMessage} Arquivos aguardando remoção {formatNumber(pending)}.</p>}
+      {pending && <p>Pesquisa congelada. Arquivos pendentes: {formatNumber(status.pending_files)}.
+        {status.reconcile && !status.pending_files && ' Solicite ao operador a reconciliação física antes de retomar.'}</p>}
       {!pending && !uncertain && <>
         {preview.error && <ErrorState message={preview.error} retry={refresh} />}
         {!data && !preview.error && <p role="status">Consultando os registros vinculados…</p>}
         {data && <>
           <p>{transfer
             ? 'O PDF e seus registros serão movidos para o lote escolhido. As conferências dos lotes serão reabertas e a satisfação consolidada será preservada.'
-            : `Os registros vinculados exclusivamente ${lot ? 'a este lote' : 'a este PDF'} serão excluídos permanentemente. Os resultados da pesquisa serão recalculados.`}</p>
+            : `Os registros vinculados exclusivamente ${lot ? 'a este lote' : 'a este PDF'} serão excluídos permanentemente. A pesquisa e os formulários manuais serão preservados. Os resultados serão recalculados.`}</p>
           {data.last_document && <p className="notice notice-demo">O lote de origem ficará sem documentos. Você poderá adicionar PDFs ou excluir o lote vazio.</p>}
           <dl className="dashboard-help-counts">
             {Object.entries({
               Unidade: data.unit, Pesquisa: data.campaign, Lote: batchLabel(data.batch),
               Situação: batchStatus[data.status], ...(!lot && { PDF: data.identification }),
+              ...(!transfer && { 'Arquivos no Storage': formatNumber(data.files), 'Páginas de referência': formatNumber(data.references) }),
               PDFs: formatNumber(data.documents), Páginas: formatNumber(data.pages),
               Formulários: formatNumber(data.forms), 'Votos válidos': formatNumber(data.valid),
               'Campos em branco': formatNumber(data.blank), 'Votos excluídos': formatNumber(data.excluded),
@@ -164,7 +187,7 @@ export function ImportManagement({ campaign, operation, sourceId, onClose, onCha
               {destination === 'new' && <label>Nome do novo lote (opcional)<input value={name} maxLength={120}
                 onChange={event => setName(event.target.value)} /></label>}
             </fieldset> : <fieldset className="name-form" disabled={busy}>
-              <label>{lot ? 'Digite a identificação exata do lote' : 'Digite o nome exato do arquivo'}
+              <label>Digite “{phrase}” para confirmar
                 <input autoComplete="off" value={identification} onChange={event => setIdentification(event.target.value)} />
               </label>
               <label className="checkbox-label"><input type="checkbox" checked={confirmed}
@@ -181,11 +204,12 @@ export function ImportManagement({ campaign, operation, sourceId, onClose, onCha
         {uncertain && <button type="button" className="button button-secondary" disabled={busy}
           onClick={() => { setBusy(true); void recover('').finally(() => setBusy(false)) }}>Consultar situação</button>}
         <button type="button" className={transfer ? 'button button-primary' : 'button button-danger'}
-          disabled={!!data || busy || uncertain || (!pending && !ready)} onClick={() => void submit()}>
-          {busy ? 'Aguarde…' : pending ? 'Concluir remoção dos PDFs' : transfer ? 'Transferir PDF'
+          disabled={transfer || busy || uncertain || (!pending && !ready)} onClick={() => void submit()}>
+          {busy ? 'Aguarde…' : pending ? 'Retomar exclusão' : transfer ? 'Transferir PDF'
             : lot ? 'Excluir lote definitivamente' : 'Excluir PDF definitivamente'}
         </button>
       </div>
+      </>}
     </div>
   </dialog>
 }

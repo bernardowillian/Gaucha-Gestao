@@ -395,6 +395,63 @@ try {
       await revoke.waitFor({ state: "detached" });
       assert.deepEqual(await visible(), []);
     }
+    phase = "SAT-06-R07 · exclusão individual, falha parcial e retomada";
+    const imports = origin + "/satisfaction#pesquisas/" + research + "/importar";
+    async function selectBatch(id) {
+      await admin.goto(imports);
+      await admin.getByRole("combobox", { name: "Lote", exact: true }).selectOption(id);
+      await admin.getByRole("button", { name: "Excluir lote", exact: true }).waitFor();
+    }
+    async function removeImport(label, interrupt = false) {
+      await admin.getByRole("button", { name: "Excluir " + label, exact: true }).first().click();
+      const modal = admin.getByRole("dialog");
+      const phrase = "excluir " + label.toLowerCase();
+      await modal.getByLabel("Digite “" + phrase + "”").fill(phrase);
+      await modal.getByRole("checkbox").check();
+      if (interrupt) await admin.route("**/storage/v1/object/satisfaction-*", route =>
+        route.request().method() === "DELETE" ? route.abort() : route.continue());
+      await click(modal, "Excluir " + label + " definitivamente");
+      if (interrupt) {
+        await modal.getByText("Retomar exclusão").waitFor();
+        await admin.unroute("**/storage/v1/object/satisfaction-*");
+        await admin.reload();
+        await selectBatch(initialBatch.id);
+        await admin.getByRole("button", { name: "Excluir PDF", exact: true }).first().click();
+        await click(modal, "Retomar exclusão");
+      }
+      await modal.getByText(/Recibo de exclusão/).waitFor();
+      await click(modal, "Voltar às importações");
+    }
+    const batchRows = () => rpc("sat06_batches", adminToken, { p_research: research });
+    await selectBatch(initialBatch.id);
+    await removeImport("PDF", true);
+    await waitFor(async () => await admin.getByRole("button", { name: "Excluir PDF", exact: true }).count() === 1,
+      "PDF remanescente ausente");
+    const [partial] = await batchRows();
+    assert.ok(partial.incomplete && !partial.is_empty && partial.expected_sheets === 96 && !partial.finalized_at);
+    await removeImport("PDF");
+    await admin.getByText("Este lote está sem documentos.").waitFor();
+    const [emptyBatch] = await batchRows();
+    assert.ok(emptyBatch.is_empty && emptyBatch.status === "failed" && emptyBatch.expected_sheets === 96);
+    await removeImport("lote");
+    assert.deepEqual(await batchRows(), []);
+    const dashboard = await rpc("sat04_dashboard", adminToken, { p_research: research });
+    assert.equal(dashboard.manual, 1);
+    assert.equal(dashboard.imported, 0);
+    phase = "SAT-06-R07 · reimportação após liberação do hash e exclusão de lote completo";
+    for (const removeBatch of [true, false]) {
+      await admin.goto(origin + root + "/digitization");
+      await admin.getByLabel("Arquivos PDF").setInputFiles(file);
+      await click(admin, "Enviar PDFs");
+      await admin.getByRole("cell", { name: /Processado/ }).first().waitFor({ timeout: 65000 });
+      const [fresh] = await batchRows();
+      assert.ok(fresh && fresh.id !== initialBatch.id);
+      if (removeBatch) {
+        await selectBatch(fresh.id);
+        await removeImport("lote");
+        assert.deepEqual(await batchRows(), []);
+      }
+    }
     phase = "SAT-06-R05 · falha de Storage, retomada e recibo independente";
     await admin.goto(origin + "/satisfaction#pesquisas/" + research + "/visao-geral");
     await click(admin, "Excluir pesquisa");

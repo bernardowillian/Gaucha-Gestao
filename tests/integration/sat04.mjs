@@ -617,7 +617,7 @@ try {
   await expect(close(global, empty, 1), 409);
   await expect(close(global, empty, 1, true), 200).then((version) => assert.equal(version, 2));
   phase = "projeções humanas SAT-06";
-  assert.equal(sql(`select count(*)=14 and count(*) filter (where p.proname in
+  assert.equal(sql(`select count(*)=18 and count(*) filter (where p.proname in
     ('sat06_delete_preview','sat06_begin_delete','sat06_delete_state','sat06_finish_delete'))=4 and bool_and(p.prosecdef and
     'search_path=""'=any(p.proconfig) and has_function_privilege('authenticated',p.oid,'execute')
     and not has_function_privilege('anon',p.oid,'execute')
@@ -671,6 +671,10 @@ try {
   phase = "SAT-06-R05 · negação uniforme e administração global";
   for (const person of [viewerA, noRole, sectorOnly, sat06Manager]) {
     for (const id of [researchB, randomUUID(), ...(person === sat06Manager ? [] : [researchA])]) {
+      for (const name of ["import_preview", "import_state", "begin_import_delete", "finish_import_delete"]) {
+        const extra = name === "begin_import_delete" ? { p_version: "inválida", p_phrase: "excluir pdf" } : {};
+        await expect(sat06(name, person, { p_research: id, p_kind: "document", p_target: doc, ...extra }), 403);
+      }
       for (const name of ["delete_preview", "delete_state", "begin_delete", "finish_delete"]) {
         const extra = name === "begin_delete" ? { p_version: "inválida", p_phrase: "excluir pesquisa" } : {};
         await expect(sat06(name, person, { p_research: id, ...extra }), 403);
@@ -688,6 +692,7 @@ try {
   }
   assert.equal(sql(`select count(*) from core.user_role_assignments where user_id='${sat06Admin.id}'`), "1");
   sql(`update core.user_role_assignments set active=false where id='${sat06Admin.grant}'`);
+  await expect(sat06("import_state", sat06Admin, { p_research: researchA, p_kind: "document", p_target: doc }), 403);
   assert.deepEqual(await expect(sat06("units", sat06Admin), 200), []);
   assert.deepEqual(await expect(sat06("overview", sat06Admin), 200), []);
   sql(`update core.units set active=false where id='${unitA}';`);

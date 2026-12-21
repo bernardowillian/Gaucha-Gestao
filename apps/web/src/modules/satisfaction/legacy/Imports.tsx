@@ -1,3 +1,4 @@
+import { useAuth } from '../../../core/auth/AuthProvider'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { FileUp, Trash2, UploadCloud } from 'lucide-react'
 import { batchLabel, batchStatus, errorMessage, notificationsChanged, periodLabel, request, uploadImport, type BatchHeader, type UploadStatus, type UploadReceipt, type BatchMetadata } from './api'
@@ -133,6 +134,8 @@ function BatchDetails({ id, generation, campaign, onComplement, onRenamed, onMan
   id: string; generation: number; campaign: Campaign; onComplement: (batch: Batch) => void; onRenamed: (batch: BatchMetadata) => void
   onManaged: (removed: boolean, message: string, destination?: string) => void
 }) {
+  const { can } = useAuth()
+  const canDelete = can('satisfaction.research.manage', { unit_id: campaign.unit_id })
   const [batch, setBatch] = useState<Batch>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -246,8 +249,8 @@ function BatchDetails({ id, generation, campaign, onComplement, onRenamed, onMan
       </form>}
       {canAddEntries(campaign) && <button className="button button-secondary" type="button" disabled={busy || active}
         onClick={() => onComplement(batch)}>Adicionar PDFs ao lote</button>}
-      <button type="button" className="button button-secondary button-danger-outline" disabled={busy || active}
-        onClick={() => setManagement({ kind: 'batch', id: batch.id })}><Trash2 size={17} aria-hidden="true" />Excluir lote</button>
+      {canDelete && <button type="button" className="button button-secondary button-danger-outline" disabled={busy || active}
+        onClick={() => setManagement({ kind: 'batch', id: batch.id })}><Trash2 size={17} aria-hidden="true" />Excluir lote</button>}
     </div>
     {management && <ImportManagement campaign={campaign.id} operation={management} sourceId={batch.id}
       onClose={() => { setManagement(undefined); refresh(value => value + 1) }}
@@ -317,8 +320,8 @@ function BatchDetails({ id, generation, campaign, onComplement, onRenamed, onMan
         <PdfLink id={doc.id}/>
         <button type="button" className="button button-secondary" disabled={busy || active}
           onClick={() => setManagement({ kind: 'document', id: doc.id, transfer: true })}>Transferir para outro lote</button>
-        <button type="button" className="button button-secondary button-danger-outline" disabled={busy || active}
-          onClick={() => setManagement({ kind: 'document', id: doc.id })}><Trash2 size={17} aria-hidden="true" />Excluir PDF</button>
+        {canDelete && <button type="button" className="button button-secondary button-danger-outline" disabled={busy || active}
+          onClick={() => setManagement({ kind: 'document', id: doc.id })}><Trash2 size={17} aria-hidden="true" />Excluir PDF</button>}
       </div>
       {doc.processed > 0 && <details onToggle={event => {
         const open = event.currentTarget.open
