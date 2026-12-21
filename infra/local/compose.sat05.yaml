@@ -31,6 +31,7 @@ services:
     networks: [default, sat05-http]
   satisfaction-upload:
     <<: *sat05-service
+    restart: unless-stopped
     command: [python, -m, uvicorn, 'sat05_upload:app', --host, 0.0.0.0, --port, '8080', --limit-concurrency, '8', --timeout-keep-alive, '3', --no-access-log]
     environment:
       SAT05_MAX_PDF_BYTES: "${SAT05_MAX_PDF_BYTES:-10485760}"
@@ -42,6 +43,7 @@ services:
         ipv4_address: 172.30.248.2
   satisfaction-transfer:
     <<: *sat05-service
+    restart: unless-stopped
     command: [python, -m, uvicorn, 'sat05_transfer:app', --host, 172.30.248.3, --port, '8080', --limit-concurrency, '8', --timeout-keep-alive, '3', --no-access-log]
     environment:
       SAT05_AUTH_ISSUER: http://127.0.0.1:${GG_API_PORT:-54321}/auth/v1

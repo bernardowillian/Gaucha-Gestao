@@ -150,3 +150,32 @@ A SPA mantém criação, conclusão, reabertura e correções humanas. A ediçã
 No lote novo, informe opcionalmente nome de até 120 caracteres e 1 a 10.000 folhas físicas, incluindo referências. Numere páginas a partir de 1 em cada PDF. Em complementos, o lote mantém nome e total. As referências se aplicam apenas aos PDFs acrescentados. Se perder a resposta, preserve a aba e consulte o recibo antes de repetir. Use a intenção original com a mesma seleção e os mesmos metadados. Se a sessão mudou ou houver resultado parcial, reconcilie antes de prosseguir.
 
 Em **Excluir pesquisa**, confira o impacto e digite `excluir pesquisa`. Se o processamento estiver ativo, aguarde e atualize. Após falha, abra a mesma pesquisa e selecione **Excluir pesquisa → Retomar exclusão**. O estado pendente preserva os vínculos e a reserva. Consulte o [procedimento de custódia](SAT05B_IMPLEMENTATION.md#sat-06-r05) em caso de reconciliação física.
+
+### Retomada do SAT-05 no notebook
+
+Em 21/12/2026 o mantenedor autorizou a retomada automática e um segundo consumidor **somente no DEV pessoal**. O perfil precisa estar provisionado e habilitado. O [contrato SAT-05B](SAT05B_IMPLEMENTATION.md) permanece vigente. Nenhuma sessão é salva em disco pelo supervisor.
+
+- O [Compose](../../../infra/local/compose.sat05.yaml) usa `unless-stopped` para ingresso e transferência. O [overlay opcional](../../../infra/local/compose.sat05-secondary.yaml) acrescenta um processo com identidade, papel, senha SQL e unidade próprios. Ele compartilha a rede do primeiro worker para manter a origem HBA, sem porta nova. Atualize a imagem local do primeiro antes de recriar o segundo.
+- O [supervisor](../../../infra/local/sat05_notebook.py) usa o socket Docker local e o projeto fixo `gaucha-gestao-local`. O timer de usuário roda no boot com linger e confere os serviços a cada 45 segundos. Uma partida nova da transferência perde o estado de renovação de ambos. Reiniciar o primeiro worker também exige reanexar o segundo à rede.
+- Cada retomada confere unidade, papel e geração autorizados, executa `disable_consumer`, confirma a transação, executa `drain_consumer`, autentica no canal interno, valida o titular e usa `bind_consumer`. A sessão chega por stdin. A primeira renovação no GoTrue confirma a partida. Uma revogação externa muda a geração e impede o vínculo automático. Com os processos estáveis não há novo login.
+- O diretório privado `~/.config/gaucha-gestao/sat05` (0700) contém o perfil com os dois consumidores autorizados, os caminhos dos segredos SQL separados e `workers.json` (0600), inventário de autenticação técnica e estado de retomada. A ordem é `worker`, `secondary`. Somente o provisionamento autorizado define titular, unidade, senha e geração inicial. Nunca copie o inventário no Git ou em logs. Uma divergência de geração, inclusive por interrupção entre o commit e a gravação local, exige conferência do operador. Não force o estado pendente nem reabilite uma revogação.
+
+Para atualizar a instalação **já provisionada**, a partir da raiz do checkout aprovado no notebook, com a fila ociosa, use os comandos abaixo. As cópias privadas evitam executar código de outra branch na partida.
+
+```bash
+systemctl --user stop gg-sat05.timer
+install -d -m 700 ~/.local/lib/gg-sat05 ~/.config/systemd/user
+install -m 600 infra/local/{sat05_notebook,sat05_runtime_proof}.py ~/.local/lib/gg-sat05/
+install -m 600 infra/local/gg-sat05.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+loginctl enable-linger "$USER"
+systemctl --user enable --now gg-sat05.timer
+systemctl --user start gg-sat05.service
+systemctl --user list-timers gg-sat05.timer
+journalctl --user -u gg-sat05.service -n 10 --no-pager
+docker ps --filter name=gaucha-gestao-local-satisfaction --format '{{.Names}} {{.Status}}'
+```
+
+Para manutenção, desative primeiro o timer com `systemctl --user disable --now gg-sat05.timer` e aguarde o fim do serviço. Parar o timer não revoga consumidores. Para retirar o perfil, siga a desabilitação e drenagem do SAT-05B. O linger mantém o gerenciador de usuário ativo sem login e afeta também outros serviços do usuário. Revise essas dependências antes de desfazê-lo.
+
+Após reinício, confira os quatro contêineres, o resultado do serviço e a renovação dos dois consumidores. Um worker pode estar ativo aguardando stdin. Confirme o processamento pela evolução de um lote sintético. Se o proxy responder 503, confira primeiro a transferência e o ingresso. Preserve a aba original, pois `sessionStorage` difere entre `localhost` e `127.0.0.1`. Consulte o recibo na rota de digitalização antes de iniciar qualquer repetição.
