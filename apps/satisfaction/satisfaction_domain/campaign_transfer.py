@@ -1,5 +1,6 @@
 """Leitura ZIP v1/v2 baseada em gaucha-satisfacao aee5f9b, sem extração de caminhos."""
 
+import base64
 import hashlib
 import json
 import os
@@ -11,6 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_STORED, ZipFile
 
+from .historical_jpeg import check_jpegs
 from .import_limits import MIB
 from .isolated_pdf import PDF_BYTES, read_isolated
 from .transfer_records import CATALOG, canonical, parse_records, reconciliation, row_for
@@ -239,6 +241,15 @@ def checked_package(source):
             entry = files[name]
             if entry["sha256"] != row["sha256"] or row["byte_size"] not in (None, entry["size"]):
                 raise ValueError("PDF incompatível com o cadastro de origem.")
+        check_jpegs(
+            [
+                base64.b64decode(row[key], validate=True)
+                for records in rows.values()
+                for row in records
+                for key in ("crop", "comment_crop")
+                if row.get(key)
+            ]
+        )
         actual = reconciliation(rows)["summary"]
         if canonical(actual) != canonical(manifest["summary"]):
             raise ValueError("Quantitativos do manifesto não conferem.")

@@ -62,7 +62,7 @@ def package(version=2, change=None, alter=None, compression=0):
         created_at=AT if version == 2 else None,
     )
     image = form(comment=version == 2)
-    pdf = pdf_bytes([image])
+    pdf = pdf_bytes([image, form()] if version == 2 else [image])
     crop = base64.b64encode(cv2.imencode(".jpg", image[:24, :50])[1]).decode()
     add(
         "source_documents",
@@ -75,7 +75,9 @@ def package(version=2, change=None, alter=None, compression=0):
     add("document_fingerprints", document_id=1, sha256=sha(pdf))
     add("surveys", **context, id=1)
     add("surveys", **context, id=2, batch_id=1, source_document_id=1, source_page=1)
-    for fid in (1, 2):
+    if version == 2:
+        add("surveys", **context, id=3, batch_id=1, source_document_id=1, source_page=2)
+    for fid in range(1, version + 2):
         for i, (code, _) in enumerate(INDICATORS):
             option = list(OPTIONS)[i % 5] if i < 5 else None
             add(
@@ -89,16 +91,42 @@ def package(version=2, change=None, alter=None, compression=0):
         page = dict(
             document_id=1,
             page_number=1,
-            status="geometry",
+            status="recognized",
             algorithm_version="omr-2.2.0",
             elapsed_ms=50,
         )
+        add("import_pages", **page, recovery_retry=False, comment_status="possible")
+        failed = {**page, "status": "geometry", "page_number": 2}
+        add("page_attempts", **failed, id=2, processed_at=AT)
         add(
             "import_pages",
-            **page,
+            **failed,
             recovery_state="recovered",
             recovery_retry=False,
-            recovery_log={"events": [dict(action="recover", at=AT, request_id="synthetic")]},
+            recovery_log={
+                "events": [
+                    dict(
+                        action="save",
+                        at=AT + "+00:00",
+                        request_id="12345678-abcd-4def-8888-0123456789ab",
+                        justification=None,
+                        failed_attempt={"status": "geometry"},
+                        marks={
+                            a["indicator_code"]: [a["final_option"]] if a["final_option"] else []
+                            for a in rows["survey_answers"]
+                            if a["survey_id"] == 3
+                        },
+                        selected={
+                            a["indicator_code"]: a["final_option"]
+                            for a in rows["survey_answers"]
+                            if a["survey_id"] == 3
+                        },
+                        rule="best_marked_option_v1",
+                        evidence="original_pdf",
+                        comment=None,
+                    )
+                ]
+            },
             comment_crop=crop,
         )
         add("page_attempts", **page, id=1, processed_at=AT)
@@ -116,7 +144,7 @@ def package(version=2, change=None, alter=None, compression=0):
             "review_decisions",
             **ref,
             id=1,
-            action="confirm",
+            action="choose",
             previous_state="blank",
             state="valid",
             option="muito_satisfeito",
@@ -148,12 +176,12 @@ def package(version=2, change=None, alter=None, compression=0):
             experimental=False,
         ),
         summary=dict(
-            forms=2,
-            published_forms=2,
+            forms=version + 1,
+            published_forms=version + 1,
             batches=1,
             pdfs=1,
-            valid=10,
-            blank=6,
+            valid=5 * (version + 1),
+            blank=3 * (version + 1),
             pending=0,
             transcribed=int(version == 2),
             comment_pending=0,
@@ -178,10 +206,10 @@ def test_roundtrip(version):
     manifest, digest, rows = checked_package(package(version))
     report = reconciliation(rows)
     assert digest == sha(canonical(manifest))
-    assert report["published"] == [1, 2]
-    assert report["total"]["distribution"] == dict.fromkeys(OPTIONS, 2)
+    assert report["published"] == list(range(1, version + 2))
+    assert report["total"]["distribution"] == dict.fromkeys(OPTIONS, version + 1)
     assert report["total"]["satisfaction"] == 40
-    assert [v["valid"] for v in report["criteria"].values()] == [2] * 5 + [0] * 3
+    assert [v["valid"] for v in report["criteria"].values()] == [version + 1] * 5 + [0] * 3
     assert len(rows["review_decisions"]) == version - 1
     assert rows["surveys"][1]["created_at"] is None
 
@@ -197,7 +225,7 @@ def test_roundtrip(version):
         lambda r: r["import_batches"][0].update(status="processing"),
         lambda r: r["survey_indicators"][0].update(label="Outro"),
         lambda r: r["source_documents"][0].update(sha256="0" * 64),
-        lambda r: r["surveys"][1].update(source_page=2),
+        lambda r: r["surveys"][1].update(source_page=3),
     ],
 )
 def test_invalid_record(change):

@@ -120,6 +120,8 @@ def validate_scope(rows):
     if unit["company_id"] != company["id"] or campaign["unit_id"] != unit["id"]:
         raise ValueError("Vínculo da unidade de origem inconsistente.")
     indicators = sorted(rows["survey_indicators"], key=lambda row: row["position"])
+    if [r["position"] for r in indicators] != list(range(1, 9)):
+        raise ValueError("Posições incompatíveis.")
     if [(row["code"], row["label"]) for row in indicators] != list(INDICATORS):
         raise ValueError("Catálogo de critérios incompatível.")
     for name in ("import_batches", "surveys", "import_deletions", "manual_survey_deletions"):
@@ -194,6 +196,14 @@ def validate_scope(rows):
         documents.get(row["document_id"]) != row["sha256"] for row in rows["document_fingerprints"]
     ):
         raise ValueError("Impressão digital de PDF inconsistente.")
+    labels = {
+        "almoco": "Almoço",
+        "jantar": "Jantar",
+        "cafe_manha": "Café da manhã",
+        "outro": "Outro",
+    }
+    if any(labels.get(r["code"]) != r["label"] for r in rows["service_types"]):
+        raise ValueError("Serviço histórico inválido.")
     services = {row["service_code"] for row in batches + rows["surveys"]} - {None}
     if services != {row["code"] for row in rows["service_types"]}:
         raise ValueError("Catálogo histórico de serviços inconsistente.")

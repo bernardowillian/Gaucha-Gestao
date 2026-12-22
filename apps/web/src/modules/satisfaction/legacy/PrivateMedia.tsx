@@ -55,7 +55,7 @@ async function evidence(form: string, indicator: string, signal: AbortSignal) {
     )
     .sort((a, b) => b.recorded_at.localeCompare(a.recorded_at))[0]
   if (!match) return
-  const response = await fetchPrivateObject('satisfaction-evidence', match.object_key, signal)
+  const response = await fetchPrivateObject(match.object_key.endsWith('.jpg') ? 'satisfaction-history' : 'satisfaction-evidence', match.object_key, signal)
   if (response.ok) return response.blob()
 }
 

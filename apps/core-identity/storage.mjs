@@ -11,11 +11,13 @@ const satisfactionOriginal = /^(satisfaction-originals)\/([0-9a-f]{8}(?:-[0-9a-f
 const satisfactionEvidence = /^(satisfaction-evidence)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.png)$/;
 const readableHeaders = ["content-type", "content-length", "content-range", "accept-ranges", "etag"];
 
+const satisfactionHistory = /^(satisfaction-history)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jpg)$/;
+
 export function satisfactionObject(path) {
   const base = "/object/authenticated/";
   if (!path.startsWith(base)) return null;
   const rest = path.slice(base.length);
-  const match = satisfactionOriginal.exec(rest) ?? satisfactionEvidence.exec(rest);
+  const match = satisfactionOriginal.exec(rest) ?? satisfactionEvidence.exec(rest) ?? satisfactionHistory.exec(rest);
   return match ? { bucket: match[1], key: match[2] } : null;
 }
 
@@ -34,7 +36,7 @@ export function storagePath(request) {
   }
   // Apenas remove em lote. O RLS confere operação, escopo e versão inventariada.
   if (kind === "object" && query === undefined && request.method === "DELETE"
-      && ["satisfaction-originals", "satisfaction-evidence"].includes(rest)) {
+      && ["satisfaction-originals", "satisfaction-evidence", "satisfaction-history"].includes(rest)) {
     return path.slice("/storage".length);
   }
   // Relatos usa upload sem upsert e download direto pelo SDK. O domínio autoriza no Storage.

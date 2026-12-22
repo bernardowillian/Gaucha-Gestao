@@ -1,0 +1,219 @@
+"""Prova sintética SAT-07 dentro do Compose descartável da CI."""
+
+import io
+import json
+import os
+import re
+import secrets
+import sys
+import traceback
+from collections import defaultdict
+from pathlib import Path
+from uuid import uuid4
+
+import httpx
+import psycopg
+
+from sat05_runtime_proof import account, denied, expect, http, sql
+
+ROOT = Path(__file__).resolve().parents[2] / "apps/satisfaction"
+sys.path.extend([str(ROOT), str(ROOT / "tests")])
+
+
+def verify_history(project, manager_token):
+    if (
+        os.getenv("GITHUB_ACTIONS") != "true"
+        or os.getenv("CI") != "true"
+        or not re.fullmatch(r"gg-identity-ci-\d+-\d+", project)
+        or project != os.environ["GG_IDENTITY_CI_PROJECT"]
+    ):
+        raise SystemExit("SAT-07 exige CI descartável.")
+    from sat07 import Importer, local_storage
+    from test_sat07_transfer import package
+
+    unit, actor = str(uuid4()), str(uuid4())
+    email, password, secret = (
+        f"sat07-{actor}@example.test",
+        secrets.token_hex(20),
+        secrets.token_hex(32),
+    )
+    account(project, actor, email, password)
+    sql(
+        project,
+        f"""begin;
+      insert into core.units(id,code,name) values ('{unit}','SAT07-RUNTIME','Unidade sintética');
+      insert into private.identity_credentials(user_id,state) values ('{actor}','active');
+      insert into core.user_role_assignments(user_id,role_id,scope_type)
+        select '{actor}',id,'global' from core.roles where key='platform_administrator';
+      alter role satisfaction_history_login login password '{secret}';
+      commit;""",
+    )
+    token = json.loads(
+        expect(
+            http(
+                "/auth/v1/token?grant_type=password",
+                method="POST",
+                payload={"email": email, "password": password},
+            ),
+            200,
+            "login SAT-07",
+        )
+    )["access_token"]
+
+    def reject_ticket(jwt):
+        denied(
+            http(
+                "/rest/v1/rpc/sat07_ticket",
+                method="POST",
+                token=jwt,
+                payload={"p_unit": unit, "p_digest": "a" * 64},
+            ),
+            "autorização SAT-07",
+        )
+
+    reject_ticket(manager_token)
+    reject_ticket(None)
+
+    def rpc(name, params, status=200):
+        return json.loads(
+            expect(
+                http(
+                    "/rest/v1/rpc/sat06_" + name,
+                    method="POST",
+                    token=token,
+                    payload=params,
+                ),
+                status,
+                name,
+            )
+            or b"null"
+        )
+
+    def remove(research):
+        args = {"p_research": research}
+        version = rpc("delete_preview", args)["preview_version"]
+        rpc(
+            "begin_delete",
+            {**args, "p_version": version, "p_phrase": "excluir pesquisa"},
+            204,
+        )
+        groups = defaultdict(list)
+        for obj in rpc("delete_state", args)["objects"]:
+            groups[obj["bucket"]].append(obj["name"])
+        assert "satisfaction-history" in groups
+        for bucket, keys in groups.items():
+            expect(
+                http(
+                    "/storage/v1/object/" + bucket,
+                    method="DELETE",
+                    token=token,
+                    payload={"prefixes": keys},
+                ),
+                200,
+                "exclusão histórica",
+            )
+        assert rpc("delete_state", args)["pending_files"] == 0
+        rpc("finish_delete", args, 204)
+        assert rpc("delete_state", args)["completed"]
+
+    try:
+        with (
+            psycopg.connect(
+                host="127.0.0.1",
+                port=54322,
+                dbname="postgres",
+                user="satisfaction_history_login",
+                password=secret,
+                autocommit=True,
+            ) as db,
+            httpx.Client(
+                headers={
+                    "Authorization": "Bearer " + token,
+                    "Accept-Encoding": "identity",
+                },
+                trust_env=False,
+                timeout=30,
+            ) as client,
+        ):
+            importer = Importer(db, client, local_storage(), unit)
+            for v in (1, 2):
+                data = package(v).getvalue()
+                preview = importer.execute(io.BytesIO(data))
+                confirm = preview["confirmation"]
+                sql(
+                    project,
+                    f"update core.user_role_assignments set active=false where user_id='{actor}'",
+                )
+                reject_ticket(token)
+                sql(
+                    project,
+                    f"update core.user_role_assignments set active=true where user_id='{actor}'",
+                )
+                try:
+                    importer.execute(io.BytesIO(data), str(uuid4()))
+                    raise AssertionError("Prévia forjada")
+                except psycopg.Error:
+                    pass
+                original = importer.transfer
+
+                def interrupt(*args):
+                    original(*args)
+                    raise InterruptedError
+
+                importer.transfer = interrupt
+                try:
+                    importer.execute(io.BytesIO(data), confirm)
+                    raise AssertionError("Sem interrupção")
+                except InterruptedError:
+                    pass
+                importer.transfer = original
+                receipt = importer.execute(io.BytesIO(data), confirm)["receipt"]
+                assert receipt["report"] == preview["report"]
+                assert importer.execute(io.BytesIO(data))["receipt"] == receipt
+                rid = receipt["research"]
+                assert (
+                    sql(
+                        project,
+                        f"""select (select count(*) from satisfaction.answers where research_id='{rid}')={8 * (v + 1)}
+                  and not exists(select from satisfaction_control.jobs where research_id='{rid}')
+                  and not exists(select from satisfaction.forms where research_id='{rid}' and created_by is not null)
+                  and (select count(*) from satisfaction_history.records where research_id='{rid}')={sum(preview["report"]["counts"].values())}""",
+                    )
+                    == "t"
+                )
+                if v == 2:
+                    doc = receipt["map"]["source_documents"]["[1]"]
+                    items = rpc(
+                        "evidence", {"p_research": rid, "p_document": doc, "p_page": 1}
+                    )
+                    key = items[0]["object_key"]
+                    url = "/storage/v1/object/authenticated/satisfaction-history/" + key
+                    denied(http(url, token=manager_token), "JPEG fora do escopo")
+                    assert expect(
+                        http(url, token=token), 200, "JPEG privado"
+                    ).startswith(b"\xff\xd8")
+                    denied(
+                        http(
+                            url.replace("authenticated/", ""),
+                            method="POST",
+                            token=token,
+                            payload=b"x",
+                        ),
+                        "sobrescrita",
+                    )
+                    remove(rid)
+            print(
+                "PASS SAT-07 v1/v2: autorização, prévia, interrupção, retomada, hashes, recibo, exclusão e zero OMR."
+            )
+    except Exception as exc:
+        frames = traceback.extract_tb(exc.__traceback__)
+        status = (
+            exc.response.status_code
+            if isinstance(exc, httpx.HTTPStatusError)
+            else getattr(exc, "sqlstate", None)
+        )
+        raise SystemExit(
+            f"SAT-07 {type(exc).__name__} {status} em {[(Path(frame.filename).name, frame.lineno) for frame in frames]}"
+        ) from None
+    finally:
+        sql(project, "alter role satisfaction_history_login nologin password null")
