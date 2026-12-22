@@ -30,7 +30,7 @@ Faça a menor mudança suficiente. Reutilize padrões, componentes e RPCs. Prese
 
 Negue por padrão e aplique menor privilégio. Sessão e UI não autorizam operações. Valide entradas, escopos e transições no backend. Aplique RLS, grants e RPCs no PostgreSQL por papel, unidade e setor. Preserve auditoria, histórico, imutabilidade e concorrência otimista. Desconfie de uploads. Na Curva ABC, a prévia XLSX não garante os bytes no SQL do servidor.
 
-Em cada módulo novo ou ampliação operacional, inclua explicitamente em `platform_administrator` todas as capacidades humanas de gestão em todas as unidades e setores, inclusive delegação e revogação normais do Core. Comprove em [testes do Core](tests/database.test.ts), operações reais em duas unidades, delegação e negativas do módulo. Preserve RLS e invariantes. Isole provas experimentais, autoridades técnicas e identidade privilegiada.
+Ao criar ou ampliar módulos, siga os contratos canônicos de autorização do Core e o [ADR-005 vigente](docs/decisions/ADR-005-core-authorization.md).
 
 Nunca exponha segredos, JWTs, senhas, dumps, dados pessoais ou empresariais, URLs assinadas ou `.env` reais em prompts, logs, artefatos, commits ou PRs. Use o frontend somente com chave publishable/anon autorizada, nunca service_role/secret.
 
