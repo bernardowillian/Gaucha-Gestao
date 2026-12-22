@@ -258,3 +258,23 @@ No checkout `/hd/projetos-empresa/Gaucha-Gestao`, projeto `gaucha-gestao-local`:
 - Smoke sem escrita: `sat07_ticket` anônimo com HTTP 401 e sem concessão a `anon`.
 
 Não executados no notebook: o importador de ponta a ponta, que exige sessão humana e cria pesquisas persistentes, e `scripts/ops/smoke.mjs`, que deixa uma unidade sintética permanente. Ambos ficam fora deste registro como evidência local. **PENDENTE DE HOMOLOGAÇÃO DO MANTENEDOR. PROD NO-GO.**
+
+### Homologação do mantenedor e correção · 22/12/2026
+
+Em `f42bf62`, o mantenedor **aprovou a v2** e **reprovou a v1** em um ponto: o PDF original ficava inacessível, pois o Lote 1 de Importar PDFs não listava `teste.pdf`.
+
+**Causa.** A tela derivava os documentos das linhas de `sat06_pages`. O PDF da v1 tem zero páginas e um formulário de digitalização sem página. No DEV, a consulta somente de leitura confirmou esses totais.
+
+**Correção em `8bf3f61f55625cf2f0e756fa6dbdb6efa466974f`.** A [migration](../../../supabase/migrations/20261222195118_sat07_documents_without_pages.sql) cria a leitura `sat07_documents`, restrita a documentos sem página, com o executor, a RLS, a sessão e as colunas de `sat06_pages`. É uma função nova exposta a `authenticated`, sem nova permissão, política ou concessão de tabela. Nenhuma leitura anterior entregava o nome desse PDF a quem só consulta. O cartão passa a contar os formulários vinculados e as listas de formulários recuperam o nome do arquivo. Nenhuma página é criada.
+
+**Mesmo caso nas demais telas.**
+
+- Conferência por página e recuperação: continuam restritas a páginas. O documento sem página não aparece, sem alteração.
+- Contagens do lote: zero páginas e zero reconhecidas permanecem corretos.
+- Exclusão por PDF: o inventário no banco encontra um documento, zero páginas, um formulário, oito votos, um arquivo e zero recortes. Sem defeito. Nada foi excluído.
+
+**Verificação.** O teste novo em [`satisfaction-legacy.test.ts`](../../../tests/satisfaction-legacy.test.ts) falha sem a correção. A CI descartável confere a leitura no escopo, vazia fora dele e negada a anônimo. Os dez checks passaram: [infraestrutura](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/51154219028) e [fundação](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/51154218877).
+
+**DEV pessoal.** Sem operação ativa, foi aplicada somente a `20261222195118`. O ledger passou de 93 para 94. Vite servindo os módulos corrigidos, `sat07_documents` anônimo com HTTP 401 e login SQL do importador desabilitado. Sem reimportação, exclusão ou finalização de lote.
+
+**PENDENTE:** o mantenedor confirmar na interface a abertura do `teste.pdf` da v1. **PROD NO-GO.**
