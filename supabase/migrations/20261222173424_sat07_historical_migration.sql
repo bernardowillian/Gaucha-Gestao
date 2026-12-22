@@ -446,7 +446,10 @@ begin
  update satisfaction.researches set last_batch_number=(r->>'last_batch_number')::bigint,
  closed_at=(r->>'closed_at')::timestamptz where id=t.id;
  -- Comparação no banco dos conjuntos de formulários publicados e votos individuais.
- if (select coalesce(jsonb_agg(id order by id),'[]') from satisfaction.form_scope where research_id=t.id and published)
+ if exists(select source_table,source_key,payload,batch_id,document_id,form_id from satisfaction_history.records where research_id=t.id
+    except select source_table,source_key,payload,batch_id,document_id,form_id from jsonb_populate_recordset(null::satisfaction_history.records,p->'records'))
+ or (select count(*) from satisfaction_history.records where research_id=t.id)<>jsonb_array_length(p->'records')
+ or (select coalesce(jsonb_agg(id order by id),'[]') from satisfaction.form_scope where research_id=t.id and published)
       is distinct from p->'published'
  or (select count(*) from satisfaction.answers where research_id=t.id)<>jsonb_array_length(p->'answers')
  or (select count(*) from satisfaction.forms where research_id=t.id)<>jsonb_array_length(p->'forms')
@@ -459,7 +462,7 @@ begin
  then raise exception 'Divergência na reconciliação'; end if;
  snapshot_hash:=satisfaction_history.snapshot(t.id);
  result:=jsonb_build_object('research',t.id,'unit',t.unit_id,'origin',t.origin,'campaign',t.campaign,
-  'provenance',p->'provenance','format_version',p->'format_version','executor',t.executor,'package',t.package,'manifest',p->'manifest','map',p->'map','report',p->'report','state',snapshot_hash);
+  'assets',p->'assets','provenance',p->'provenance','format_version',p->'format_version','executor',t.executor,'package',t.package,'manifest',p->'manifest','map',p->'map','report',p->'report','state',snapshot_hash);
  update satisfaction_history.transfers set receipt=result,published_at=clock_timestamp() where id=t.id;
  insert into core.system_audit_log(actor_user_id,module,action,entity_type,entity_id,unit_id,metadata)
  values(t.executor,'satisfaction','history_import','research',t.id::text,t.unit_id,jsonb_build_object('package',t.package));
@@ -521,6 +524,9 @@ begin
    raise exception 'Conflito histórico' using errcode='PT409';
  end if;
  if op in ('preview','reserve','publish') then
+   if op='reserve' then
+     perform pg_advisory_xact_lock(hashtextextended('sat07:reservas',0));
+   end if;
    select version into strict unit_version from core.units where id=token.unit_id and active
      and satisfaction.research_name_key(name)=p->>'unit_key' for share;
    plan_hash:=encode(sha256(convert_to(p::text,'UTF8')),'hex');
@@ -545,6 +551,10 @@ begin
      or exists(select from jsonb_array_elements(p->'assets') x join satisfaction.document_fingerprints f
          on f.sha256=decode(x->>'hash','hex') where x->>'kind'='pdf')
    then raise exception 'Conflito histórico' using errcode='PT409'; end if;
+   if exists(select from satisfaction_history.assets x join satisfaction_history.transfers h on h.id=x.transfer
+      join jsonb_array_elements(p->'assets') proposed on proposed->>'hash'=x.hash
+      where h.id<>rid and h.published_at is null and x.kind='pdf' and proposed->>'kind'='pdf')
+   then raise exception 'Reserva histórica em conflito' using errcode='PT409'; end if;
    if op='preview' then
      delete from satisfaction_history.previews where expires<=clock_timestamp();
      insert into satisfaction_history.previews(stamp) values(binding) returning nonce into nonce_id;

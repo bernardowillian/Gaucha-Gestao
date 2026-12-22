@@ -289,7 +289,25 @@ def validate_scope(rows):
             v not in OPTIONS for v in r["detected_options"] + (r["confirmed_options"] or [])
         ):
             raise ValueError("Leitura inválida.")
-    for r in rows["review_decisions"]:
+    voted = {
+        (r["survey_id"], r["indicator_code"]): (r["state"], r["final_option"])
+        for r in rows["survey_answers"]
+    }
+    actions = {
+        "choose": "valid",
+        "accept": "valid",
+        "exclude": "excluded",
+        "blank": "blank",
+        "pending": "pending",
+    }
+    reviewed = {}
+    for r in sorted(rows["review_decisions"], key=lambda item: item["id"]):
+        k = r["survey_id"], r["indicator_code"]
+        if actions.get(r["action"]) != r["state"] or (
+            k in reviewed and reviewed[k] != (r["previous_state"], r["previous_option"])
+        ):
+            raise ValueError("Sequência de revisão divergente.")
+        reviewed[k] = r["state"], r["option"]
         for state, option in (("state", "option"), ("previous_state", "previous_option")):
             if (
                 r[state] not in ANSWER_STATES
@@ -297,6 +315,15 @@ def validate_scope(rows):
                 or (r[option] is not None and r[option] not in OPTIONS)
             ):
                 raise ValueError("Revisão inválida.")
+    if any(voted[k] != v for k, v in reviewed.items()):
+        raise ValueError("Voto divergente da revisão.")
+    by_page = {(r["source_document_id"], r["source_page"]): r["id"] for r in forms.values()}
+    for page in rows["import_pages"]:
+        if page["recovery_state"] == "recovered":
+            fid = by_page[page["document_id"], page["page_number"]]
+            for code, option in page["recovery_log"]["events"][-1]["selected"].items():
+                if voted[fid, code] != ("valid" if option else "blank", option):
+                    raise ValueError("Voto divergente da recuperação.")
     for r in rows["survey_comments"]:
         if (
             r["state"] not in ("dismissed", "transcribed")

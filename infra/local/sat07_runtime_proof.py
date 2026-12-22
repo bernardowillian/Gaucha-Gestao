@@ -91,16 +91,31 @@ def verify_history(project, manager_token):
             or b"null"
         )
 
-    def remove(research):
+    def remove(research, kind=None, target=None):
         args = {"p_research": research}
-        version = rpc("delete_preview", args)["preview_version"]
-        rpc(
-            "begin_delete",
-            {**args, "p_version": version, "p_phrase": "excluir pesquisa"},
-            204,
+        if kind:
+            args.update(p_kind=kind, p_target=target)
+        preview, begin, state, finish, phrase = (
+            (
+                "import_preview",
+                "begin_import_delete",
+                "import_state",
+                "finish_import_delete",
+                "excluir lote" if kind == "batch" else "excluir pdf",
+            )
+            if kind
+            else (
+                "delete_preview",
+                "begin_delete",
+                "delete_state",
+                "finish_delete",
+                "excluir pesquisa",
+            )
         )
+        version = rpc(preview, args)["preview_version"]
+        rpc(begin, {**args, "p_version": version, "p_phrase": phrase}, 204)
         groups = defaultdict(list)
-        for obj in rpc("delete_state", args)["objects"]:
+        for obj in rpc(state, args)["objects"]:
             groups[obj["bucket"]].append(obj["name"])
         assert "satisfaction-history" in groups
         for bucket, keys in groups.items():
@@ -114,7 +129,7 @@ def verify_history(project, manager_token):
                 200,
                 "exclusão histórica",
             )
-        assert rpc("delete_state", args)["pending_files"] == 0
+        assert rpc(state, args)["pending_files"] == 0
         # A ausência no catálogo não substitui a prova no backend de arquivos.
         for _ in range(30):
             remaining = docker(
@@ -139,8 +154,8 @@ process.stdout.write(String(count));""",
                 break
             time.sleep(0.5)
         assert remaining == b"0"
-        rpc("finish_delete", args, 204)
-        assert rpc("delete_state", args)["completed"]
+        rpc(finish, args, 204)
+        assert rpc(state, args)["completed"]
 
     try:
         with (
@@ -309,6 +324,31 @@ process.stdout.write(String(count));""",
                         assert 400 <= response.status_code < 500
                         importer.read(asset["bucket"] + "/" + asset["name"], asset)
                     remove(rid)
+                    for kind, table in (
+                        ("document", "source_documents"),
+                        ("batch", "import_batches"),
+                    ):
+
+                        def distinct(rows, kind=kind):
+                            name = "Histórica sintética " + kind
+                            rows["survey_campaigns"][0].update(
+                                name=name, name_key=name.casefold(), closed_at=None
+                            )
+
+                        def origin(manifest, _files):
+                            manifest["provenance"]["origin"]["installation"] = (
+                                uuid4().hex
+                            )
+
+                        extra = package(2, change=distinct, alter=origin).getvalue()
+                        ticket = importer.execute(io.BytesIO(extra))["confirmation"]
+                        imported = importer.execute(io.BytesIO(extra), ticket)[
+                            "receipt"
+                        ]
+                        remove(
+                            imported["research"], kind, imported["map"][table]["[1]"]
+                        )
+
             print(
                 "PASS SAT-07 v1/v2: autorização, prévia, concorrência, conflito, interrupção, retomada, hashes, recibo, inventários de lote/PDF, exclusão física e zero OMR."
             )

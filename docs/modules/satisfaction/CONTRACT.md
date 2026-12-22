@@ -133,14 +133,15 @@ Os registros de origem ficam em `satisfaction_history.records` com chave legada 
 
 ### Operação e homologação no notebook
 
-1. Confirmar `gaucha-gestao-local`, Identity estrito, SAT-05B operacional e ledger até `20261222173424`. Usar Linux nativo com Docker local, Python 3.14 sem root e ambiente virtual com os três arquivos de requisitos fixados. A sessão humana de aplicação precisa de Platform Administrator global ativo com `satisfaction.history.import`. Escolher explicitamente o UUID da unidade de teste ativa chamada **Unidade Sintética**. Se já houver pesquisa de mesmo nome ou PDF de mesmo hash, parar e preservar o destino.
+1. Confirmar `gaucha-gestao-local`, Identity estrito, SAT-05B operacional e ledger até `20261222173424`. Usar Linux nativo com Docker local, Python 3.14 sem root e ambiente virtual com os três arquivos de requisitos fixados. A sessão humana de aplicação precisa de Platform Administrator global ativo com `satisfaction.history.import`. Escolher explicitamente o UUID da unidade de teste ativa chamada **SAT-06 Unidade sintética A**. Se já houver pesquisa de mesmo nome ou PDF de mesmo hash, parar e preservar o destino.
 2. O responsável local habilita `satisfaction_history_login` somente durante a janela de ensaio. No psql administrativo local, usar `\password satisfaction_history_login` e depois `ALTER ROLE satisfaction_history_login LOGIN;`. Não registrar segredo no histórico, em argumentos ou no Git. O login nasce desabilitado, sem grants de tabelas, limitado a duas conexões. O terminal solicita sessão e senha sem eco. Nunca usar credencial de serviço. Encerrar a janela com `ALTER ROLE satisfaction_history_login NOLOGIN PASSWORD NULL;` após sair do importador.
 3. Na raiz do checkout, gerar dois arquivos privados em diretório novo. Não regenerar o ZIP entre a prévia e a confirmação.
 
 ```bash
 umask 077
-python3.14 -m venv /tmp/sat07-operador
-source /tmp/sat07-operador/bin/activate
+ambiente=$(mktemp -d)
+python3.14 -m venv "$ambiente"
+source "$ambiente/bin/activate"
 cd apps/satisfaction
 python -m pip install --require-hashes --only-binary=:all: -r requirements.txt -r requirements-sat03.txt -r requirements-sat05.txt
 pasta=$(mktemp -d)

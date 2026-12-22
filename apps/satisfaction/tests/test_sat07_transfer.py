@@ -2,7 +2,7 @@
 
 import base64
 import io
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import cv2
 import pytest
@@ -196,8 +196,8 @@ def package(version=2, change=None, alter=None, compression=0):
     result = io.BytesIO()
     with ZipFile(result, "w", compression) as archive:
         for n, b in files.items():
-            archive.writestr(n, b)
-        archive.writestr("manifest.json", canonical(manifest))
+            archive.writestr(ZipInfo(n), b, compress_type=compression)
+        archive.writestr(ZipInfo("manifest.json"), canonical(manifest), compress_type=compression)
     return result
 
 
@@ -218,6 +218,9 @@ def test_roundtrip(version):
     "change",
     [
         lambda r: r["survey_answers"].pop(),
+        lambda r: r["survey_answers"][8].update(final_option="razoavel"),
+        lambda r: r["survey_answers"][16].update(final_option="razoavel"),
+        lambda r: r["review_decisions"][0].update(action="invented"),
         lambda r: r["surveys"][0].update(unit_id=2),
         lambda r: r["import_pages"][0].update(recovery_log={}),
         lambda r: r["reading_archives"][0].update(attempt_id=2),
@@ -321,6 +324,11 @@ def test_mapping_and_receipts():
 if __name__ == "__main__":
     from pathlib import Path
 
+    def notebook(rows):
+        rows["units"][0].update(
+            name="SAT-06 Unidade sintética A", name_key="sat-06 unidade sintética a"
+        )
+
     for version in (1, 2):
         with Path(f"sat07-sintetico-v{version}.zip").open("xb") as target:
-            target.write(package(version).getvalue())
+            target.write(package(version, change=notebook).getvalue())
