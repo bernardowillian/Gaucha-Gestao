@@ -6,15 +6,17 @@ import os
 import re
 import secrets
 import sys
+import time
 import traceback
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from uuid import uuid4
 
 import httpx
 import psycopg
-
-from sat05_runtime_proof import account, denied, expect, http, sql
+from sat05_runtime_proof import account, denied, docker, expect, http, sql
 
 ROOT = Path(__file__).resolve().parents[2] / "apps/satisfaction"
 sys.path.extend([str(ROOT), str(ROOT / "tests")])
@@ -28,7 +30,7 @@ def verify_history(project, manager_token):
         or project != os.environ["GG_IDENTITY_CI_PROJECT"]
     ):
         raise SystemExit("SAT-07 exige CI descartável.")
-    from sat07 import Importer, local_storage
+    from sat07 import Importer, build_plan, checked_package, local_storage, sha
     from test_sat07_transfer import package
 
     unit, actor = str(uuid4()), str(uuid4())
@@ -113,6 +115,30 @@ def verify_history(project, manager_token):
                 "exclusão histórica",
             )
         assert rpc("delete_state", args)["pending_files"] == 0
+        # A ausência no catálogo não substitui a prova no backend de arquivos.
+        for _ in range(30):
+            remaining = docker(
+                project,
+                "storage",
+                [
+                    "node",
+                    "-e",
+                    """
+const fs=require("node:fs");
+const groups=JSON.parse(fs.readFileSync(0));
+let count=0;
+for(const [bucket,names] of Object.entries(groups)) for(const key of names){
+ const path="/mnt/stub/stub/"+bucket+"/"+key;
+ if(fs.existsSync(path)) count+=fs.readdirSync(path).length;
+}
+process.stdout.write(String(count));""",
+                ],
+                json.dumps(groups).encode(),
+            )
+            if remaining == b"0":
+                break
+            time.sleep(0.5)
+        assert remaining == b"0"
         rpc("finish_delete", args, 204)
         assert rpc("delete_state", args)["completed"]
 
@@ -154,9 +180,58 @@ def verify_history(project, manager_token):
                     raise AssertionError("Prévia forjada")
                 except psycopg.Error:
                     pass
+                # Duas conexões independentes disputam o mesmo escopo e a mesma prévia.
+                rid, plan, _ = build_plan(*checked_package(io.BytesIO(data)), unit)
+                scope = {
+                    "id": rid,
+                    "package": sha(data),
+                    "plan": plan,
+                    "confirmation": confirm,
+                }
+                with (
+                    psycopg.connect(
+                        host="127.0.0.1",
+                        port=54322,
+                        dbname="postgres",
+                        user="satisfaction_history_login",
+                        password=secret,
+                        autocommit=True,
+                    ) as other,
+                    ThreadPoolExecutor(max_workers=2) as pool,
+                ):
+                    barrier = Barrier(2)
+
+                    def reserve(conn, barrier=barrier, scope=scope):
+                        barrier.wait(timeout=5)
+                        return Importer(conn, client, importer.storage, unit).call(
+                            "reserve", **scope
+                        )
+
+                    assert (
+                        list(pool.map(reserve, [db, other])) == [{"reserved": True}] * 2
+                    )
+                assert (
+                    sql(
+                        project,
+                        f"select count(*) from satisfaction_history.transfers where id='{rid}' and published_at is null",
+                    )
+                    == "1"
+                )
+                assert (
+                    sql(
+                        project,
+                        f"select count(*) from satisfaction.researches where id='{rid}'",
+                    )
+                    == "0"
+                )
+                try:
+                    importer.call("preview", **{**scope, "package": "0" * 64})
+                    raise AssertionError("Origem divergente aceita")
+                except psycopg.Error as error:
+                    assert error.sqlstate == "PT409"
                 original = importer.transfer
 
-                def interrupt(*args):
+                def interrupt(*args, original=original):
                     original(*args)
                     raise InterruptedError
 
@@ -183,6 +258,22 @@ def verify_history(project, manager_token):
                 )
                 if v == 2:
                     doc = receipt["map"]["source_documents"]["[1]"]
+                    for kind, target in (
+                        ("batch", receipt["map"]["import_batches"]["[1]"]),
+                        ("document", doc),
+                    ):
+                        counts = rpc(
+                            "import_preview",
+                            {"p_research": rid, "p_kind": kind, "p_target": target},
+                        )["counts"]
+                        assert counts["files"] == 5 and counts["evidence"] == 4
+                    assert (
+                        sql(
+                            project,
+                            f"select count(*) from satisfaction.page_decisions where document_id='{doc}' and actor_id is null",
+                        )
+                        == "1"
+                    )
                     items = rpc(
                         "evidence", {"p_research": rid, "p_document": doc, "p_page": 1}
                     )
@@ -201,11 +292,27 @@ def verify_history(project, manager_token):
                         ),
                         "sobrescrita",
                     )
+                    for asset in plan["assets"]:
+                        target = (
+                            importer.storage + asset["bucket"] + "/" + asset["name"]
+                        )
+                        response = client.post(
+                            target,
+                            content=b"x",
+                            headers={
+                                "x-upsert": "true",
+                                "Content-Type": "image/jpeg"
+                                if asset["kind"] != "pdf"
+                                else "application/pdf",
+                            },
+                        )
+                        assert 400 <= response.status_code < 500
+                        importer.read(asset["bucket"] + "/" + asset["name"], asset)
                     remove(rid)
             print(
-                "PASS SAT-07 v1/v2: autorização, prévia, interrupção, retomada, hashes, recibo, exclusão e zero OMR."
+                "PASS SAT-07 v1/v2: autorização, prévia, concorrência, conflito, interrupção, retomada, hashes, recibo, inventários de lote/PDF, exclusão física e zero OMR."
             )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - não expor corpos ou credenciais no log
         frames = traceback.extract_tb(exc.__traceback__)
         status = (
             exc.response.status_code

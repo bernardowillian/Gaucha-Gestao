@@ -18,7 +18,7 @@ export async function retireSalesUnits(db, { units, users, backupPath, statuses 
     "abc.report_series", "abc.report_revisions", "abc.revision_lines", "sales.entries", "sales.legacy_monthly_adjustments"];
   // A presença de registros de Satisfação impede a remoção da unidade sintética.
   for (const relation of ["satisfaction.probe_researches", "satisfaction.researches",
-    "satisfaction_control.operations", "satisfaction_control.consumers"]) {
+    "satisfaction_control.operations", "satisfaction_control.consumers", "satisfaction_history.transfers"]) {
     if ((await db.query("select to_regclass($1) as relation", [relation])).rows[0].relation)
       dependencies.push(relation);
   }

@@ -244,3 +244,83 @@ def test_integrity():
             checked_package(source)
     with pytest.raises(ValueError):
         read_json(b'{"a":1,"a":2}')
+
+
+@pytest.mark.parametrize(
+    "limit", ["MAX_PDF", "MAX_MANIFEST", "MAX_METADATA", "MAX_ENTRIES", "MAX_PACKAGE"]
+)
+def test_limits(monkeypatch, limit):
+    from satisfaction_domain import campaign_transfer
+
+    monkeypatch.setattr(campaign_transfer, limit, 1)
+    with pytest.raises(ValueError):
+        checked_package(package())
+
+
+def test_jpeg_and_catalog():
+    for field in (b"not an image", b"\xff\xd8\xffbroken\xff\xd9"):
+        with pytest.raises(ValueError):
+            checked_package(
+                package(
+                    change=lambda r: r["answer_readings"][0].update(
+                        crop=base64.b64encode(field).decode()
+                    )
+                )
+            )
+    with pytest.raises(ValueError):
+        checked_package(package(change=lambda r: r["survey_indicators"][0].update(position=0)))
+
+
+def test_mapping_and_receipts():
+    from satisfaction_domain.historical import build_plan
+
+    def receipts(rows):
+        rows["manual_survey_deletions"].append(
+            dict(
+                survey_id=50, campaign_id=1, unit_id=1, deleted_at=AT, valid=8, blank=0, comments=0
+            )
+        )
+        rows["import_deletions"].append(
+            dict(
+                kind="document",
+                target_id=60,
+                campaign_id=1,
+                batch_id=1,
+                deleted_at=AT,
+                preview_version="1" * 64,
+                batch_id_max=1,
+                document_id_max=60,
+                survey_id_max=51,
+            )
+        )
+        rows["import_events"][0]["details"].update(retired_document_id=60, original_batch_id=7)
+
+    raw = checked_package(package(change=receipts))
+    unit = "aa1f3afe-26a5-4e03-b1be-397eb305745a"
+    rid, plan, content = build_plan(*raw, unit)
+    assert (rid, plan, content) == build_plan(*raw, unit)
+    assert plan["map"]["units"]["[1]"] == unit
+    assert "[60]" in plan["map"]["source_documents"]
+    assert "[50]" in plan["map"]["surveys"]
+    assert "[7]" in plan["map"]["import_batches"]
+    assert len(plan["records"]) == sum(map(len, raw[2].values()))
+    assert (
+        plan["page_decisions"][0]["details"]["legacy"]
+        == raw[2]["import_pages"][1]["recovery_log"]["events"][0]
+    )
+    assert plan["answer_revisions"][0]["final_option"] == "muito_satisfeito"
+    assert plan["answer_readings"][0]["automatic_state"] == "blank"
+    for item in plan["assets"]:
+        if item["kind"] != "pdf":
+            assert sha(content[item["id"]]) == item["hash"]
+    _, legacy, _ = build_plan(*checked_package(package(1)), unit)
+    assert legacy["forms"][1]["missing_page"] and legacy["pages"] == []
+    assert legacy["forms"][0]["created_at"] is None
+
+
+if __name__ == "__main__":
+    from pathlib import Path
+
+    for version in (1, 2):
+        with Path(f"sat07-sintetico-v{version}.zip").open("xb") as target:
+            target.write(package(version).getvalue())

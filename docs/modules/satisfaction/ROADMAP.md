@@ -1,6 +1,6 @@
 # Pesquisa de Satisfação — Roadmap central
 
-**Revisão em 21/12/2026 · branch `codex/sat-06-native-frontend` · PR #151 Draft · PROD NO-GO**
+**Revisão em 22/12/2026 · branch `codex/sat-07-historical-migration` · PR #160 Draft · PROD NO-GO**
 
 Este é o índice central de planejamento e acompanhamento do módulo Pesquisa de Satisfação. Os contratos, matrizes e registros de evidência continuam sendo as fontes detalhadas; este documento consolida estado, dependências, aceites e pendências sem substituí-los. O planejamento institucional aprovado permanece o do [contrato](CONTRACT.md#planejamento-aprovado) e o das [decisões D-SAT-01 a D-SAT-07](../../planning/DECISION_REGISTER.md#pesquisa-de-satisfação--decisões-da-sat-01).
 
@@ -16,7 +16,7 @@ Estados usados nas etapas: **concluída** (etapa de análise, decisão ou propos
 
 ## Visão geral SAT-00 a SAT-11
 
-| Etapa | Assunto | Estado real em 17/12/2026 | Fontes principais |
+| Etapa | Assunto | Estado em 22/12/2026 | Fontes principais |
 | --- | --- | --- | --- |
 | SAT-00 | Não formalizada documentalmente | Sem artefato localizado; não consta do planejamento aprovado | Este roadmap |
 | SAT-01 | Análise, inventário e decisões de produto | Concluída (11/12/2026) | [Contrato](CONTRACT.md), [Registro de Decisões](../../planning/DECISION_REGISTER.md#pesquisa-de-satisfação--decisões-da-sat-01) |
@@ -25,8 +25,8 @@ Estados usados nas etapas: **concluída** (etapa de análise, decisão ou propos
 | SAT-04 | Fundação do domínio PostgreSQL | Integrada | [PR #147](https://github.com/bernardowillian/Gaucha-Gestao/pull/147), [Modelo SAT-04](SAT04_POSTGRESQL.md), [VAL-04](VALIDATION.md#sat-04--postgresql-autorização-e-paridade) |
 | SAT-05A | Proposta de segurança de ingestão e OMR | Concluída como proposta; absorvida pela SAT-05B | [Proposta SAT-05A](SAT05A_SECURITY_PROPOSAL.md) |
 | SAT-05B | Custódia privada, fila e processamento OMR | Integrada, com homologação sintética aceita | [PR #150](https://github.com/bernardowillian/Gaucha-Gestao/pull/150), [SAT-05B](SAT05B_IMPLEMENTATION.md) |
-| SAT-06 | Frontend e jornadas operacionais na SPA | Homologada até R07 em bc1a82f. Merge pendente | [PR #151](https://github.com/bernardowillian/Gaucha-Gestao/pull/151), [SAT-06](SAT06_NATIVE_FRONTEND.md), [Paridade](SAT06_PARIDADE.md) |
-| SAT-07 | Migração das pesquisas históricas | Pendente | [Contrato](CONTRACT.md#planejamento-aprovado), [Paridade](SAT06_PARIDADE.md) |
+| SAT-06 | Frontend e jornadas operacionais na SPA | Homologada integralmente e integrada em `d88b552` | [PR #151](https://github.com/bernardowillian/Gaucha-Gestao/pull/151), [SAT-06](SAT06_NATIVE_FRONTEND.md), [Paridade](SAT06_PARIDADE.md) |
+| SAT-07 | Migração das pesquisas históricas | Candidata sintética na [PR #160](https://github.com/bernardowillian/Gaucha-Gestao/pull/160) | [Contrato](CONTRACT.md#planejamento-aprovado), [Paridade](SAT06_PARIDADE.md) |
 | SAT-08 | Arquivamento, restauração e continuidade | Pendente | [Contrato](CONTRACT.md#storage-arquivamento-e-transferência), [Paridade](SAT06_PARIDADE.md) |
 | SAT-09 | Homologação integral e capacidade | Pendente | [Contrato](CONTRACT.md#planejamento-aprovado), [Guia Mestre](../../planning/GUIA_MESTRE_PREPARACAO_USO_GAUCHA_GESTAO_2026-11-04.md) |
 | SAT-10 | Piloto e transição operacional | Pendente | [Contrato](CONTRACT.md#planejamento-aprovado), [Guia Mestre](../../planning/GUIA_MESTRE_PREPARACAO_USO_GAUCHA_GESTAO_2026-11-04.md) |
@@ -97,7 +97,7 @@ Estados usados nas etapas: **concluída** (etapa de análise, decisão ou propos
 
 ## SAT-06 — frontend e jornadas operacionais na SPA
 
-- **Estado:** homologada até R07 em `bc1a82f`. Ver [fechamento de 21/12/2026](VALIDATION.md#fechamento-da-sat-06). Decisão de merge reservada ao mantenedor.
+- **Estado:** homologada integralmente e integrada pela PR #151 em `d88b552`, com CI pós-merge 10/10. Ver [fechamento de 21/12/2026](VALIDATION.md#fechamento-da-sat-06).
 - **Objetivo:** disponibilizar as jornadas da Pesquisa de Satisfação integradas ao shell institucional, à sessão GG-05B e às projeções humanas, sem chamadas ao serviço HTTP legado.
 - **Metas:** entrada de unidades com indicadores, pendências e consolidado expansível; abas da unidade (Resumo, Pesquisas, Evolução); oito abas da pesquisa; captura, conferência, recuperação, cadastro manual, revisão de votos, comentários e conferência por página; acessos de Manager, Viewer e Platform Administrator global; R01 (recuo seguro de rejeição de abertura) e R02 (autoridade global).
 - **Critérios de aceite:** matriz de paridade e roteiro de [SAT06_PARIDADE.md](SAT06_PARIDADE.md) homologados pelo mantenedor; navegação e estados validados no notebook em desktop e viewport móvel; nenhuma nova permissão, migration, autoridade ou transferência fora dos aceites registrados; diff e CI avaliados antes de qualquer merge.
@@ -106,7 +106,7 @@ Estados usados nas etapas: **concluída** (etapa de análise, decisão ou propos
 
 ### Incorporação do frontend original e reprovações anteriores
 
-Após as reprovações visuais e operacionais anteriores — implementação inicial `73faf54` (com validação técnica 10/10 checks, insuficiente para homologação), correção `2915f07` e candidata `06c640f` —, a R03 incorporou os componentes de `frontend/src` do legado `aee5f9b6327fde3ce31e20475e704ff42d9de9f0` em `796b9f0`, com CSS isolado em Shadow DOM, preflight preservado, adaptadores para os contratos SAT-04/SAT-05/SAT-06 e card/cover institucionais via slot. Os ajustes `e4b718e` e `0095c42` complementaram a R03. A homologação completa da R03 continua pendente.
+Após as reprovações visuais e operacionais anteriores — implementação inicial `73faf54` (com validação técnica 10/10 checks, insuficiente para homologação), correção `2915f07` e candidata `06c640f` —, a R03 incorporou os componentes de `frontend/src` do legado `aee5f9b6327fde3ce31e20475e704ff42d9de9f0` em `796b9f0`, com CSS isolado em Shadow DOM, preflight preservado, adaptadores para os contratos SAT-04/SAT-05/SAT-06 e card/cover institucionais via slot. Os ajustes `e4b718e` e `0095c42` complementaram a R03. A R03 ainda aguardava homologação naquele momento.
 
 ### Controle dos ajustes e aceites da homologação SAT-06
 
@@ -132,11 +132,11 @@ Os registros acima são históricos. Prevalecem o aceite integral e os [adiament
 
 ## SAT-07 — migração das pesquisas históricas
 
-- **Estado:** pendente; não iniciada.
+- **Estado:** em validação sintética conforme [#159](https://github.com/bernardowillian/Gaucha-Gestao/issues/159). Homologação do mantenedor pendente.
 - **Objetivo:** migrar pesquisas históricas do legado por ZIP v1/v2 para o domínio corporativo, com proveniência e reconciliação.
 - **Metas:** parser e manifesto ZIP, recibos, remapeamento de unidade/ID legado, importação de leituras e decisões existentes com originais e recortes, tratamento de autoria desconhecida e da exceção de lote histórico sem `created_at`/página.
 - **Critérios de aceite:** ZIP v1/v2 sintético, recibo por pesquisa, zero divergência inexplicada nos oito critérios e distribuição/contagens/resultados/históricos/vínculos/hashes, autoridade de escrita única durante o corte e reconciliação de gravações legítimas.
-- **Dependências:** SAT-04, SAT-05B, SAT-06 homologada e decisão específica sobre proveniência/reconciliação e ingresso histórico; nenhuma importação histórica está autorizada hoje.
+- **Dependências:** SAT-04, SAT-05B e SAT-06 integradas. Ingresso restrito ao DEV pessoal e CI sintética. Migração real depende de nova decisão.
 - **Evidências:** [CONTRACT.md](CONTRACT.md#storage-arquivamento-e-transferência) · [SAT04_POSTGRESQL.md](SAT04_POSTGRESQL.md) (exceções históricas) · [SAT06_PARIDADE.md](SAT06_PARIDADE.md) (Portabilidade).
 
 ## SAT-08 — arquivamento, restauração e continuidade
@@ -181,12 +181,12 @@ Os registros acima são históricos. Prevalecem o aceite integral e os [adiament
 
 | Funcionalidade/componente legado | Situação em 17/12/2026 | Etapa responsável ou decisão pendente |
 | --- | --- | --- |
-| Transferência ZIP v1/v2, prévia, conflitos e importação histórica | Ausente; ingresso histórico não autorizado | SAT-07; decisão sobre proveniência e reconciliação |
+| Transferência ZIP v1/v2, prévia, conflitos e importação histórica | Terminal em validação sintética | [Procedimento SAT-07](CONTRACT.md#sat-07--importação-administrativa) |
 | Relatório HTML portátil/offline, navegação com originais e comentários | Mantido na instalação local; sem contrato de saída na plataforma | SAT-11 ou decisão própria de permissão, auditoria e custódia offline (SAT-03/SAT-06) |
 | Exportação Excel e PDF | Ausente; apenas anunciada no legado | SAT-11; decisão de formatos e autorização |
 | Exclusão definitiva de pesquisa completa | R05 com aceite funcional anterior à R07 | [D-SAT-03](CONTRACT.md#exclusão-definitiva-da-pesquisa). A R07 estende a decisão a PDF e lote. |
 | Arquivar e restaurar (arquivo de negócio) | Ausente; sem contrato | SAT-08; decisão de política (D-SAT-06 aprovada no produto) |
-| Exclusão de PDF e lote | [R07 · #155](https://github.com/bernardowillian/Gaucha-Gestao/issues/155) homologada na PR Draft #151 | Última ampliação funcional autorizada. #152 e #155 abertas até o aceite final. SAT-07 bloqueada. |
+| Exclusão de PDF e lote | [R07 · #155](https://github.com/bernardowillian/Gaucha-Gestao/issues/155) integrada na PR #151 | Homologação da SAT-06 concluída. |
 | Edição de metadados do lote | Sem equivalência autorizada | Decisão pendente; não atribuída arbitrariamente a outra etapa |
 | Movimentação de documentos, renomeação e reprocessamento em massa | Sem equivalência autorizada | Decisão pendente; não atribuída arbitrariamente a outra etapa |
 | Recuperação integral de páginas | R06-B homologada na PR Draft #151 | Aceite 20/20 e [verificação técnica](VALIDATION.md#sat-06-r06-b) concluída na #154. Desempenho R06-A aceito pelo mantenedor em 21/12/2026 (#153). |
@@ -199,16 +199,15 @@ Os registros acima são históricos. Prevalecem o aceite integral e os [adiament
 
 ### Próximas ações
 
-1. Conferir o parecer técnico e a CI do SHA final na [PR #151](https://github.com/bernardowillian/Gaucha-Gestao/pull/151).
-2. Registrar a decisão explícita do mantenedor antes de qualquer merge.
-3. Manter os adiamentos sem iniciar outra rodada.
-4. Somente depois de autorização, iniciar a SAT-07; não antecipar SAT-07 nesta PR.
+1. Revisar a CI, o diff, os controles e a reconciliação da PR Draft #160.
+2. Homologar somente pacotes sintéticos no notebook conforme o [contrato](CONTRACT.md#sat-07--importação-administrativa).
+3. Aguardar decisão explícita do mantenedor antes de qualquer merge. Manter os adiamentos.
 
 ### Bloqueios e decisões pendentes
 
 - **SAT-06:** homologação concluída. Limites de custódia e reinicialização registrados em [VALIDATION.md](VALIDATION.md#fechamento-da-sat-06).
 - **Revisão independente:** não há segunda revisão humana independente registrada para a candidata atual.
-- **Decisões futuras:** retenção, backups, arquivamento, restauração, proveniência da migração histórica, custódia offline e itens adiados da matriz.
+- **Decisões futuras:** retenção, backups, arquivamento, restauração, corte da migração histórica, custódia offline e itens adiados da matriz.
 - **Provas técnicas futuras:** processamento integral de 1.000 páginas, carga concorrente sustentada, capacidade e ambiente autorizado para SAT-09.
 - **Operacional:** nenhuma etapa tem GO de uso com dados reais; C30/STAGING/PROD exigem autorização específica. **PROD NO-GO.**
 

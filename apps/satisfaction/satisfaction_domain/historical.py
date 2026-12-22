@@ -17,6 +17,8 @@ def build_plan(manifest, digest, rows, unit):
     plan = dict(
         origin=origin,
         manifest=digest,
+        provenance=manifest["provenance"],
+        format_version=manifest["version"],
         unit_key=rows["units"][0]["name_key"],
         research=rows["survey_campaigns"][0],
         report=report,
@@ -32,6 +34,7 @@ def build_plan(manifest, digest, rows, unit):
         "pages",
         "answer_revisions",
         "comment_revisions",
+        "page_decisions",
         "page_attempts",
         "answer_readings",
     ):
@@ -163,6 +166,19 @@ def build_plan(manifest, digest, rows, unit):
         )
     for r in rows["import_pages"]:
         did = r["document_id"]
+        for version, event in enumerate((r["recovery_log"] or {}).get("events", []), 1):
+            plan["page_decisions"].append(
+                dict(
+                    document_id=doc(did),
+                    page_number=r["page_number"],
+                    version=version,
+                    request_id=event["request_id"],
+                    action=event["action"],
+                    justification=event.get("justification") or None,
+                    details={"legacy": event},
+                    decided_at=event["at"],
+                )
+            )
         raster = r["raster_sha256"]
         plan["pages"].append(
             dict(
@@ -225,6 +241,11 @@ def build_plan(manifest, digest, rows, unit):
         history[r["survey_id"]].append(r)
     for c in rows["survey_comments"]:
         fid = c["survey_id"]
+        if history[fid]:
+            last = history[fid][-1]
+            current = "transcribed" if last["state"] == "transcribed" else "dismissed"
+            if (current, last["text"]) != (c["state"], c["text"]):
+                raise ValueError("Histórico de comentário divergente.")
         versions = history[fid] or [{**c, "at": c["updated_at"]}]
         for i, r in enumerate(versions, 1):
             plan["comment_revisions"].append(
@@ -238,9 +259,12 @@ def build_plan(manifest, digest, rows, unit):
                 )
             )
     attempts = Counter()
+    recognized = {}
     for r in sorted(rows["page_attempts"], key=lambda x: x["id"]):
         k = r["document_id"], r["page_number"]
         attempts[k] += 1
+        if r["status"] == "recognized":
+            recognized[k] = attempts[k]
         if r["algorithm_version"]:
             plan["page_attempts"].append(
                 dict(
@@ -258,14 +282,14 @@ def build_plan(manifest, digest, rows, unit):
     for r in rows["answer_readings"]:
         s = forms[r["survey_id"]]
         k = s["source_document_id"], s["source_page"]
-        if (doc(k[0]), k[1], attempts[k]) not in available:
+        if (doc(k[0]), k[1], recognized.get(k)) not in available:
             continue  # A leitura sem tentativa permanece íntegra em records.
         option = answers[s["id"], r["indicator_code"]]["automatic_option"]
         plan["answer_readings"].append(
             dict(
                 form_id=form(s["id"]),
                 indicator=r["indicator_code"],
-                attempt=attempts[k],
+                attempt=recognized[k],
                 document_id=doc(k[0]),
                 page_number=k[1],
                 automatic_state=r["automatic_state"],

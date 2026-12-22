@@ -3,9 +3,11 @@
 import base64
 import json
 import math
+import re
 import unicodedata
 from collections import Counter
 from datetime import date, datetime
+from uuid import UUID
 
 from .catalog import ANSWER_STATES, INDICATORS, OPTIONS
 from .omr import BEST_MARKED_RULE, PROFILES
@@ -179,6 +181,33 @@ def validate_scope(rows):
             )
         ):
             raise ValueError("Histórico ou estado de recuperação incompatível.")
+        requests = set()
+        for event in log["events"]:
+            request = UUID(event["request_id"])
+            if (
+                request in requests
+                or event["action"] not in ("save", "undo", "rescan", "pending", "disregard")
+                or datetime.fromisoformat(event["at"]).tzinfo is None
+            ):
+                raise ValueError("Evento de recuperação inválido.")
+            requests.add(request)
+            if event["action"] == "save":
+                codes = {code for code, _ in INDICATORS}
+                if (
+                    event.get("rule") != BEST_MARKED_RULE
+                    or event.get("evidence") != "original_pdf"
+                    or set(event.get("marks", {})) != codes
+                    or set(event.get("selected", {})) != codes
+                ):
+                    raise ValueError("Decisão de recuperação incompleta.")
+                for code in codes:
+                    marks = event["marks"][code]
+                    if marks != [opt for opt in OPTIONS if opt in marks] or event["selected"][
+                        code
+                    ] != (marks[0] if marks else None):
+                        raise ValueError("Marcas de recuperação inválidas.")
+        if state == "recovered" and log["events"][-1]["action"] != "save":
+            raise ValueError("Recuperação sem decisão final.")
     attempts = {row["id"]: row for row in rows["page_attempts"]}
     for row in rows["reading_archives"]:
         if row["attempt_id"] is not None:
@@ -233,6 +262,10 @@ def validate_scope(rows):
     ):
         raise ValueError("Competência ou lote inválido.")
     for page in rows["import_pages"]:
+        if page["raster_sha256"] is not None and not re.fullmatch(
+            "[0-9a-f]{64}", page["raster_sha256"]
+        ):
+            raise ValueError("Hash de raster inválido.")
         if page["status"] not in ("recognized", "geometry", "failed") or page[
             "disposition"
         ] not in (None, "reference", "disregarded"):
@@ -251,6 +284,19 @@ def validate_scope(rows):
             )
         ):
             raise ValueError("Resposta inválida.")
+    for r in rows["answer_readings"]:
+        if r["automatic_state"] not in ANSWER_STATES or any(
+            v not in OPTIONS for v in r["detected_options"] + (r["confirmed_options"] or [])
+        ):
+            raise ValueError("Leitura inválida.")
+    for r in rows["review_decisions"]:
+        for state, option in (("state", "option"), ("previous_state", "previous_option")):
+            if (
+                r[state] not in ANSWER_STATES
+                or (r[state] == "valid") != (r[option] is not None)
+                or (r[option] is not None and r[option] not in OPTIONS)
+            ):
+                raise ValueError("Revisão inválida.")
     for r in rows["survey_comments"]:
         if (
             r["state"] not in ("dismissed", "transcribed")

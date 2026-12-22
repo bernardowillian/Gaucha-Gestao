@@ -121,6 +121,12 @@ alter table satisfaction.forms drop constraint sat04_forms_manual_author,
    (history_id is null and not missing_page and created_at is not null and (batch_id is null)=(created_by is not null))
    or (history_id is not null and history_id=research_id and created_by is null
      and (not missing_page or (page_number is not null and page_number>0))));
+alter table satisfaction.page_decisions alter column actor_id drop not null,
+ add column history_id uuid references satisfaction_history.transfers,
+ drop constraint page_decisions_check,
+ add check ((actor_id is not null)=(history_id is null)),
+ add check (action not in ('undo','rescan','reference','disregard','restore') or justification is not null
+    or (history_id is not null and action='rescan'));
 alter table satisfaction.answer_revisions alter column actor_id drop not null,
  add column history_id uuid references satisfaction_history.transfers,
  add check ((actor_id is not null and history_id is null) or (actor_id is null and history_id is not null and history_id=research_id));
@@ -334,6 +340,48 @@ language sql stable set search_path='' as $$
   select i.* from satisfaction_control.delete_inventory(p_research) i join keys k on k.name=i.name
 $$;
 
+alter table satisfaction.comment_revisions drop constraint comment_revisions_check1,
+ add check(state not in ('pending','dismissed') or detected or history_id is not null);
+
+create or replace function public.sat06_import_preview(p_research uuid,p_kind text,p_target uuid) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare base jsonb; b satisfaction.batches; doc uuid; label text; docs uuid[]; impact jsonb;
+begin
+  base := public.sat06_delete_preview(p_research);
+  if p_kind='document' then
+    select id,original_name into doc,label from satisfaction.documents where id=p_target and research_id=p_research;
+  end if;
+  select * into b from satisfaction.batches where research_id=p_research and
+    (p_kind='batch' and id=p_target or id=(select batch_id from satisfaction.documents where id=doc));
+  if not found then raise exception 'Importação indisponível' using errcode='42501'; end if;
+  select array_agg(id order by id) into docs from satisfaction.documents
+    where batch_id=b.id and (doc is null or id=doc);
+  with forms as (select * from satisfaction.form_scope where document_id=any(docs)),
+  votes as (select a.* from satisfaction.answers a join forms f on f.id=a.form_id)
+  select jsonb_build_object('unit',base->'unit','campaign',base->'name','closed',base->>'status'='closed',
+    'batch',jsonb_build_object('id',b.id,'number',b.number,'name',b.name,'expected_sheets',b.expected_sheets),
+    'status',b.status,'processing',(base->>'processing')::boolean or b.status in ('queued','processing'),
+    'identification',coalesce(label,'Lote '||b.number),
+    'last_document',doc is not null and not exists(select from satisfaction.documents where batch_id=b.id and id<>doc),
+    'counts',jsonb_build_object('documents',coalesce(cardinality(docs),0),
+      'pages',(select count(*) from satisfaction.pages where document_id=any(docs)),
+      'references',(select count(*) from satisfaction.pages where document_id=any(docs) and disposition='reference'),
+      'forms',(select count(*) from forms),'valid',(select count(*) from votes where state='valid'),
+      'votes',(select count(*) from votes),'blank',(select count(*) from votes where state='blank'),
+      'excluded',(select count(*) from votes where state='excluded'),'pending',(select count(*) from votes where state='pending'),
+      'revisions',(select count(*) from satisfaction.answer_revisions where form_id in (select id from forms)),
+      'comments_pending',(select count(*) from forms where comment_possible and comment_state='pending'),
+      'transcriptions',(select count(*) from forms where comment_state='transcribed'),
+      'comment_revisions',(select count(*) from satisfaction.comment_revisions where form_id in (select id from forms)),
+      'attempts',(select count(*) from satisfaction.page_attempts where document_id=any(docs)),
+      'evidence',(select count(*) from satisfaction_control.evidence where document_id=any(docs))
+        +(select count(*) from satisfaction_history.assets where transfer=p_research and document_id=any(docs) and bucket='satisfaction-history'),
+      'files',(select count(*) from satisfaction_control.import_inventory(p_research,b.id,doc) where object_id is not null)))
+    into impact;
+  return impact || jsonb_build_object('preview_version',encode(sha256(convert_to(
+    jsonb_build_array(base->'preview_version',p_kind,p_target,docs,b.version,impact)::text,'UTF8')),'hex'));
+end $$;
+
 -- O trigger SAT-04 aloca o número de lote. A importação ajusta o contador
 -- sob lock antes de cada inclusão para conservar lacunas de lotes excluídos.
 create function satisfaction_history.publish(t satisfaction_history.transfers,p jsonb)
@@ -374,6 +422,11 @@ begin
  insert into satisfaction.comment_revisions(form_id,research_id,version,state,body,detected,decided_at,actor_id,history_id)
  select x.form_id,t.id,x.version,x.state,x.body,x.detected,x.decided_at,null,t.id
  from jsonb_populate_recordset(null::satisfaction.comment_revisions,p->'comment_revisions') x;
+ insert into satisfaction.page_decisions(document_id,page_number,version,request_id,action,justification,details,decided_at,actor_id,history_id)
+ select x.document_id,x.page_number,x.version,x.request_id,x.action,x.justification,x.details,x.decided_at,null,t.id
+ from jsonb_populate_recordset(null::satisfaction.page_decisions,p->'page_decisions') x
+ join satisfaction.documents d on d.id=x.document_id and d.research_id=t.id;
+ if not found and jsonb_array_length(p->'page_decisions')>0 then raise exception 'Página sem destino'; end if;
  insert into satisfaction.page_attempts
  select x.* from jsonb_populate_recordset(null::satisfaction.page_attempts,p->'page_attempts') x
  join satisfaction.documents d on d.id=x.document_id and d.research_id=t.id;
@@ -398,6 +451,7 @@ begin
  or (select count(*) from satisfaction.answers where research_id=t.id)<>jsonb_array_length(p->'answers')
  or (select count(*) from satisfaction.forms where research_id=t.id)<>jsonb_array_length(p->'forms')
  or (select count(*) from satisfaction.documents where research_id=t.id)<>jsonb_array_length(p->'documents')
+ or (select count(*) from satisfaction.page_decisions where history_id=t.id)<>jsonb_array_length(p->'page_decisions')
  or (select count(*) from satisfaction.page_attempts a join satisfaction.documents d on d.id=a.document_id where d.research_id=t.id)<>jsonb_array_length(p->'page_attempts')
  or (select count(*) from satisfaction.answer_readings a join satisfaction.forms f on f.id=a.form_id where f.research_id=t.id)<>jsonb_array_length(p->'answer_readings')
  or exists(select form_id,indicator,state,final_option,version from satisfaction.answers where research_id=t.id
@@ -405,7 +459,7 @@ begin
  then raise exception 'Divergência na reconciliação'; end if;
  snapshot_hash:=satisfaction_history.snapshot(t.id);
  result:=jsonb_build_object('research',t.id,'unit',t.unit_id,'origin',t.origin,'campaign',t.campaign,
-  'executor',t.executor,'package',t.package,'manifest',p->'manifest','map',p->'map','report',p->'report','state',snapshot_hash);
+  'provenance',p->'provenance','format_version',p->'format_version','executor',t.executor,'package',t.package,'manifest',p->'manifest','map',p->'map','report',p->'report','state',snapshot_hash);
  update satisfaction_history.transfers set receipt=result,published_at=clock_timestamp() where id=t.id;
  insert into core.system_audit_log(actor_user_id,module,action,entity_type,entity_id,unit_id,metadata)
  values(t.executor,'satisfaction','history_import','research',t.id::text,t.unit_id,jsonb_build_object('package',t.package));
