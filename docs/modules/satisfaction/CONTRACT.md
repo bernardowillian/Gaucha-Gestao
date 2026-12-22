@@ -90,8 +90,8 @@ A análise SAT-01 inventariou 68 operações do legado. O mapa abaixo aponta os 
 | SAT-03 — incorporação controlada | Aprovada e integrada, com paridade sintética, proveniência, CI e auditoria Python. |
 | SAT-04 — fundação do domínio PostgreSQL | Integrada pela [PR #147](https://github.com/bernardowillian/Gaucha-Gestao/pull/147); [contrato e modelo](SAT04_POSTGRESQL.md) e [critérios de aceite](SAT03_INCORPORATION.md#critérios-para-sat-04) preservados. |
 | SAT-05 — PDFs, fila e processamento OMR | [Proposta SAT-05A](SAT05A_SECURITY_PROPOSAL.md) aprovada e absorvida pela [implementação SAT-05B](SAT05B_IMPLEMENTATION.md), integrada pela PR #150 com homologação sintética aceita. O aceite funcional exige limites efetivos confirmados, fila retomável, complementação, paridade OMR sintética e preservação das decisões humanas. |
-| SAT-06 — frontend nativo e jornadas operacionais | [Interface](SAT06_NATIVE_FRONTEND.md) e [paridade](SAT06_PARIDADE.md) homologadas até R07 em `bc1a82f`. Ver [fechamento de 21/12/2026](VALIDATION.md#fechamento-da-sat-06). |
-| SAT-07 — migração das pesquisas históricas | ZIP v1/v2 sintético, recibo, remapeamento e zero divergência inexplicada. |
+| SAT-06 — frontend nativo e jornadas operacionais | [Interface](SAT06_NATIVE_FRONTEND.md) e [paridade](SAT06_PARIDADE.md) homologadas integralmente e integradas pela PR #151 em `d88b552`. Ver [fechamento de 21/12/2026](VALIDATION.md#fechamento-da-sat-06). |
+| SAT-07 — migração das pesquisas históricas | [Terminal ZIP v1/v2](#sat-07--importação-administrativa) em validação sintética. |
 | SAT-08 — arquivamento, restauração e continuidade | Política aceita, custódia, restauração por hash e ensaio independente GG-02/GG-03. |
 | SAT-09 — homologação integral | Jornada no notebook, teste de campo autorizado, revisão de segurança e critérios de capacidade e liberação aplicáveis. |
 | SAT-10 — piloto e transição operacional | GO específico, autoridade de dados, plano de retorno e aceites da operação. |
@@ -118,3 +118,65 @@ A [Issue #155](https://github.com/bernardowillian/Gaucha-Gestao/issues/155) auto
 A exclusão alcança somente os registros exclusivos do alvo. Permanecem a pesquisa, os manuais, os demais PDFs e lotes, o Core, a auditoria e os backups previstos. O último PDF deixa o lote em `failed`, com `is_empty=true`. A remoção de todos os lotes preserva a pesquisa. A conferência do lote remanescente reabre sem alterar nome, número ou total esperado. O recibo independente conserva identificadores, atores, datas e contagens, sem nomes de arquivos nem respostas.
 
 A homologação da D-SAT-03 cobre pesquisa, PDF e lote. A edição da pesquisa foi restaurada e a gestão de unidades permanece no Core. Os [adiamentos](SAT06_PARIDADE.md#escopo-homologado) não ampliam as permissões vigentes.
+
+## SAT-07 — importação administrativa
+
+Em 22/12/2026 o mantenedor autorizou na [#159](https://github.com/bernardowillian/Gaucha-Gestao/issues/159) a implementação e dois complementos exclusivos do DEV pessoal e da CI sintética. O [contrato privado](https://github.com/bernardowillian/Gaucha-Gestao/issues/159#issuecomment-7960969409) separa o login SQL do importador das autoridades SAT-05B. O [bucket de recortes](https://github.com/bernardowillian/Gaucha-Gestao/issues/159#issuecomment-7961011886) conserva os JPEG originais com leitura autenticada, inventário e exclusão SAT-06. A atualização local autorizada limita-se à recriação de Identity e ao reload do Kong, sem interromper os demais serviços. Nenhum dado ou componente do notebook é fonte para a C30. Migração real, corte e implantação exigem novas decisões. **PROD NO-GO.**
+
+### Origem e invariantes
+
+O [leitor](../../../apps/satisfaction/satisfaction_domain/campaign_transfer.py), [validador](../../../apps/satisfaction/satisfaction_domain/transfer_records.py), [esquema](../../../apps/satisfaction/satisfaction_domain/transfer_schema.py) e [testes](../../../apps/satisfaction/tests/test_sat07_transfer.py) adaptam respectivamente `backend/app/campaign_transfer.py`, `transfer_records.py`, `models.py` e `backend/tests/test_campaign_transfer.py` de [gaucha-satisfacao em aee5f9b](https://github.com/bernardowillian/gaucha-satisfacao/tree/aee5f9b6327fde3ce31e20475e704ff42d9de9f0). A validação relacional dispensa o ORM e o SQLite. O ZIP deve ser armazenado sem compressão, até 2 GiB, 4.096 entradas, manifesto até 2 MiB, registros até 96 MiB. O leitor confinado limita cada PDF a 64 MiB e 1.000 páginas. O formato legado admite até 128 MiB, mas o destino recusa o excedente. Cada JPEG de até 3 MiB e quatro milhões de pixels passa por decodificação confinada. Os hashes comprovam integridade. A autenticidade da procedência depende de conferência externa.
+
+A [projeção](../../../apps/satisfaction/satisfaction_domain/historical.py) usa instalação e pesquisa de origem como namespace UUID, tipo e chave de origem como identificador. O mapa inclui chaves compostas e referências retiradas. A unidade deve existir, estar ativa e corresponder pelo nome normalizado. O Core não replica empresas e serviços legados. A referência de empresa continua no histórico. A [migration](../../../supabase/migrations/20261222173424_sat07_historical_migration.sql) vincula as ausências de autoria e instantes à transferência. O executor consta do recibo e da auditoria. A origem digital sem página conserva número e documento, sem criar página ou tentativa. A publicação excepcional exige ausência da página e da criação do lote, fora da fila. As demais regras são as da SAT-04.
+
+Os registros de origem ficam em `satisfaction_history.records` com chave legada e vínculos UUID. Recortes são substituídos por referência e hash. O histórico inclui serviços, leituras arquivadas, eventos, recibos de exclusão abrangidos e detalhes não representáveis nas projeções correntes. Tentativas sem algoritmo e leituras sem tentativa reconhecida permanecem no histórico privado. Decisões de recuperação sem versões anteriores suficientes não habilitam desfazer automaticamente. Não se reexecuta OMR. A exclusão definitiva remove os registros vinculados em cascata. Permanecem a prova de importação, mapas, resumos, identificadores e hashes de custódia. Não importar recibos de pesquisas excluídas ou dados externos ao ZIP.
+
+### Operação e homologação no notebook
+
+1. Confirmar `gaucha-gestao-local`, Identity estrito, SAT-05B operacional e ledger até `20261222173424`. Usar Linux nativo com Docker local, Python 3.14 sem root e ambiente virtual com os três arquivos de requisitos fixados. A sessão humana de aplicação precisa de Platform Administrator global ativo com `satisfaction.history.import`. Escolher explicitamente o UUID da unidade de teste ativa chamada **SAT-06 Unidade sintética A**. Se já houver pesquisa de mesmo nome ou PDF de mesmo hash, parar e preservar o destino.
+2. O responsável local habilita `satisfaction_history_login` somente durante a janela de ensaio. No psql administrativo local, usar `\password satisfaction_history_login` e depois `ALTER ROLE satisfaction_history_login LOGIN;`. Não registrar segredo no histórico, em argumentos ou no Git. O login nasce desabilitado, sem grants de tabelas, limitado a duas conexões. O terminal solicita sessão e senha sem eco; obter a sessão pelo [roteiro abaixo](#sessão-humana-no-terminal-somente-dev-pessoal). Nunca usar credencial de serviço. Encerrar a janela com `ALTER ROLE satisfaction_history_login NOLOGIN PASSWORD NULL;` após sair do importador.
+3. Na raiz do checkout, gerar dois arquivos privados em diretório novo. Não regenerar o ZIP entre a prévia e a confirmação.
+
+```bash
+umask 077
+ambiente=$(mktemp -d)
+python3.14 -m venv "$ambiente"
+source "$ambiente/bin/activate"
+cd apps/satisfaction
+python -m pip install --require-hashes --only-binary=:all: -r requirements.txt -r requirements-sat03.txt -r requirements-sat05.txt
+pasta=$(mktemp -d)
+raiz=$PWD
+(cd "$pasta" && PYTHONPATH="$raiz" python "$raiz/tests/test_sat07_transfer.py")
+read -r -p 'UUID da unidade sintética: ' unidade
+arquivo="$pasta/sat07-sintetico-v1.zip"
+python sat07.py "$arquivo" --unidade "$unidade"
+read -r -p 'Confirmação da prévia: ' prova
+python sat07.py "$arquivo" --unidade "$unidade" --confirmar "$prova"
+```
+
+4. A prévia valida a cópia privada, o manifesto, os conflitos e o destino. Não publica pesquisa nem envia objetos. Conferir origem, unidade, competência, totais, conclusão e SHA-256. A prova aleatória vale 30 minutos para o mesmo pacote, projeção, unidade e versão, titular, sessão e geração. Confirmar somente depois da conferência. Repetir a prévia do mesmo arquivo exige recibo idêntico e nova leitura dos objetos. Repetir o roteiro com `sat07-sintetico-v2.zip`.
+5. Em [Satisfação](http://127.0.0.1:5173/satisfaction), conferir v1 aberta com dois formulários publicados, dez válidos e seis brancos, inclusive digitalização sem página. Na v2 concluída, conferir três formulários, quinze válidos, nove brancos, uma transcrição, revisão da leitura em branco e recuperação da segunda página. Cada opção soma dois votos na v1 e três na v2. Os cinco primeiros critérios têm um voto por formulário, os três últimos são brancos. Ambos os painéis devem mostrar 40%. Verificar originais e JPEG. Exigir zero divergência inexplicada. Não excluir pesquisas existentes para repetir o ensaio.
+
+### Sessão humana no terminal, somente DEV pessoal
+
+Não há endpoint, comando ou permissão nova para entregar a sessão. A própria pessoa titular copia o JWT da sua sessão do navegador para o prompt sem eco. O JWT equivale à sua autoridade até expirar (uma hora na configuração local) ou até o logout. Não enviá-lo a chat ou agente, não salvar em arquivo, variável de ambiente, argumento, captura de tela ou log.
+
+1. Antes, desativar o histórico de qualquer gerenciador de área de transferência e a sincronização dela. Sem essa garantia, não prosseguir.
+2. Usar um terminal do sistema, fora do painel de terminal de um agente e sem gravação de sessão (`script`, `tee`, asciinema ou registro do multiplexador).
+3. No navegador, entrar com a própria conta em [http://127.0.0.1:5173](http://127.0.0.1:5173). Abrir o console das ferramentas de desenvolvedor nessa aba e executar somente o comando abaixo. `copy` envia o valor à área de transferência sem exibi-lo. O histórico do console conserva o comando, não o JWT. Não usar `console.log`, a aba Armazenamento nem a aba Rede para copiar o valor.
+
+```js
+copy(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => /^sb-.+-auth-token$/.test(k)))).access_token)
+```
+
+4. Colar apenas no prompt `Sessão humana (JWT):` do `sat07.py`, com `Ctrl+Shift+V`, e pressionar Enter. Nunca colar no prompt do shell. Se nada for solicitado, não colar.
+5. Logo depois, substituir a área de transferência com `copy('')` no console. A confirmação pede o JWT de novo: repetir os passos 3 e 4 na mesma sessão, sem logout entre a prévia e a confirmação, pois a prova se vincula à sessão.
+6. Ao terminar o ensaio, sair da aplicação para revogar a sessão. Se o JWT aparecer em qualquer tela, arquivo ou mensagem, sair imediatamente e registrar o incidente sem repetir o valor.
+
+Se o navegador não oferecer `copy` no console, parar. Outro meio de entrega exige código e nova decisão.
+
+### Falha, retomada e exclusão
+
+Cada chamada privada consome uma prova curta emitida pelo PostgREST para o resumo do comando. O banco revalida admissão, geração, atividade, papel, permissão e conflitos. Reserva, transferência e publicação são etapas distintas. O cliente confirma o débito antes de POST sem upsert ou GET autenticado na rede local do Storage. A política confere chave, método, sessão e janela. O orçamento é de três débitos por método e chave em dez minutos. A releitura verifica tamanho e hash antes de selar ID e versão. A publicação do domínio, do histórico, da auditoria e do recibo é transacional.
+
+Em interrupção, aguardar até 60 segundos pelo vencimento do débito, repetir a prévia com o mesmo titular e os mesmos bytes e confirmar novamente. Uma chave já presente exige releitura. Estado divergente, colisão ou falta de bytes bloqueiam o fluxo. Não sobrescrever, mesclar ou remover objetos por SQL. Reservas incompletas não expiram automaticamente. Se a retomada for impossível, preservar a reserva e pedir decisão específica para reconciliação ou remoção restrita. A exclusão SAT-06 inventaria os JPEG da pesquisa, lote ou documento, usa o mesmo bloqueio e admite retomada. Se a interface exigir reconciliação física, seguir o [procedimento de exclusão](SAT05B_IMPLEMENTATION.md) somente para o inventário autorizado.

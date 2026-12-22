@@ -38,8 +38,8 @@ async function main() {
     const versions = new Map();
     for (const [bucket, prefix] of scopes) {
       if (research) {
-        assert.ok(["satisfaction-originals", "satisfaction-evidence"].includes(bucket));
-        assert.match(prefix, new RegExp("^" + uuid + (bucket === "satisfaction-originals" ? "[.]pdf$" : "[.]png$")));
+        assert.ok(["satisfaction-originals", "satisfaction-evidence", "satisfaction-history"].includes(bucket));
+        assert.match(prefix, new RegExp("^" + uuid + (bucket === "satisfaction-originals" ? "[.]pdf$" : bucket === "satisfaction-history" ? "[.]jpg$" : "[.]png$")));
       } else {
         assert.ok(["audit-checklist-evidence", "audit-evidence-thumbnails", "action-plan-evidence"].includes(bucket));
         assert.match(prefix, uuidKey);

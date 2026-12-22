@@ -512,6 +512,8 @@ def verify_runtime(project, credentials, technical):
         assert_capacity(project, research, token, pdf)
         from sat06_browser_fixtures import verify_ci_browser
         verify_ci_browser(project, credentials, unit)
+        from sat07_runtime_proof import verify_history
+        verify_history(project, token)
         assert_revocation(project, technical_id, session)
     finally:
         if attachment is not None and attachment.poll() is None:

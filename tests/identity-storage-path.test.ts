@@ -47,7 +47,7 @@ describe("objetos privados SAT-05 no ingresso humano", () => {
   const evidence = `/storage/object/authenticated/satisfaction-evidence/${id}.png`;
 
   it("aceita somente a leitura autenticada da chave canônica", () => {
-    for (const url of [original, evidence]) {
+    for (const url of [original, evidence, `/storage/object/authenticated/satisfaction-history/${id}.jpg`]) {
       expect(storagePath({ method: "GET", url })).toBe(url.slice("/storage".length));
       expect(storagePath({ method: "GET", url, headers: { range: "bytes=0-1" } })).toBeNull();
       for (const method of ["HEAD", "POST", "PUT", "DELETE"]) {
@@ -95,7 +95,7 @@ describe("ingresso de anexos da GG-11", () => {
 });
 
 it("restringe a limpeza SAT-06 à rota de exclusão em lote", () => {
-  for (const bucket of ["satisfaction-originals", "satisfaction-evidence"]) {
+  for (const bucket of ["satisfaction-originals", "satisfaction-evidence", "satisfaction-history"]) {
     const url = "/storage/object/" + bucket;
     expect(storagePath({ method: "DELETE", url })).toBe("/object/" + bucket);
     for (const suffix of ["/", "?prefix=x", "/x.pdf"]) {

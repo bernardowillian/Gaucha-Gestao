@@ -101,6 +101,7 @@ type Contracts = {
   sat06_runtime: { enabled: boolean; unit_active: boolean }[];
   sat06_batches: Batch[];
   sat06_pages: Page[];
+  sat07_documents: { batch_id: string; document_id: string; original_name: string; received_at: string | null }[];
   sat06_page_history: Event[];
   sat06_jobs: Job[];
   sat06_job_history: Event[];

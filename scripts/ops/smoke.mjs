@@ -49,6 +49,7 @@ const buckets = {
   'satisfaction-sat02': [65536, ['application/pdf']],
   'satisfaction-originals': [67108864, ['application/pdf']],
   'satisfaction-evidence': [16777216, ['image/png']],
+  'satisfaction-history': [3145728, ['image/jpeg']],
 };
 const tag = randomBytes(8).toString('hex');
 const email = `infra-${tag}@example.invalid`;

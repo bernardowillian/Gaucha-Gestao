@@ -223,3 +223,58 @@ A fotografia da R06-B antecede a homologação R07. Na mesma pesquisa ainda exis
 - Timer `gg-sat05.timer` ativo e `Linger=yes` comprovam configuração. A retomada após recarga não demonstra boot físico, renovação das duas sessões e processamento após reinício. Conferir esses pontos no próximo boot autorizado conforme o [guia](SAT06_NATIVE_FRONTEND.md#sat-06-r05). Nenhuma falha induzida ou reinicialização neste fechamento.
 
 Esses limites permanecem como riscos operacionais para o mantenedor. A CI do commit documental e a decisão de merge são acompanhadas na [PR #151](https://github.com/bernardowillian/Gaucha-Gestao/pull/151). SAT-07 não iniciada. PROD NO-GO.
+
+## SAT-07 — candidata da PR #160
+
+### Revisão posterior à recuperação no legado
+
+Leitura estática de `aee5f9b` em 22/12/2026, sem escrita no legado. Um formulário de página recuperada não pode receber `review_decision` depois, por isso o validador não foi alterado.
+
+- `backend/app/imports.py`, `decide` (linhas 1034–1044): exige uma `AnswerReading` do formulário e página `recognized`.
+- `backend/app/page_recovery.py` (linha 239): a recuperação só atua em página `geometry` ou `failed`, e não muda esse status.
+- `backend/app/imports.py` (linhas 735–750 e 815–834): páginas em `recovered`, `pending` ou `rescan` com formulário não voltam à fila. A restauração de disposição é recusada em `recovered` e não enfileira página com histórico de recuperação.
+- `backend/app/import_worker.py` (linhas 117–151 e 207–210): a releitura de auditoria só acrescenta tentativa. `AnswerReading` nasce apenas no processamento de página enfileirada.
+- `backend/app/page_recovery.py` (linha 274): formulário de leitura automática não pode ser recuperado depois, o que também exclui a ordem inversa.
+
+A evidência é de código, sem ensaio no legado. Um pacote que contrarie essa regra com votos divergentes continua recusado, pois o validador compara revisão e recuperação com o voto atual.
+
+### Provas de execução acrescentadas
+
+[`sat07_runtime_proof.py`](../../../infra/local/sat07_runtime_proof.py), somente na CI descartável: login SQL sem `SELECT`, `INSERT`, `UPDATE` ou `DELETE` direto; prova e débito emitidos antes da revogação de papel e do logout local, recusados depois; exclusão com JPEG interrompida e retomada; presença física de cada arquivo conferida antes da exclusão e ausência depois.
+
+### CI e DEV pessoal em 22/12/2026
+
+No SHA funcional `71717920c9d084433eac955146310dc29ddecb4f`, os dez checks passaram: [infraestrutura](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/51141243236), com a linha `PASS SAT-07 v1/v2` no log da identidade, e [fundação](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/51141243266). Sem segunda revisão humana.
+
+No checkout `/hd/projetos-empresa/Gaucha-Gestao`, projeto `gaucha-gestao-local`:
+
+- Antes: ledger em 92 (`20261221175935`), sem transação aberta, trabalho não concluído, exclusão pendente ou débito aberto.
+- Aplicado somente o incremento `20261222173424`, em transação única com o ledger, que passou a 93, seguido de recarga do esquema do PostgREST.
+- Banco: login `satisfaction_history_login` desabilitado, sem senha, limite de duas conexões e nenhuma relação alcançável diretamente. Bucket `satisfaction-history` privado, 3 MiB. Zero transferências, provas e objetos históricos. As 15 pesquisas anteriores permaneceram.
+- Identity: `server.mjs` e `storage.mjs` do contêiner idênticos aos do checkout.
+- Kong: arquivo idêntico ao do checkout. A chave JPEG válida chega ao Identity (401) e a inválida é recusada no gateway (404), o que confirma a recarga.
+- Frontend: Vite servido de `apps/web` deste checkout, `/satisfaction` com HTTP 200 e módulos com o bucket histórico.
+- Satisfação: transfer, worker e secondary idênticos ao checkout. No contêiner upload, as cópias de `sat05_transfer.py` e `sat05_worker.py`, que ele não executa, são anteriores. A SAT-07 não altera esses arquivos.
+- Smoke sem escrita: `sat07_ticket` anônimo com HTTP 401 e sem concessão a `anon`.
+
+Não executados no notebook: o importador de ponta a ponta, que exige sessão humana e cria pesquisas persistentes, e `scripts/ops/smoke.mjs`, que deixa uma unidade sintética permanente. Ambos ficam fora deste registro como evidência local. **PENDENTE DE HOMOLOGAÇÃO DO MANTENEDOR. PROD NO-GO.**
+
+### Homologação do mantenedor e correção · 22/12/2026
+
+Em `f42bf62`, o mantenedor **aprovou a v2** e **reprovou a v1** em um ponto: o PDF original ficava inacessível, pois o Lote 1 de Importar PDFs não listava `teste.pdf`.
+
+**Causa.** A tela derivava os documentos das linhas de `sat06_pages`. O PDF da v1 tem zero páginas e um formulário de digitalização sem página. No DEV, a consulta somente de leitura confirmou esses totais.
+
+**Correção em `8bf3f61f55625cf2f0e756fa6dbdb6efa466974f`.** A [migration](../../../supabase/migrations/20261222195118_sat07_documents_without_pages.sql) cria a leitura `sat07_documents`, restrita a documentos sem página, com o executor, a RLS, a sessão e as colunas de `sat06_pages`. É uma função nova exposta a `authenticated`, sem nova permissão, política ou concessão de tabela. Nenhuma leitura anterior entregava o nome desse PDF a quem só consulta. O cartão passa a contar os formulários vinculados e as listas de formulários recuperam o nome do arquivo. Nenhuma página é criada.
+
+**Mesmo caso nas demais telas.**
+
+- Conferência por página e recuperação: continuam restritas a páginas. O documento sem página não aparece, sem alteração.
+- Contagens do lote: zero páginas e zero reconhecidas permanecem corretos.
+- Exclusão por PDF: o inventário no banco encontra um documento, zero páginas, um formulário, oito votos, um arquivo e zero recortes. Sem defeito. Nada foi excluído.
+
+**Verificação.** O teste novo em [`satisfaction-legacy.test.ts`](../../../tests/satisfaction-legacy.test.ts) falha sem a correção. A CI descartável confere a leitura no escopo, vazia fora dele e negada a anônimo. Os dez checks passaram: [infraestrutura](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/51154219028) e [fundação](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/51154218877).
+
+**DEV pessoal.** Sem operação ativa, foi aplicada somente a `20261222195118`. O ledger passou de 93 para 94. Vite servindo os módulos corrigidos, `sat07_documents` anônimo com HTTP 401 e login SQL do importador desabilitado. Sem reimportação, exclusão ou finalização de lote.
+
+**PENDENTE:** o mantenedor confirmar na interface a abertura do `teste.pdf` da v1. **PROD NO-GO.**

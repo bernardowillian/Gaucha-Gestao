@@ -25,19 +25,19 @@ with relevant as (
   union all
   select 'routine',p.oid::regprocedure::text,concat_ws('|',pg_get_userbyid(p.proowner),p.proacl,pg_get_functiondef(p.oid))
   from pg_proc p join pg_namespace n on n.oid=p.pronamespace where p.prokind='f' and (
-    n.nspname like 'satisfaction%' or p.proname like 'sat05_%' or p.proname in (
+    n.nspname like 'satisfaction%' or p.proname like 'sat05_%' or p.proname like 'sat07_%' or p.proname in (
     'sat04_set_research_state','create_profile','confirm_technical_marker','require_technical_marker',
     'is_technical_identity','guard_technical_profile','guard_technical_human_assignment','revoke_bound_technical_session',
     'bound_technical_session_live','identity_request_allowed','identity_application_generation','user_directory'))
   union all
   select 'policy',p.schemaname||'.'||p.tablename||'.'||p.policyname,concat_ws('|',p.permissive,p.roles,p.cmd,p.qual,p.with_check)
-  from pg_policies p where p.schemaname like 'satisfaction%' or p.policyname like 'sat05_%' or p.policyname in (
+  from pg_policies p where p.schemaname like 'satisfaction%' or p.policyname like 'sat05_%' or p.policyname like 'sat07_%' or p.policyname in (
     'identity_objects_admitted','profiles_exclude_technical','technical_profile_classify','technical_profile_classification_read')
   union all
   select 'trigger',tgrelid::regclass::text||'.'||tgname,concat_ws('|',tgenabled,pg_get_triggerdef(oid))
-  from pg_trigger where not tgisinternal and (tgname like 'sat05_%' or tgname like 'guard_technical_%' or tgname='create_core_profile')
+  from pg_trigger where not tgisinternal and (tgname like 'sat05_%' or tgname like 'sat07_%' or tgname like 'guard_technical_%' or tgname='create_core_profile')
   union all
-  select 'bucket',id,concat_ws('|',public,file_size_limit,allowed_mime_types) from storage.buckets where id in ('satisfaction-originals','satisfaction-evidence')
+  select 'bucket',id,concat_ws('|',public,file_size_limit,allowed_mime_types) from storage.buckets where id in ('satisfaction-originals','satisfaction-evidence','satisfaction-history')
   union all
   select 'platform-acl',p.oid::regprocedure::text,concat_ws('|',pg_get_userbyid(p.proowner),p.proacl)
   from pg_proc p where p.pronamespace='pg_catalog'::regnamespace

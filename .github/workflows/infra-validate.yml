@@ -204,7 +204,7 @@ jobs:
           set -euo pipefail
           python -m venv "$RUNNER_TEMP/sat02-venv"
           export SAT02_PYTHON="$RUNNER_TEMP/sat02-venv/bin/python"
-          "$SAT02_PYTHON" -m pip install --require-hashes --only-binary=:all: -r apps/satisfaction/requirements.txt
+          "$SAT02_PYTHON" -m pip install --require-hashes --only-binary=:all: -r apps/satisfaction/requirements.txt -r apps/satisfaction/requirements-sat03.txt -r apps/satisfaction/requirements-sat05.txt
           "$SAT02_PYTHON" -m pip check
           "$SAT02_PYTHON" -B -m unittest discover -s apps/satisfaction
           node tests/integration/sat02.mjs "$GG_IDENTITY_CI_PROJECT"
@@ -223,7 +223,7 @@ jobs:
           docker exec -i "$GG_IDENTITY_CI_PROJECT-db-1" psql -XqAt -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
             < tests/integration/sat05-schema-fingerprint.sql
       - name: Isolamento de rede e jornada sintética SAT-05 no Compose descartável
-        run: python3 -B infra/local/rehearse-sat05-network.py
+        run: "$RUNNER_TEMP/sat02-venv/bin/python -B infra/local/rehearse-sat05-network.py"
       - name: Publicar capturas sintéticas da SAT-06
         if: always()
         uses: actions/upload-artifact@v4
@@ -269,6 +269,6 @@ jobs:
         run: |
           set -euo pipefail
           tests_python="$RUNNER_TEMP/satisfaction-tests/bin/python"
-          "$tests_python" -B -m ruff check satisfaction_domain tests sat05_upload.py sat05_transfer.py sat05_worker.py
-          "$tests_python" -B -m ruff format --check satisfaction_domain tests sat05_upload.py sat05_transfer.py sat05_worker.py
+          "$tests_python" -B -m ruff check satisfaction_domain tests sat05_upload.py sat05_transfer.py sat05_worker.py sat07.py
+          "$tests_python" -B -m ruff format --check satisfaction_domain tests sat05_upload.py sat05_transfer.py sat05_worker.py sat07.py
           "$tests_python" -B -m pytest -W error

@@ -113,7 +113,7 @@ export function Review({ research, batches, reload }: { research: Research; batc
 }
 
 function ObjectPreview({ bucket, objectKey, name, page, show = false }: {
-  show?: boolean; page?: number; bucket: "satisfaction-evidence" | "satisfaction-originals"; objectKey: string; name: string;
+  show?: boolean; page?: number; bucket: "satisfaction-evidence" | "satisfaction-history" | "satisfaction-originals"; objectKey: string; name: string;
 }) {
   const [requested, setRequested] = useState(show);
   const [zoom, setZoom] = useState(false);
@@ -126,7 +126,7 @@ function ObjectPreview({ bucket, objectKey, name, page, show = false }: {
     void (async () => {
       try {
         const response = await fetchPrivateObject(bucket, objectKey, controller.signal);
-        const type = bucket === "satisfaction-evidence" ? "image/png" : "application/pdf";
+        const type = bucket === "satisfaction-history" ? "image/jpeg" : bucket === "satisfaction-evidence" ? "image/png" : "application/pdf";
         if (!response.ok || response.headers.get("content-type")?.split(";")[0] !== type) {
           await response.body?.cancel();
           if (response.status === 401 || response.status === 403) refresh();
@@ -146,7 +146,7 @@ function ObjectPreview({ bucket, objectKey, name, page, show = false }: {
   return <div className="sat-section">
     {!preview && <Notice>Carregando arquivo privado…</Notice>}
     {preview && "error" in preview && <Notice error>Arquivo indisponível para consulta.</Notice>}
-    {preview && "url" in preview && (bucket === "satisfaction-evidence" ?
+    {preview && "url" in preview && (bucket !== "satisfaction-originals" ?
       <><button type="button" onClick={() => setZoom(!zoom)}>{zoom ? "Reduzir" : "Ampliar"}</button><div className="sat-crop"><img className="sat-preview" style={zoom ? {maxWidth:"none",width:"175%",maxHeight:"none"} : undefined} src={preview.url} alt={name}/></div></> :
       <><object className="sat-pdf" data={preview.url + "#page=" + (page ?? 1)} type="application/pdf" aria-label="Página original"/> <a className="button-link" href={preview.url + "#page=" + (page ?? 1)} target="_blank" rel="noopener noreferrer">Abrir PDF original em outra aba</a></>)}
     <div className="actions"><button type="button" onClick={() => setRequested(false)}>Fechar arquivo</button></div>
@@ -175,7 +175,7 @@ export function PageFiles({ research, document, page, focus }: { focus?: string;
       {!visible.length && <p className="muted">Nenhuma evidência disponível nesta página.</p>}
       {focus && !latest && visible.length > 0 && <p>Recorte indisponível. Consulte a imagem da página.</p>}
       <div className="sat-fields">{visible.map(item => <ObjectPreview key={item.id} show={item.id === latest?.id}
-        bucket="satisfaction-evidence" objectKey={item.object_key}
+        bucket={item.object_key.endsWith(".jpg") ? "satisfaction-history" : "satisfaction-evidence"} objectKey={item.object_key}
         name={`${item.kind === "answer" ? indicatorLabel(item.indicator ?? "") : item.kind === "comment" ? "Recorte do comentário" : "Imagem da página"} · ${formatTimestamp(item.recorded_at)}`}/>)}</div>
       <PageButtons previous={cursors.length ? () => setCursors(cursors.slice(0, -1)) : undefined}
         next={items.length === 50 ? () => setCursors([...cursors, items[49].id]) : undefined}/>
