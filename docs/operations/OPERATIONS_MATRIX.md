@@ -107,7 +107,7 @@ Entregar procedimentos testados de start/stop somente em ambiente autorizado, lo
 ## 8. Fontes canônicas
 
 - [infra/README](../../infra/README.md): runbook de **laboratório descartável**. O STAGING persistente C30 usa [runbook próprio de consulta](C30_STAGING_RUNBOOK.md) e [guia de mudança ainda sujeito a validação](C30_STAGING_RELEASE_GUIDE.md).
-- [LOCAL_FOUNDATION](../development/LOCAL_FOUNDATION.md) e [PARALLEL_AGENT_WORKFLOW](../development/PARALLEL_AGENT_WORKFLOW.md): limites em DEV/agentes.
+- [LOCAL_FOUNDATION](../development/LOCAL_FOUNDATION.md) e [AGENTS](../../AGENTS.md): limites em DEV/agentes.
 - [01_DADOS_LIMPOS](../history/planning/01_DADOS_LIMPOS.md): proposta documental de PROD inicial limpo, sem seeds operacionais.
 - [QUALITY_ACCEPTANCE_V1](../modules/audit/QUALITY_ACCEPTANCE_V1.md): gates reais e artefatos de aceite.
 
