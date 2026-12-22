@@ -17,22 +17,99 @@ select private.identity_admit(:'actor',:'sess',1) = 'application' as admitted \g
 insert into satisfaction.researches(unit_id,name,competence) values (:'unit','Pesquisa sintética','2086-07-01') returning id as research \gset
 update satisfaction_control.settings set enabled=true;
 select set_config('request.jwt.claims', json_build_object('sub',:'actor','role','authenticated','session_id',:'sess')::text,true) as claims \gset
+savepoint before_r07;
+insert into satisfaction.batches(research_id,status,expected_sheets) values (:'research','completed',2) returning id as lot \gset
+insert into satisfaction.batches(research_id,status,is_empty) values (:'research','failed',true) returning id as other_lot \gset
+select gen_random_uuid() as pdf \gset
+insert into satisfaction.documents(id,research_id,batch_id,original_name,custody_state,object_key)
+values (:'pdf',:'research',:'lot','Sintético.pdf','online',:'pdf'||'.pdf');
+insert into satisfaction.pages(research_id,batch_id,document_id,page_number,disposition)
+values (:'research',:'lot',:'pdf',1,'reference');
+select set_config('sat06_fixture.research',:'research',true) as r07_research,
+  set_config('sat06_fixture.pdf',:'pdf',true) as r07_pdf \gset
 set local role authenticated;
-select * from public.sat05_begin(:'research',1,:'request') \gset
+select public.sat06_begin_import_delete(:'research','batch',:'other_lot',
+  public.sat06_import_preview(:'research','batch',:'other_lot')->>'preview_version','excluir lote');
+select public.sat06_finish_import_delete(:'research','batch',:'other_lot');
+select public.sat06_finish_import_delete(:'research','batch',:'other_lot');
+do $$
+declare r uuid := current_setting('sat06_fixture.research')::uuid;
+  pdf uuid := current_setting('sat06_fixture.pdf')::uuid;
+  v jsonb := public.sat06_import_preview(r,'document',pdf);
+begin
+  if v#>>'{counts,references}'<>'1' or v->>'last_document'<>'true' then raise exception 'Prévia divergente'; end if;
+  perform public.sat04_create_manual(r,'{}','Sintético');
+  begin
+    perform public.sat06_begin_import_delete(r,'document',pdf,v->>'preview_version','excluir pdf');
+    raise exception 'Prévia obsoleta aceita';
+  exception when sqlstate 'PT409' then null; end;
+  v := public.sat06_import_preview(r,'document',pdf);
+  begin
+    perform public.sat06_begin_import_delete(r,'document',pdf,v->>'preview_version','excluir lote');
+    raise exception 'Frase incorreta aceita';
+  exception when invalid_parameter_value then null; end;
+  perform public.sat06_begin_import_delete(r,'document',pdf,v->>'preview_version','excluir pdf');
+  perform public.sat06_begin_import_delete(r,'document',pdf,v->>'preview_version','excluir pdf');
+  if public.sat06_import_state(r,'document',pdf)->>'reconcile'<>'true' then raise exception 'Ausência sem reconciliação'; end if;
+  begin
+    perform public.sat06_finish_import_delete(r,'document',pdf);
+    raise exception 'Limpeza sem prova física';
+  exception when sqlstate 'PT409' then null; end;
+  begin
+    perform public.sat06_finish_delete(r);
+    raise exception 'Retomada cruzada';
+  exception when sqlstate 'PT409' then null; end;
+  begin
+    perform public.sat06_begin_delete(r,'obsoleta','excluir pesquisa');
+    raise exception 'Exclusão concorrente';
+  exception when sqlstate 'PT409' then null; end;
+  begin
+    perform public.sat04_create_manual(r,'{}');
+    raise exception 'Escrita durante limpeza';
+  exception when sqlstate 'PT409' then null; end;
+end $$;
+reset role;
+select exists(select from satisfaction.documents where id=:'pdf')
+  and not exists(select from satisfaction.batches where id=:'other_lot')
+  and exists(select from satisfaction_control.import_receipts where target_id=:'other_lot')
+  and (select count(*)=2 from core.system_audit_log where entity_id=:'other_lot' and module='satisfaction') as r07_ok \gset
+\if :r07_ok
+\else
+  do $$ begin raise exception 'Isolamento ou recibo divergente'; end $$;
+\endif
+-- Simulação transacional do comprovante do operador. A prova física roda separadamente.
+update satisfaction_control.deletions set verified_at=clock_timestamp() where research_id=:'research';
+set local role authenticated;
+select public.sat06_finish_import_delete(:'research','document',:'pdf');
+select public.sat06_finish_import_delete(:'research','document',:'pdf');
+reset role;
+select exists(select from satisfaction.batches where id=:'lot' and is_empty and status='failed' and expected_sheets=2)
+  and exists(select from satisfaction.forms where research_id=:'research' and document_id is null)
+  and not exists(select from satisfaction.documents where id=:'pdf')
+  and exists(select from satisfaction_control.import_receipts where target_id=:'pdf') as r07_empty \gset
+\if :r07_empty
+\else
+  do $$ begin raise exception 'Último PDF ou formulário manual divergente'; end $$;
+\endif
+rollback to before_r07;
+set local role authenticated;
+select * from public.sat05_begin(:'research',1,:'request',null,null,
+  '{"expected_sheets":96,"batch_name":"Lote Único","reference_pages":{"1":[3],"2":[1]}}') \gset
 \if :body_started
 \else
   do $$ begin raise exception 'Transição SAT-05 divergente'; end $$;
 \endif
-select not body_started as repeat_no_body from public.sat05_begin(:'research',1,:'request') \gset
+select not body_started as repeat_no_body from public.sat05_begin(:'research',1,:'request',null,null,
+  '{"expected_sheets":96,"batch_name":"Lote Único","reference_pages":{"1":[3],"2":[1]}}') \gset
 \if :repeat_no_body
 \else
   do $$ begin raise exception 'Transição SAT-05 divergente'; end $$;
 \endif
 reset role;
 set session authorization satisfaction_ingest_login;
-select satisfaction_ingest.seal_validated_file(:'operation_id',1,3,2,decode(repeat('ab',32),'hex'),'Pesquisa de satisfação.pdf') as file \gset
+select satisfaction_ingest.seal_validated_file(:'operation_id',1,3,3,decode(repeat('ab',32),'hex'),'Pesquisa de satisfação.pdf') as file \gset
 select satisfaction_ingest.seal_validated_file(:'operation_id',2,3,1,decode(repeat('ab',32),'hex'),'Arquivo duplicado.pdf') as duplicate_file \gset
-select satisfaction_ingest.seal_validated_file(:'operation_id',1,3,2,decode(repeat('ab',32),'hex'),'Pesquisa de satisfação.pdf') = :'file' as same_seal \gset
+select satisfaction_ingest.seal_validated_file(:'operation_id',1,3,3,decode(repeat('ab',32),'hex'),'Pesquisa de satisfação.pdf') = :'file' as same_seal \gset
 \if :same_seal
 \else
   do $$ begin raise exception 'Selo idempotente trocou a identidade do arquivo'; end $$;
@@ -41,13 +118,13 @@ select set_config('sat05_fixture.operation', :'operation_id', true) as operation
 do $$ begin
   begin
     perform satisfaction_ingest.seal_validated_file(current_setting('sat05_fixture.operation')::uuid,
-      1,3,2,decode(repeat('ab',32),'hex'),'Outro nome.pdf');
+      1,3,3,decode(repeat('ab',32),'hex'),'Outro nome.pdf');
     raise exception 'Selo aceitou troca de nome';
   exception when invalid_parameter_value then null;
   end;
   begin
     perform satisfaction_ingest.seal_validated_file(current_setting('sat05_fixture.operation')::uuid,
-      1,3,2,decode(repeat('ab',32),'hex'),'../Outro nome.pdf');
+      1,3,3,decode(repeat('ab',32),'hex'),'../Outro nome.pdf');
     raise exception 'Selo aceitou componente de caminho';
   exception when invalid_parameter_value then null;
   end;
@@ -143,13 +220,86 @@ select public.sat05_confirm(:'operation_id',:'file') = :'file'::uuid as confirme
 \endif
 reset role;
 select (select count(*) from satisfaction_control.jobs where document_id = :'file') = 1
-  and (select count(*) from satisfaction.pages where document_id = :'file') = 2
+  and (select count(*) from satisfaction.pages where document_id = :'file') = 3
+  and (select disposition='reference' from satisfaction.pages where document_id=:'file' and page_number=3)
+  and (select name='Lote Único' and expected_sheets=96 from satisfaction.batches where research_id=:'research')
   and (select original_name = 'Pesquisa de satisfação.pdf' and object_key = :'file' || '.pdf'
        from satisfaction.documents where id = :'file') as one_job \gset
 \if :one_job
 \else
   do $$ begin raise exception 'Fila e páginas divergentes'; end $$;
 \endif
+-- SAT-06-R05. Não remova objetos via SQL. A prova HTTP cobre o caminho físico.
+savepoint before_r05;
+set local role authenticated;
+select set_config('sat06_fixture.research',:'research',true) as r05_research \gset
+select set_config('sat06_fixture.ingress',:'file',true) as r07_ingress,
+  set_config('sat06_fixture.request',:'request',true) as r05_request \gset
+do $$
+declare r uuid := current_setting('sat06_fixture.research')::uuid;
+begin
+  begin
+    perform public.sat05_begin(r,1,current_setting('sat06_fixture.request')::uuid);
+    raise exception 'Aceitou reuso sem os metadados';
+  exception when sqlstate 'PT409' then null; end;
+  if not (public.sat06_import_preview(r,'document',current_setting('sat06_fixture.ingress')::uuid)->>'processing')::boolean
+    then raise exception 'Exclusão do PDF ignorou ingresso ativo'; end if;
+  if not (public.sat06_delete_preview(r)->>'processing')::boolean then raise exception 'Ingresso ativo ignorado'; end if;
+  begin
+    perform public.sat06_begin_delete(r,public.sat06_delete_preview(r)->>'preview_version','excluir pesquisa');
+    raise exception 'Permitiu excluir durante o ingresso';
+  exception when sqlstate 'PT409' then null; end;
+end $$;
+select public.sat05_confirm(:'operation_id',null) as closed \gset
+do $$
+declare r uuid := current_setting('sat06_fixture.research')::uuid;
+  old_version text := public.sat06_delete_preview(r)->>'preview_version';
+begin
+  perform public.sat04_create_manual(r,'{}','Sintético');
+  begin
+    perform public.sat06_begin_delete(r,old_version,'excluir pesquisa');
+    raise exception 'Prévia obsoleta aceita';
+  exception when sqlstate 'PT409' then null; end;
+  begin
+    perform public.sat06_begin_delete(r,public.sat06_delete_preview(r)->>'preview_version','excluir');
+    raise exception 'Frase incorreta aceita';
+  exception when invalid_parameter_value then null; end;
+  perform public.sat06_begin_delete(r,public.sat06_delete_preview(r)->>'preview_version','excluir pesquisa');
+  begin
+    perform public.sat04_create_manual(r,'{}');
+    raise exception 'Pesquisa congelada aceitou alteração';
+  exception when sqlstate 'PT409' then null; end;
+  begin
+    perform public.sat06_finish_delete(r);
+    raise exception 'Finalizou com arquivo presente';
+  exception when sqlstate 'PT409' then null; end;
+  if public.sat06_delete_state(r)->>'pending_files'<>'1' then raise exception 'Inventário divergente'; end if;
+end $$;
+set local storage.operation='storage.object.delete_many';
+select count(*)=1 as removable from storage.objects where bucket_id='satisfaction-originals' and name=:'object_key' \gset
+\if :removable
+\else
+  do $$ begin raise exception 'RLS não reconheceu a instância congelada'; end $$;
+\endif
+reset role;
+insert into satisfaction.researches(unit_id,name,competence) values (:'unit','Segunda sintética','2086-08-01') returning id as second_id \gset
+set local role authenticated;
+select public.sat04_create_manual(:'second_id','{}','Outro sintético') as manual \gset
+select public.sat04_set_research_state(:'second_id',1,true,true) as closed_version \gset
+select public.sat06_begin_delete(:'second_id',public.sat06_delete_preview(:'second_id')->>'preview_version','excluir pesquisa');
+select public.sat06_finish_delete(:'second_id');
+select public.sat06_finish_delete(:'second_id');
+reset role;
+select not exists(select from satisfaction.researches where id=:'second_id')
+  and exists(select from satisfaction.document_fingerprints where document_id=:'file')
+  and exists(select from satisfaction_control.deletions where research_id=:'second_id' and completed_by=:'actor')
+  and (select count(*)=2 from core.system_audit_log where entity_id=:'second_id' and module='satisfaction') as r05_ok \gset
+\if :r05_ok
+\else
+  do $$ begin raise exception 'Exclusão, isolamento ou auditoria divergentes'; end $$;
+\endif
+rollback to before_r05;
+\echo PASS SAT-06-R05: metadados, prévia, congelamento, remoção pendente, isolamento e recibo.
 select gen_random_uuid() as technical, gen_random_uuid() as technical_session,
   'satisfaction_consumer_' || left(replace(gen_random_uuid()::text, '-', ''), 16) as worker \gset
 insert into private.technical_provision_intents(user_id) values (:'technical');
@@ -244,6 +394,7 @@ select jsonb_build_object(
     'raster_sha256',repeat('cd',32),'comment_status','none','rows',
     (select jsonb_agg(jsonb_build_object('indicator',code,'state','blank','confirmed','[]'::jsonb) order by ordinal)
       from satisfaction.indicators)),
+    jsonb_build_object('page',3,'status','geometry','algorithm','omr-2.5.0-hibrido-rc.2','reason','columns'),
     jsonb_build_object('page',2,'status','geometry','algorithm','omr-2.5.0-hibrido-rc.2','reason','columns')),
   'evidence','[]'::jsonb
 ) as synthetic_result \gset
@@ -263,6 +414,87 @@ select count(*) = 8 as atomic_answers from satisfaction.forms f join satisfactio
   do $$ begin raise exception 'Promoção parcial das respostas'; end $$;
 \endif
 set constraints all deferred;
+-- SAT-06-R06-B: falha na última escrita deve reverter inclusive a transcrição.
+savepoint before_recovery;
+select set_config('sat06_fixture.research',:'research',true) as fixture_research \gset
+select set_config('sat06_fixture.file',:'file',true) as fixture_file,
+  set_config('sat06_fixture.payload',jsonb_build_object('comment','transcribe','text','Texto sintético',
+    'comment_version',0,'marks',jsonb_object_agg(code,case when ordinal=1 then '[]'::jsonb
+      else '["insatisfeito","satisfeito"]'::jsonb end))::text,true) as fixture_payload
+  from satisfaction.indicators \gset
+savepoint without_scope;
+delete from core.user_role_assignments where user_id=:'actor' and unit_id=:'unit';
+set local role authenticated;
+do $$ begin
+  perform public.sat05_decide_page(current_setting('sat06_fixture.file')::uuid,2,0,gen_random_uuid(),'save',
+    null,current_setting('sat06_fixture.payload')::jsonb);
+  raise exception 'Recuperação sem escopo aceita';
+exception when insufficient_privilege then null;
+end $$;
+rollback to without_scope;
+create function pg_temp.reject_decision() returns trigger language plpgsql as $$
+begin raise exception 'Falha sintética' using errcode='P0606'; end $$;
+create trigger reject_decision before insert on satisfaction.page_decisions
+  for each row execute function pg_temp.reject_decision();
+set local role authenticated;
+do $$ begin
+  perform public.sat05_decide_page(current_setting('sat06_fixture.file')::uuid,2,0,gen_random_uuid(),'save',
+    null,current_setting('sat06_fixture.payload')::jsonb);
+  raise exception 'Falha final não exercitada';
+exception when sqlstate 'P0606' then null;
+end $$;
+reset role;
+do $$ begin
+  if exists(select from satisfaction.forms where document_id=current_setting('sat06_fixture.file')::uuid and page_number=2)
+    or exists(select from satisfaction.pages where document_id=current_setting('sat06_fixture.file')::uuid
+      and page_number=2 and recovery_version<>0) then raise exception 'Recuperação parcial'; end if;
+end $$;
+drop trigger reject_decision on satisfaction.page_decisions;
+set local role authenticated;
+do $$
+declare
+  doc uuid := current_setting('sat06_fixture.file')::uuid;
+  payload jsonb := current_setting('sat06_fixture.payload')::jsonb;
+  req uuid := gen_random_uuid();
+  r uuid := current_setting('sat06_fixture.research')::uuid;
+  f jsonb;
+  totals jsonb;
+begin
+  for i in 1..2 loop
+    if public.sat05_decide_page(doc,2,0,req,'save',null,payload)<>1 then raise exception 'Repetição divergente'; end if;
+  end loop;
+  begin
+    perform public.sat05_decide_page(doc,2,0,req,'save',null,payload||'{"text":"Outro"}');
+    raise exception 'Repetição divergente aceita';
+  exception when sqlstate 'PT409' then null; end;
+  begin
+    perform public.sat05_decide_page(doc,2,0,gen_random_uuid(),'save',null,payload);
+    raise exception 'Versão obsoleta aceita';
+  exception when sqlstate 'PT409' then null; end;
+  select public.sat04_form(form_id) into strict f from public.sat06_pages(r,null,doc,2) where received_at is not null;
+  totals := public.sat04_dashboard(p_research=>r);
+  if not exists(select from public.sat06_batches(r) where received_at is not null) then raise exception 'Lote sem data'; end if;
+  if (f->>'body') is distinct from 'Texto sintético' or jsonb_array_length(f->'comment_history')<>1
+    or (select count(*) from jsonb_array_elements(f->'answers') a where a->>'final_option'='satisfeito')<>7
+    or (select count(*) from jsonb_array_elements(f->'answers') a where a->>'state'='blank')<>1
+    or (totals->>'recovered')::int is distinct from 1 or (totals->>'forms')::int is distinct from 2
+    or (totals->>'comments_registered')::int is distinct from 1 then raise exception 'Totais divergentes'; end if;
+  begin
+    perform public.sat05_decide_page(doc,2,1,gen_random_uuid(),'save',null,payload,
+      f#>'{page_history,0,details,answer_versions}');
+    raise exception 'Comentário obsoleto aceito';
+  exception when sqlstate 'PT409' then null; end;
+  perform public.sat05_decide_page(doc,2,1,gen_random_uuid(),'undo','Teste sintético');
+  if public.sat04_form((f->>'id')::uuid)->>'body' is not null then raise exception 'Comentário residual'; end if;
+  perform public.sat05_decide_page(doc,2,2,gen_random_uuid(),'save',null,
+    payload||'{"comment":"later","text":null,"comment_version":2}',
+    public.sat04_form((f->>'id')::uuid)#>'{page_history,1,details,answer_versions}');
+  if public.sat04_form((f->>'id')::uuid)->>'comment_state' is distinct from 'pending' then
+    raise exception 'Pendência perdida'; end if;
+end $$;
+reset role;
+rollback to before_recovery;
+\echo PASS SAT-06-R06-B: atomicidade, idempotência, conflitos, comentário, marcas e totais.
 select gen_random_uuid() as recover,gen_random_uuid() as undo,
   jsonb_object_agg(code,jsonb_build_object('state','valid','option','satisfeito')) as recovered_answers
   from satisfaction.indicators \gset

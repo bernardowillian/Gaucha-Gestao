@@ -339,6 +339,10 @@ Cada módulo incluído no piloto deve ter uma pequena matriz de **fluxos felizes
 
 ---
 
+**Regra transversal aprovada pelo mantenedor em 16/12/2026.** Nenhum módulo novo ou ampliado está concluído sem cobertura global das capacidades operacionais no Platform Administrator. A revisão da PR deve demonstrar os vínculos explícitos, o [teste do catálogo](../../tests/database.test.ts), operação multiunidade e delegação pelo Core. [Critérios de aceite](../architecture/FOUNDATION_GATES.md) · [ADR-005](../decisions/ADR-005-core-authorization.md)
+
+A SAT-05B integrou a fundação da Pesquisa de Satisfação após aceite sintético no notebook. A primeira interface SAT-06 foi rejeitada em 17/12/2026; as correções posteriores também foram reprovadas e a [R03](../modules/satisfaction/SAT06_PARIDADE.md) incorporou o frontend original após essas reprovações. A R03 aguarda nova homologação de paridade; há apenas aceite visual parcial em `1d088c5` para a tela inicial, restrito ao ajuste de cabeçalho/“Nova unidade”/“Pendências” e não extensivo à SAT-06 completa. A SAT-09 conserva a prova de processamento integral de 1.000 páginas e de carga concorrente sustentada. [Continuidade da Pesquisa de Satisfação](../modules/satisfaction/SAT06_NATIVE_FRONTEND.md) · [Roadmap central do módulo](../modules/satisfaction/ROADMAP.md).
+
 ## 8. Matriz de testes críticos (mínimo sugerido)
 
 | Área | Caso positivo | Caso negativo / falha | Evidência necessária |

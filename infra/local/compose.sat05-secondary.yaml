@@ -1,0 +1,26 @@
+# Exclusivo do DEV pessoal. Compartilha apenas a origem de rede admitida pelo HBA.
+services:
+  satisfaction-secondary:
+    profiles: [sat05]
+    image: gaucha-gestao-local-satisfaction-worker
+    network_mode: service:satisfaction-worker
+    user: "${SAT05_RUNTIME_UID:-1000}:${SAT05_RUNTIME_GID:-1000}"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 24
+    cpus: 1.0
+    mem_limit: 1g
+    logging: {driver: none}
+    stdin_open: true
+    command: [python, -m, sat05_worker]
+    environment:
+      SAT05_CONSUMER_ROLE: satisfaction_consumer_secondary
+    secrets:
+      - source: sat05_worker_password_secondary
+        target: sat05_worker_password
+    tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=96m,mode=1777']
+secrets:
+  sat05_worker_password_secondary:
+    file: "${SAT05_SECONDARY_PASSWORD_FILE:?caminho privado da senha SQL do segundo consumidor}"

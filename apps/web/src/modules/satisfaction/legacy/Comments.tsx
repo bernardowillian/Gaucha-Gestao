@@ -1,0 +1,289 @@
+import { FormIdentification, type FormNumbering } from './FormIdentification'
+import { PrivateCrop } from './PrivateMedia'
+import { PdfPageViewer, usePageView } from './PdfPageViewer'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { MessageSquareText } from 'lucide-react'
+import { batchLabel, errorMessage, periodLabel, request } from './api'
+import { CampaignSelect } from './CampaignSelect'
+import { CompetenceSelect } from './CompetenceSelect'
+import { formatNumber, formatTimestamp } from './format'
+import { loadBatches } from './Imports'
+import { useQueueViewport } from './useQueueViewport'
+import { UnitSelect } from './UnitSelect'
+import { EmptyState, ErrorState, PageHeading, useResource } from './ui'
+
+const states = { pending: 'Aguardando transcrição', transcribed: 'Transcrito', dismissed: 'Falso positivo' } as const
+type State = keyof typeof states
+type Origin = {
+  survey_id: string; numbering: FormNumbering; unit: string; unit_id: string; campaign: string; competence: string; batch_id: string | null
+  batch_number: number | null; batch_name: string | null
+  document_id: string | null; file: string | null; page: number | null; source: 'manual' | 'imported'
+  created_at: string | null
+}
+const decisionStates = { ...states, removed: 'Comentário removido' }
+type Decision = { state: keyof typeof decisionStates; text: string | null }
+type Item = Origin & Decision & { detected: boolean }
+type Details = Decision & { version: number;
+  evidence: string | null; detected: boolean; updated_at: string | null; registered_at: string | null
+  history: (Decision & { at: string })[]
+}
+type Page<T> = { items: T[]; more: boolean }
+type Queue = Page<Item> & { totals: Record<State | 'detected', number> }
+
+function OriginLabel({ item }: { item: Origin }) {
+  return <div className="comment-origin">
+    <FormIdentification id={item.survey_id} numbering={item.numbering} />
+    <span>{item.unit}</span>
+    <span>{item.campaign} · {periodLabel(item.competence)} · {item.batch_number === null ? 'Cadastro manual' : batchLabel({ number: item.batch_number, name: item.batch_name })}</span>
+    {item.file && <span>{item.file} · Página {item.page}</span>}
+    {item.created_at && <span>{formatTimestamp(item.created_at)}</span>}
+  </div>
+}
+
+function CommentEditor({ view, item, details, busy, setBusy, input, onSaved, onPrevious, onNext }: {
+  view: ReturnType<typeof usePageView>
+  item: Origin; details: Details; busy: boolean; setBusy: (busy: boolean) => void; input: RefObject<HTMLTextAreaElement | null>; onSaved: (next: boolean, decision: Decision) => void
+  onPrevious?: () => void; onNext?: () => void
+}) {
+  const [text, setText] = useState(details.text ?? '')
+  const [error, setError] = useState('')
+  const pageRoute = `/comments/${item.survey_id}`
+
+  async function save(state: 'transcribed' | 'dismissed', next = false) {
+    if (busy || (state === 'transcribed' && !text.trim())) return
+    setBusy(true)
+    setError('')
+    try {
+      const saved = await request<Decision>(pageRoute, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          state, text: state === 'transcribed' ? text.trim() : null,
+          version: details.version,
+        }),
+      })
+      onSaved(next, saved)
+    } catch (failure) {
+      setError(errorMessage(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const submitter = (event.nativeEvent as SubmitEvent).submitter
+    if (!text.trim()) {
+      setError('Informe a transcrição.')
+      input.current?.focus({ preventScroll: true })
+      return
+    }
+    void save('transcribed', submitter?.getAttribute('value') === 'next')
+  }
+
+  return <section className="panel import-panel" aria-label="Transcrição">
+    <header className="panel-heading"><div><h2>{details.state === 'pending' ? 'Transcrever comentário' : 'Editar comentário'}</h2>
+      <OriginLabel item={item} />
+      {details.registered_at && <p>Comentário registrado em {formatTimestamp(details.registered_at)}</p>}
+      {details.updated_at && details.updated_at !== details.registered_at &&
+        <p>Última edição em {formatTimestamp(details.updated_at)}</p>}
+    </div><span className="status">{decisionStates[details.state]}</span></header>
+    {item.document_id && item.page && <PdfPageViewer view={view} document={item.document_id} page={item.page} transcription />}
+    {details.evidence && <details className="comment-crop" open>
+      <summary>Recorte do comentário</summary>
+      <PrivateCrop key={details.evidence} id={details.evidence} selector="comment" alt="Recorte original da área manuscrita" />
+    </details>}
+    <form className="comment-form" onSubmit={submit} noValidate>
+      <label>Transcrição<textarea ref={input} value={text} rows={5} maxLength={8000} required disabled={busy}
+        onChange={event => setText(event.target.value)} /></label>
+      <div className="form-actions comment-actions">
+        <button className="button button-primary" disabled={busy || !text.trim()}>Salvar</button>
+        <button className="button button-secondary" value="next" disabled={busy || !text.trim() || !onNext}>Salvar e próximo</button>
+        {details.detected && details.state !== 'dismissed' && <button type="button" className="button button-secondary"
+          disabled={busy} onClick={() => void save('dismissed')}>Não é um comentário</button>}
+        <button type="button" className="button button-secondary" disabled={busy || !onPrevious} onClick={onPrevious}>Anterior</button>
+        <button type="button" className="button button-secondary" disabled={busy || !onNext} onClick={onNext}>Pular</button>
+      </div>
+      {error && <div className="queue-feedback"><span role="alert">{error}</span></div>}
+    </form>
+    {!!details.history.length && <details>
+      <summary>Histórico de transcrições</summary>
+      <ul className="page-details">{details.history.map((entry, index) => <li key={index}>
+        <strong>{formatTimestamp(entry.at)} · {decisionStates[entry.state]}</strong>
+        {entry.text && <p className="comment-text">{entry.text}</p>}
+      </li>)}</ul>
+    </details>}
+  </section>
+}
+
+export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '', initialPending = false,
+  initialCampaign = '', fixedCampaign }: {
+  initialBatch?: string; initialUnit?: string; initialMonth?: string; initialPending?: boolean
+  initialCampaign?: string; fixedCampaign?: string
+}) {
+  const view = usePageView()
+  const [lookup, setLookup] = useState(false)
+  const [selectedCampaign, setCampaign] = useState(initialCampaign)
+  const campaign = fixedCampaign ?? selectedCampaign
+  const [unit, setUnit] = useState(initialUnit)
+  const [month, setMonth] = useState(initialMonth)
+  const [batch, setBatch] = useState(initialBatch)
+  const [state, setState] = useState(initialPending ? 'pending' : '')
+  const [file, setFile] = useState('')
+  const [page, setPage] = useState('')
+  const [position, setPosition] = useState(0)
+  const [chosen, setChosen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const offset = Math.floor(position / 30) * 30
+  const input = useRef<HTMLTextAreaElement>(null)
+  const focusNext = useRef<string | undefined>(undefined)
+  const [message, setMessage] = useState('')
+  const batches = useResource('comments-batches', loadBatches)
+  const query = new URLSearchParams()
+  if (campaign) query.set('campaign_id', campaign)
+  if (unit) query.set('unit_id', unit)
+  if (month) query.set('competence', `${month}-01`)
+  if (batch === 'manual') query.set('manual_only', 'true')
+  else if (batch) query.set('batch_id', batch)
+  if (lookup) {
+    if (file.trim()) query.set('file', file.trim())
+    if (Number(page) >= 1 && Number.isInteger(Number(page))) query.set('page', page)
+  } else {
+    if (state) query.set('state', state)
+  }
+  const endpoint = lookup ? '/surveys' : '/imports/comments'
+  const scope = `${endpoint}?${query}`
+  query.set('offset', String(offset))
+  const path = `${endpoint}?${query}`
+  const load = useCallback((signal: AbortSignal) => request<Queue | Page<Origin>>(path, { signal }), [path])
+  const results = useResource(path, load, scope)
+  const visibleOffset = Number(new URLSearchParams(results.dataKey?.split('?')[1]).get('offset'))
+  const items = results.data?.items ?? []
+  const totals = results.data && 'totals' in results.data ? results.data.totals : undefined
+  const current = Math.max(0, Math.min(position - visibleOffset, items.length - 1))
+  const selected = !lookup || chosen ? items[current] : undefined
+  const hasNext = current + 1 < items.length || !!results.data?.more
+  const hasPrevious = current > 0 || offset > 0
+  const detailPath = selected ? `/comments/${selected.survey_id}` : ''
+  const loadDetail = useCallback((signal: AbortSignal) =>
+    detailPath ? request<Details>(detailPath, { signal }) : Promise.resolve(undefined), [detailPath])
+  const details = useResource(detailPath, loadDetail, detailPath)
+  const viewport = useQueueViewport(selected && String(selected.survey_id),
+    results.refreshing || (!!selected && details.refreshing))
+
+  useEffect(() => {
+    if (!results.refreshing && results.data && !items.length && offset) setPosition(offset - 1)
+  }, [results.data, results.refreshing, items.length, offset])
+
+  useLayoutEffect(() => {
+    if (!busy && !results.refreshing && details.data && selected &&
+      focusNext.current !== undefined && focusNext.current !== selected.survey_id) {
+      input.current?.focus({ preventScroll: true })
+      input.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+      focusNext.current = undefined
+    }
+    if (!results.refreshing && !selected) focusNext.current = undefined
+  }, [selected, busy, results.refreshing, details.data])
+
+  function resetList() {
+    viewport.reset()
+    setPosition(0); setChosen(false); setMessage('')
+    focusNext.current = undefined
+  }
+
+  function select(position: number, chosen = true) {
+    viewport.preserve()
+    setPosition(position)
+    setChosen(chosen)
+    setMessage('')
+    focusNext.current = undefined
+  }
+
+  function saved(next: boolean, decision: Decision) {
+    if (!selected) return
+    viewport.preserve()
+    const remains = lookup || !state || state === decision.state
+    const advance = next && hasNext
+    if (advance) focusNext.current = selected.survey_id
+    setPosition(offset + current + (advance && remains ? 1 : 0))
+    details.reload()
+    results.reload()
+    setMessage(decision.state === 'dismissed' ? 'Falso positivo registrado.' : 'Comentário salvo.')
+  }
+
+  const working = busy || results.refreshing
+
+  return <>
+    <PageHeading title="Comentários" description={lookup
+      ? 'Localize o formulário para registrar ou editar seu comentário.'
+      : 'Confira a página original e transcreva ou edite os comentários.'}
+      actions={<button className="button button-primary" type="button" disabled={busy} onClick={() => {
+        setLookup(!lookup); resetList()
+      }}>{lookup ? 'Voltar à central' : 'Vincular a um formulário'}</button>} />
+    <fieldset className="panel import-panel import-fields comment-filters" aria-label="Filtros dos comentários" disabled={busy}>
+      {!fixedCampaign && <>
+      <UnitSelect value={unit} onChange={value => { setUnit(value); setBatch(''); setCampaign(''); resetList() }} />
+      <CompetenceSelect value={month} onChange={value => { setMonth(value); setBatch(''); setCampaign(''); resetList() }} />
+      <CampaignSelect value={campaign} unit={unit} month={month}
+        onChange={value => { setCampaign(value); setBatch(''); resetList() }} />
+      </>}
+      <label>Lote<select value={batch} onChange={event => { setBatch(event.target.value); resetList() }}>
+        <option value="">Todos os lotes</option>
+        {fixedCampaign && <option value="manual">Cadastros manuais</option>}
+        {batch && batch !== 'manual' && !batches.data?.some(item => String(item.id) === batch) && <option value={batch}>Lote selecionado</option>}
+        {batches.data?.filter(item => (!campaign || String(item.campaign_id) === campaign) && (!unit || String(item.unit_id) === unit) &&
+          (!month || item.competence.startsWith(month))).map(item =>
+          <option key={item.id} value={item.id}>{batchLabel(item)} · {item.unit}</option>)}
+      </select></label>
+      {lookup ? <>
+        <label>Arquivo<input type="search" value={file} maxLength={255}
+          onChange={event => { setFile(event.target.value); resetList() }} /></label>
+        <label>Página<input type="number" min="1" step="1" value={page}
+          onChange={event => { setPage(event.target.value); resetList() }} /></label>
+      </> : <>
+        <label>Estado da transcrição<select value={state} onChange={event => { setState(event.target.value); resetList() }}>
+          <option value="">Todos os estados</option>
+          {Object.entries(states).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+        </select></label>
+      </>}
+    </fieldset>
+    {totals && <dl className="panel import-counts comment-totals" aria-label="Resumo dos comentários">
+      {Object.entries({ 'Possíveis detectados': totals.detected, 'Aguardando transcrição': totals.pending,
+        'Transcritos': totals.transcribed, 'Falsos positivos': totals.dismissed }).map(([label, value]) =>
+        <div key={label}><dt>{label}</dt><dd>{formatNumber(value)}</dd></div>)}
+    </dl>}
+    <p className="registry-hint queue-feedback" role="status">{message}</p>
+    {batches.error && <ErrorState message={batches.error} retry={batches.reload} />}
+    {results.error && <ErrorState message={results.error} retry={results.reload} />}
+    {!results.error && !results.data && <p className="loading" role="status">Carregando…</p>}
+    <div ref={viewport.workspace} className="queue-workspace">
+      {results.data && !items.length && <section className="panel">
+        <EmptyState icon={MessageSquareText} title={lookup ? 'Nenhum formulário encontrado' : 'Nenhum comentário encontrado'} />
+      </section>}
+      {!!items.length && <div className="comment-grid">
+        <section className="panel import-panel" aria-label={lookup ? 'Formulários encontrados' : 'Fila de comentários'}>
+          <ul className="comment-list" ref={viewport.list}>{items.map((item, index) => <li key={item.survey_id}>
+            <button type="button" aria-pressed={item.survey_id === selected?.survey_id}
+              disabled={working} onClick={() => select(offset + index)}>
+              <OriginLabel item={item} />
+              {'state' in item && <span className="status">{decisionStates[(item as Item).state]}</span>}
+            </button>
+          </li>)}</ul>
+          {(offset > 0 || results.data?.more) && <div className="form-actions">
+            <button className="button button-secondary" disabled={working || !offset}
+              onClick={() => select(offset - 30, !lookup)}>Página anterior</button>
+            <button className="button button-secondary" disabled={working || !results.data?.more}
+              onClick={() => select(offset + 30, !lookup)}>Próxima página</button>
+          </div>}
+        </section>
+        {selected && <div className="comment-editor-slot">
+          {details.error && <ErrorState message={details.error} retry={details.reload} />}
+          {!details.error && !details.data && <p className="panel loading" role="status">Carregando transcrição…</p>}
+          {details.data && <CommentEditor view={view} key={selected.survey_id} item={selected} details={details.data}
+            input={input} busy={working || details.refreshing} setBusy={setBusy} onSaved={saved}
+            onPrevious={hasPrevious ? () => select(offset + current - 1) : undefined}
+            onNext={hasNext ? () => select(offset + current + 1) : undefined} />}
+        </div>}
+      </div>}
+    </div>
+  </>
+}

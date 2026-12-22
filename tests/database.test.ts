@@ -53,6 +53,56 @@ afterAll(async () => {
   await db?.close();
 });
 describe("PostgreSQL Core migration and RLS", { concurrent: false }, () => {
+  it("exige cobertura global efetiva do catálogo humano em todo módulo, inclusive papéis sem sufixo Manager", async () => {
+    await db.exec("reset role");
+    // Só as duas chaves experimentais da SAT-02 ficam fora da autoridade humana de produto.
+    // Contas técnicas e operadores privados não pertencem a core.permissions.
+    const catalog = await db.query<{ key: string }>(
+      "select key from core.permissions where active order by key",
+    );
+    const probes = ["satisfaction.probe.read", "satisfaction.probe.update"];
+    const operational = catalog.rows.map(row => row.key).filter(key => !probes.includes(key));
+    expect(operational.length).toBeGreaterThan(0);
+    expect((await db.query(`select r.key, rp.permission_key from core.roles r
+      join core.role_permissions rp on rp.role_id=r.id
+      where r.system and rp.permission_key = any($1::text[])`, [probes])).rows).toEqual([]);
+    await login(ids.admin);
+    const effective = await db.query<{ permission: string }>(
+      `select permission from core.my_access() where scope_type='global'
+        and unit_id is null and sector_id is null order by permission`,
+    );
+    expect(effective.rows.map(row => row.permission)).toEqual(operational);
+    for (const permission of operational) {
+      expect(await check(permission, ids.a), permission).toBe(true);
+      expect(await check(permission, ids.b, ids.s), permission).toBe(true);
+    }
+  });
+
+  it("delega e revoga Satisfação pelo Core sem transferir permissões de prova", async () => {
+    await login(ids.admin);
+    await db.exec("begin");
+    try {
+      for (const role of ["satisfaction_manager", "satisfaction_viewer"]) {
+        const grant = await db.query<{ id: string }>(`
+          insert into core.user_role_assignments(user_id, role_id, scope_type, unit_id)
+          select $1, id, 'unit', $2 from core.roles where key=$3 returning id
+        `, [ids.empty, ids.a, role]);
+        await login(ids.empty);
+        expect(await check("satisfaction.research.read", ids.a)).toBe(true);
+        expect(await check("satisfaction.research.manage", ids.a)).toBe(role === "satisfaction_manager");
+        expect(await check("satisfaction.research.read", ids.b)).toBe(false);
+        expect(await check("satisfaction.probe.read", ids.a)).toBe(false);
+        await login(ids.admin);
+        await db.query("update core.user_role_assignments set active=false where id=$1 and version=1", [grant.rows[0].id]);
+        await login(ids.empty);
+        expect(await check("satisfaction.research.read", ids.a)).toBe(false);
+        await login(ids.admin);
+      }
+    } finally {
+      await db.exec("rollback");
+    }
+  });
+
   it("creates exactly the Core tables with RLS enabled", async () => {
     await db.exec("reset role");
     const r = await db.query<{ relrowsecurity: boolean }>(
@@ -463,7 +513,11 @@ describe("PostgreSQL Core migration and RLS", { concurrent: false }, () => {
       )
     ).rows[0];
     expect(detail.role.version).toBe(1);
-    expect(detail.permission_keys).toHaveLength(39);
+    const composition = await db.query<{ permission_key: string }>(
+      "select permission_key from core.role_permissions where role_id=$1 order by permission_key", [id],
+    );
+    expect([...detail.permission_keys].sort()).toEqual(composition.rows.map(row => row.permission_key).sort());
+    expect(detail.permission_keys).toContain("satisfaction.research.read");
     expect(detail.permission_keys).toContain("action_plan.execute");
     expect(detail.permission_keys).toContain("action_plan.complete");
     expect(detail.permission_keys).toContain("action_plan.delete");

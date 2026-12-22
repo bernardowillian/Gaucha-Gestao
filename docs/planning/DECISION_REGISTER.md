@@ -11,6 +11,12 @@
 
 > **Adendo de evidência, 22/10/2026:** o STAGING persistente foi instalado na C30 (projeto `gaucha-staging`) e testado por SSH, incluindo HTTPS apenas em loopback. Isso responde **onde o STAGING está operando** para a entrada D06, mas **não** encerra a aprovação formal de isolamento, aceite físico D07, continuidade D02–D04 ou GO D09. Uma URL pública temporária via ngrok é **plano de testes**, não implementação/decisão de produção; ver [AS-BUILT](../history/operations/C30_STAGING_AS_BUILT_20261022.md), [acesso externo](../history/operations/STAGING_PUBLIC_ACCESS_PLAN.md) e [lacunas de backup](../operations/C30_BACKUP_GAPS.md).
 
+## Autoridade operacional global do Platform Administrator · 16/12/2026
+
+**Decisão permanente do mantenedor, aprovada na SAT-06-R02.** A aplicação deve conceder ao Platform Administrator todas as capacidades operacionais humanas dos módulos atuais e futuros, inclusive gestão, concessão e revogação em escopo global. Cada entrega inclui a composição explícita do papel e sua prova efetiva. A regra vale também para D-SAT-02 e substitui a necessidade anterior de atribuição adicional. As decisões históricas abaixo conservam suas datas. [Revisão do ADR-005](../decisions/ADR-005-core-authorization.md) · [Contrato da SAT-06](../modules/satisfaction/SAT06_NATIVE_FRONTEND.md)
+
+O aceite cobre o DEV pessoal e a CI descartável. Identidade privilegiada, autoridades técnicas, experimentos, implantação e merge mantêm suas fronteiras e decisões próprias.
+
 ## REP-01 — Titularidade e visibilidade do repositório
 
 Em **10/12/2026**, o mantenedor transferiu o repositório de `The-Vonky/Gaucha-Gestao` para [`bernardowillian/Gaucha-Gestao`](https://github.com/bernardowillian/Gaucha-Gestao) e alterou a visibilidade para **privado**. O GitHub manteve o ID `1385699528`, a branch padrão `main` e a baseline `19c94cee8f344ecd4233d87709be933dbfc2277b`. Links de evidências datadas e referências ao endereço anterior registram o contexto de origem. O acesso às referências no GitHub exige permissão no repositório atual.
@@ -34,7 +40,7 @@ O mantenedor aprovou a SAT-01 em **11/12/2026** no brief da SAT-02. O [contrato 
 | --- | --- |
 | D-SAT-01 | Incorporação controlada no repositório corporativo privado, com proveniência, licenças e inventário do histórico relevante. |
 | D-SAT-02 | Manager e Viewer em escopo global ou por unidade. Ambos leem resultados, pesquisas, comentários transcritos, históricos e evidências disponíveis. O Viewer é somente leitura. Platform Administrator opera mediante capacidades explícitas. |
-| D-SAT-03 | Manager e Platform Administrator podem excluir pesquisas completas conforme escopo, estado, prévia, confirmação, concorrência, auditoria e política de tratamento dos arquivos. |
+| D-SAT-03 | Em 18/12/2026 o mantenedor aprovou as sete decisões da [Issue #152](https://github.com/bernardowillian/Gaucha-Gestao/issues/152). A SAT-06-R05 antecipa a exclusão definitiva da pesquisa completa. Valem o [contrato de exclusão](../modules/satisfaction/CONTRACT.md#exclusão-definitiva-da-pesquisa) e o aceite humano antes do merge. Arquivar e restaurar permanecem na SAT-08. |
 | D-SAT-04 | Preservar revisão, correção e tratamento de pesquisas concluídas. |
 | D-SAT-05 | Preservar deduplicação global por SHA-256 e omitir dados de registros sem acesso. A mitigação de inferência por conflito tem desenho próprio. |
 | D-SAT-06 | Manager e Platform Administrator podem operar o arquivamento de negócio no escopo. As cópias externas precisam ser independentes, verificadas e recuperáveis. Limites da solicitação de restauração e operações privilegiadas seguem decisão própria. |

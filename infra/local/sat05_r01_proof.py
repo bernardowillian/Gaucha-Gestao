@@ -317,11 +317,12 @@ class Proof:
         )
         self.sql(f"""
           begin;
+          insert into satisfaction_control.files(id,operation_id,ordinal,bytes,pages,sha256,original_name)
+            values ('{doc}','{operation}',1,5,1,sha256(convert_to('{doc}','UTF8')),'Sintético.pdf');
           insert into storage.objects(bucket_id,name,version,owner_id)
             values ('satisfaction-originals','{doc}.pdf','fixture','{self.actor}');
-          insert into satisfaction_control.files(id,operation_id,ordinal,bytes,pages,sha256,state,object_id,object_version,verified_at,original_name)
-            select '{doc}','{operation}',1,5,1,sha256(convert_to('{doc}','UTF8')),'verified',id,version,clock_timestamp(),'Sintético.pdf'
-            from storage.objects where bucket_id='satisfaction-originals' and name='{doc}.pdf';
+          update satisfaction_control.files f set state='verified',object_id=o.id,object_version=o.version,verified_at=clock_timestamp()
+            from storage.objects o where o.bucket_id='satisfaction-originals' and o.name='{doc}.pdf' and f.id='{doc}';
           insert into satisfaction.document_fingerprints(sha256,reservation_id)
             select sha256,id from satisfaction_control.files where id='{doc}';
           commit;
@@ -525,6 +526,35 @@ class Proof:
         print(
             "PASS R02: conclusão, rejeição, falha, expiração final, cancelamento, complementação e recuperação."
         )
+
+    def deletion_race(self, human, worker):
+        doc, research, _ = self.fixture()
+        human.query(f"begin; {self.human()}")
+        try:
+            version = human.query(
+                f"select public.sat06_delete_preview('{research}')->>'preview_version'"
+            )
+            target = f"'{research}','document','{doc}'"
+            preview = human.query(
+                f"select public.sat06_import_preview({target})->>'preview_version'"
+            )
+            # A consulta fica aberta enquanto o worker adquire o lease em outra conexão.
+            lease = self.claim(worker)
+            assert lease
+            human.query("savepoint r07")
+            human.query(
+                f"select public.sat06_begin_import_delete({target},'{preview}','excluir pdf')",
+                "PT409",
+            )
+            human.query("rollback to r07")
+            human.query(
+                f"select public.sat06_begin_delete('{research}','{version}','excluir pesquisa')",
+                "PT409",
+            )
+        finally:
+            human.query("rollback")
+        assert worker.query(self.promote(lease))
+        print("PASS R05: prévia não impede lease e a confirmação concorrente é recusada.")
 
     def competing_claims(self, first, second, *, expired_first):
         doc, _, _ = self.fixture()
@@ -782,6 +812,7 @@ def verify_r01(project):
             proof.authority(first)
             proof.terminal(first)
             proof.administrative_rollback(human, other)
+            proof.deletion_race(human, first)
             proof.competing_claims(first, second, expired_first=True)
             proof.competing_claims(second, first, expired_first=False)
             for order in (True, False):

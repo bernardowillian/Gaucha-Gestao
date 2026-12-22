@@ -1,4 +1,4 @@
-# Pesquisa de Satisfação — validação SAT-02 a SAT-04
+# Pesquisa de Satisfação — validação SAT-02 a SAT-06
 
 **Ambiente autorizado.** Ubuntu nativo, checkout principal `/hd/projetos-empresa/Gaucha-Gestao`, projeto `gaucha-gestao-local`, PostgreSQL 17 e perfil Identity GG-05B ativo. API FastAPI em `http://127.0.0.1:8012` durante o ensaio. Vite e os demais módulos têm o runtime habitual. O CLI de prova reutiliza GoTrue, Kong, Identity, PostgREST e Storage. A aplicação legada na porta 8000 permanece separada.
 
@@ -130,3 +130,96 @@ A [migration incremental](../../../supabase/migrations/20261211202249_sat04_manu
 A suíte confirma que a criação sem comentário registra o titular e oito indicadores, inclusive quando o cabeçalho informa outro UUID. Parâmetros indevidos, Viewer e escrita fora da unidade são recusados. Uma opção inválida deixa zero formulários, respostas e revisões da tentativa. Outro Manager corrige uma resposta com autoria separada. O detalhe mantém o autor original após inativar seu perfil. A criação com comentário registra os dois papéis de autoria, e o detalhe digitalizado retorna autoria de criação humana nula. [Contrato de autoria](SAT04_POSTGRESQL.md#autoria-da-criação-manual) · [Prova integrada](../../../tests/integration/sat04.mjs)
 
 No fluxo real do legado, esvaziar o lote por remoção do último documento produz `is_empty=true` com status `failed`. A fila de importações deixa de contá-lo, mas a validação de incompletude ainda exige confirmação ao concluir a pesquisa. O PostgreSQL e o SQLite temporário reproduziram esse resultado. Um lote sintético `completed` e vazio sem divergência de folhas seria tratado de forma distinta, pois a SAT-04 considera a conferência pendente nesse estado. A fase de gestão de lotes deve verificar a transição canônica de esvaziamento antes de admitir outras combinações de estado. [Procedimento assistido](SAT04_POSTGRESQL.md#rpcs-e-homologação-assistida)
+
+## SAT-06 na SPA
+
+A SAT-06 verifica autorização e projeções no backend real, regras de apresentação e jornada Chromium contra Compose com GG-05B, ingresso privado e worker SAT-05. A homologação humana e a CI candidata têm registros próprios. [Roteiro, limites e evidências SAT-06](SAT06_NATIVE_FRONTEND.md)
+
+## SAT-06-R04 · Carregamento e autorização
+
+18/12/2026 · DEV pessoal `gaucha-gestao-local`, Vite aquecido, Chromium 1366×900. Referência fornecida em `4623a56`. A repetição usou uma conta sintética temporária com apenas Platform Administrator, removida após a medição, e uma sessão compartilhada entre os contextos novos e seus reloads. A sessão original do diagnóstico não foi reutilizada. Mesmas sete unidades, sete pesquisas, 18 formulários e 144 respostas. O tempo termina no primeiro quadro com indicadores e cards. Os percentis são descritivos da amostra local, sem extrapolação para produção.
+
+A [suíte SAT-04](../../../tests/integration/sat04.mjs) passou antes e depois. Em transação revertida, a comparação das chaves visíveis pelo executor nas cinco tabelas encontrou zero diferenças entre 11 contextos, três com formulários visíveis. O ensaio inicial sem a reescrita das políticas levou 616 ms com o mesmo ajuste local do plano. A [justificativa de equivalência](SAT06_NATIVE_FRONTEND.md#sat-06-r04--visão-geral) depende da política de pesquisas e do isolamento do executor.
+
+O oráculo compara a linha inteira com metadados, dashboard, lotes e páginas de cada pesquisa sintética. Passaram casos com unidade inativa, pesquisa vazia, aberta e concluída, manual e digitalizada, recuperação desfeita e restaurada, descarte, divergências de lote, votos e comentários antes e depois das revisões, inclusive zero válidos. Os filtros por unidade, revogação, logout, perfil inativo, setor, ausência de papel, sessão temporária ou sem admissão e administrador global sem Manager em duas unidades passaram. A [identidade técnica SAT-05](../../../tests/integration/sat05-identity.mjs) recebeu 403. A prova local de ledger SAT-05 foi revertida ao exigir NOLOGIN dos papéis de transferência e ingestão ativos na homologação. A CI descartável é a referência para essa pré-condição.
+
+| Indicador | Antes | Depois, mediana / p95 observado / máximo |
+|---|---|---|
+| Frio, 30 contextos novos | 4,55–5,66 s | 790 / 1.039 / 1.121 ms |
+| Quente, 30 reloads | 5,20–5,27 s | 629 / 719 / 784 ms |
+| RPCs totais / do módulo | 48 / 44 | 5 / 2 em todas as cargas |
+| Dashboard individual / lotes / páginas na entrada | 14 / 10 / 10 | 0 / 0 / 0 |
+| Corpos das respostas RPC | ~42,5 KB | ~10,2 KB |
+| RPC principal, frio / quente | dashboard concorrente ~1,45–1,55 s | 142 / 180 / 220 ms e 138 / 170 / 207 ms |
+| SQL com buffers | 860 ms e 59.117 hits para um dashboard | 94 / 116 / 150 ms para sete pesquisas, 5.429 hits em 49 de 50 execuções e 7.681 na primeira |
+
+O teste usou `EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM public.sat06_overview()` sob `authenticated` com sessão de aplicação. A mediana SQL atende 100 ms, o p95 excede o alvo. O reload excede a meta de 500 ms. FCP mediano de 250/130 ms e maior tarefa de 165 ms. Foco junto com visibilidade e o ciclo de 15 s produziram, cada um, uma leitura de unidades e uma de indicadores. O [teste React](../../../tests/satisfaction-live.test.tsx) cobre StrictMode, escrita concorrente e erro.
+
+Com 101 pesquisas sintéticas adicionais sem formulários, a integração recuperou 100 + 1 UUIDs sem perda nem repetição. Uma execução isolada da primeira página em transação revertida levou 823 ms e 34.395 hits. A autorização por pesquisa ainda pesa com crescimento. Não houve ensaio pesado ou prova de capacidade para 500–1.000 pesquisas. O DEV retornou às sete pesquisas. Sem novos índices, cache persistente, mudança visual ou ampliação de autoridade. Revisão pelo agente, sem segunda revisão independente. O aceite visual de `1d088c5` permanece parcial. PROD NO-GO.
+
+Em 18/12/2026 o mantenedor registrou percepção favorável do desempenho percebido da R04, restrita a esse aspecto; não é aprovação de segurança, homologação integral ou aceite de merge.
+
+## Ajustes de interface pós-R04 · 18/12/2026
+
+Validação local no checkout `/hd/projetos-empresa/Gaucha-Gestao`, branch `codex/sat-06-native-frontend`, Vite ativo em `http://127.0.0.1:5173/satisfaction` (HTTP 200) e módulos alterados servidos com HTTP 200. Foram executados:
+
+- `npm run typecheck` — sem erros.
+- `npm run lint` — sem erros.
+- `npm run verify:docs` — 0 erros e 0 avisos; inventário e links validados.
+- `git diff --check` — sem erros de whitespace.
+- Vitest focado: `tests/satisfaction-pendingCenter.test.tsx` (7 testes de abertura/fechamento, clique externo, teclado, limpeza de ouvintes e Shadow DOM), `tests/satisfaction-colors.test.tsx` (5 testes de tons, `42,9%`, ausência de votos, título e paleta localizada) e `tests/satisfaction-indicatorTone.test.ts`, `satisfaction-legacy`, `satisfaction-native`, `satisfaction-queues` e `satisfaction-live` — **7 arquivos, 35 testes aprovados**.
+
+Não executados nesta rodada: suíte completa, build/verify:build, npm audit, jornadas Chromium/Playwright contra o backend e integrações hospedadas; delegados à CI descartável da PR. O ensaio local não comprova RLS nem substitui a homologação visual/funcional do mantenedor. **PROD NO-GO.**
+
+## SAT-06-R05
+
+Em 18/12/2026, no DEV pessoal, a prova SQL revertida exercitou abertura ativa, divergência de metadados, frase incorreta, prévia obsoleta, tentativa de escrita após congelamento, finalização prematura, isolamento, auditoria e repetição. O [ledger](../../../tests/integration/sat05-ledger.sql) integra a suíte hospedada.
+
+No HTTP local, o Manager enviou PDFs sintéticos com 96 folhas esperadas e nome “Lote Único”, repetiu a intenção, tentou alterá-la, complementou o lote e conferiu o recibo. Viewer e outra unidade receberam negativas. O ensaio confirmou duplicidade, remoção física, reimportação e recibo independente. Com o worker ativo, o OMR preservou as referências sem formulário. O [percurso Chromium](../../../tests/integration/sat06-browser.mjs) interrompeu a remoção, recarregou a página, retomou e conferiu o resultado. A prova local usou Manager. A variante com Platform Administrator é da CI.
+
+Permanecem pendentes a homologação do mantenedor e a prova de órfãos físicos em caso de falha excepcional do backend. Sem segunda revisão humana registrada. Não há aceite para dados reais, SAT-07, merge ou implantação.
+
+Na disputa real com o worker, a primeira tentativa de prévia coincidiu com um lease que precisou expirar. A [correção de concorrência](../../../supabase/migrations/20261218160000_sat06_preview_concurrency.sql) restringe o lock exclusivo à confirmação. O [tratamento de conflito](../../../supabase/migrations/20261218161000_sat06_delete_conflict.sql) traduz a disputa de linha em HTTP 409. O novo ensaio confirmou negação durante escrita e lease ativos, conclusão do OMR, bloqueio de novo ingresso após confirmação e remoção física de dez objetos sintéticos. A [prova com duas conexões](../../../infra/local/sat05_r01_proof.py) mantém a prévia aberta durante a aquisição do lease.
+
+## SAT-06-R06-B
+
+Em 21/12/2026, o mantenedor [aprovou 20/20 critérios](https://github.com/bernardowillian/Gaucha-Gestao/issues/154#issuecomment-7915152264) em `a1527d9`. A confirmação dos filtros completou o aceite. A [CI funcional](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/50816819821) incluiu a falha injetada na última escrita, rollback, negativas de autorização e repetição.
+
+- **DEV pessoal.** Ledger até `20261221121000`. Em `core.units`, o gatilho `record_change` estava habilitado (`O`). Uma inclusão sintética gerou exatamente um evento `insert`. Após rollback, zero unidades e eventos da prova. A busca pelos três UUIDs conhecidos do incidente (conta, unidade e pesquisa) em 65 relações não encontrou resíduos. A verificação de 91 FKs de Core, identidade, Satisfação e referências aos alvos não encontrou órfãos.
+- **Configuração.** Uma linha em `satisfaction_control.settings`, com `enabled=true` e `runtime_enabled()=true`. Não há gatilho de histórico na tabela nem leitura anterior documentada. O valor pré-incidente permanece desconhecido. Nenhuma restauração ou escrita nessa configuração no DEV.
+- **Hebrom.** Consulta agregada após a homologação encontrou dez documentos, 96 páginas, 89 reconhecidas e sete com geometria original preservada, recuperadas com decisão `save` na versão 1. Há 96 formulários com oito respostas cada. A conferência comprova coerência com a contagem anterior e as decisões humanas, sem comparação byte a byte. Nenhuma escrita no lote.
+- **Concorrência.** PostgreSQL temporário sem TCP, migrations do projeto, contratos mínimos de Auth e Storage e fixture de `tests/integration/sat05-ledger.sql`. Dois gestores sintéticos da mesma unidade, com sessões distintas, disputaram a mesma página após salvar e desfazer (versão 2), com chaves e textos diferentes. A primeira transação manteve a versão 3 sem commit. A segunda aguardou a primeira, confirmado por `pg_blocking_pids` e espera `Lock`. Após commit, a segunda recebeu `PT409`. Repetir a vencedora retornou 3. A leitura final mostrou uma decisão nova, um formulário da página, oito respostas na versão 3 (sete melhores votos e um branco), uma nova revisão de comentário vencedora e nenhuma escrita concorrente. Painel com dois formulários, uma recuperação e um comentário. Instância removida. Prova SQL direta, sem disputa em dois navegadores.
+- **Revisão.** Outro agente revisou estaticamente `7b18c81..a1527d9` quanto a autorização, bloqueios, versões, atomicidade, projeções e interface, sem achado bloqueante. Sem segunda revisão humana ou aprovação formal. PR #151 Draft e #152 aberta. Sem merge, deploy ou SAT-07. PROD NO-GO.
+
+## SAT-06-R07
+
+Em 21/12/2026, a fixture sintética transacional de `tests/integration/sat05-ledger.sql` cobriu referência, frase incorreta, prévia obsoleta, bloqueio de escrita e exclusão cruzada, ausência sem prova física, recibo, auditoria, repetição, lote vazio e preservação de manual. A fixture simula somente na transação revertida o registro de verificação do operador. A jornada de Storage real está em `tests/integration/sat06-browser.mjs` na CI hospedada.
+
+A prova independente `bash tests/integration/sat06-orphan.sh` executou o reconciliador da R05 na imagem fixada v1.72.1 com rede desativada e volume temporário em memória. Encontrou uma versão sintética sem catálogo, preservou-a na consulta, removeu-a na aplicação e confirmou zero na repetição. O controle externo permaneceu intacto. Esse ensaio cobre o manipulador físico. Não injeta falha no volume pessoal nem testa a gravação de `verified_at` pelo invólucro Python no Compose persistente.
+
+## Fechamento da SAT-06
+
+Em 21/12/2026, o mantenedor homologou integralmente a candidata funcional `bc1a82f51ba547867bd14d813bb114abb877546b`. Os estados pendentes nos checkpoints anteriores são históricos. A [matriz](SAT06_PARIDADE.md#escopo-homologado) delimita os adiamentos.
+
+| Rodada | Aceite e evidência |
+| --- | --- |
+| R01–R03 | Recuo seguro, autoridade global e incorporação da interface original após reprovações. O [aceite consolidado](https://github.com/bernardowillian/Gaucha-Gestao/issues/152#issuecomment-7921485775) cobre também as 16 jornadas complementares, demonstração e telas menores. |
+| R04 e ajustes | Paridade e negativas de escopo na visão geral, quatro refinamentos aceitos em 18/12. |
+| R05 | Em `ffca44a`, retirada da edição de unidade, edição de pesquisa restaurada, ingresso com metadados e exclusão de pesquisa aceitos. Ver ensaios de lease, retomada e reimportação acima. |
+| R06-A/B | [Processamento](SAT06_NATIVE_FRONTEND.md#sat-06-r06-a--tempo-de-processamento-dos-formulários) aceito e [recuperação 20/20](https://github.com/bernardowillian/Gaucha-Gestao/issues/154#issuecomment-7915152264), com rollback e disputa entre gestores. Demora relatada em telas de revisão permanece sem nova medição. |
+| R07 | 16 critérios aceitos na [#155](https://github.com/bernardowillian/Gaucha-Gestao/issues/155#issuecomment-7922552233) e [#152](https://github.com/bernardowillian/Gaucha-Gestao/issues/152#issuecomment-7922553191). [Fundação](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/50865719481) e [infraestrutura](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/50865719517) verdes no SHA funcional. |
+
+### Revisão e DEV pessoal
+
+Revisão dirigida do diff contra `origin/main` e segunda leitura estática por agente independente, sem bloqueante identificado. A confirmação revalida sessão humana e gestão na unidade, serializa pela pesquisa e rejeita versão obsoleta. A finalização exige ausência no catálogo e prova adicional quando indicada. Foram revistos inventário, RLS, reservas, vínculos entre alvos, recibos, recálculo e versões da recuperação. A CI funcional cobriu Viewer, outra unidade, revogação, ingresso, lease, falha parcial e retomada. Sem segunda revisão humana ou aprovação formal de merge.
+
+Conferência somente leitura em `gaucha-gestao-local`. Ledger coincidente até `20261221175935`, quatro serviços SAT ativos e localhost HTTP 200. Duas unidades da fixture com 13 pesquisas, dois consumidores habilitados com sessões Auth vinculadas e sem revogação, 71 jobs concluídos, nenhuma operação aberta ou exclusão pendente. Todos os 559 formulários presentes tinham oito respostas. Fixtures, serviços e dados preservados durante a conferência.
+
+A fotografia da R06-B antecede a homologação R07. Na mesma pesquisa ainda existente, os recibos de dois PDFs e do lote restante somam 10 documentos, 96 páginas e 96 formulários. O estado atual sem lotes é coerente com essas remoções registradas. O recibo anterior de pesquisa completa corresponde a outro alvo. Conferência agregada, sem comparação de bytes ou atribuição de autoria.
+
+### Limites operacionais
+
+- A [prova isolada](https://github.com/bernardowillian/Gaucha-Gestao/issues/152#issuecomment-7922068531) e o SQL revertido não demonstram o ciclo completo do invólucro Python no volume pessoal. Inventário e gravação de `verified_at` são etapas separadas por pesquisa. Usar um operador por pesquisa até finalizar, sem concorrência ou troca de alvo. Em dúvida, manter o congelamento e reconferir o inventário.
+- Timer `gg-sat05.timer` ativo e `Linger=yes` comprovam configuração. A retomada após recarga não demonstra boot físico, renovação das duas sessões e processamento após reinício. Conferir esses pontos no próximo boot autorizado conforme o [guia](SAT06_NATIVE_FRONTEND.md#sat-06-r05). Nenhuma falha induzida ou reinicialização neste fechamento.
+
+Esses limites permanecem como riscos operacionais para o mantenedor. A CI do commit documental e a decisão de merge são acompanhadas na [PR #151](https://github.com/bernardowillian/Gaucha-Gestao/pull/151). SAT-07 não iniciada. PROD NO-GO.

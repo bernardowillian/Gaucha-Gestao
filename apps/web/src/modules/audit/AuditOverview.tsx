@@ -19,7 +19,7 @@ import { NewInspection } from "./NewInspection";
 import { Delta, DraftLink, formatDate, Progress, Result } from "./Result";
 import { formatScore } from "./scoring";
 import type { AuditUnit, InspectionSummary } from "./types";
-import { UnitCover } from "./UnitIdentity";
+import { UnitCardFrame } from "../../core/UnitIdentity";
 import {
   SITUATION_LABELS,
   SITUATION_ORDER,
@@ -321,17 +321,11 @@ function UnitCard({
 }) {
   const draft = state.drafts[0];
   return (
-    <article className="unit-card" data-situation={state.situation}>
-      <UnitCover unit={unit} cover={cover} onCoverError={onCoverError}>
-        <span className="unit-cover-code">{unit.code}</span>
-        <h3>
-          {/* The whole card opens the unit through this single link. */}
-          <Link className="unit-card-link" to={`/audit/units/${unit.id}`}>
-            {unit.name}
-          </Link>
-        </h3>
-      </UnitCover>
-      <div className="unit-card-body">
+    <UnitCardFrame unit={unit} cover={cover} onCoverError={onCoverError}
+      to={`/audit/units/${unit.id}`} situation={state.situation}
+      footer={state.latest
+        ? `Última auditoria ${formatDate(state.latest.applied_on)} · ${state.latest.responsible_name}`
+        : "Nenhuma auditoria registrada"}>
         <div className="unit-card-score">
           <div className="unit-card-result">
             <span className="unit-card-caption">Conformidade</span>
@@ -367,17 +361,6 @@ function UnitCard({
             <DraftLink id={draft.id} canEdit={canEdit} className="unit-card-continue" />
           </div>
         )}
-        <p className="unit-card-foot">
-          <span>
-            {state.latest
-              ? `Última auditoria ${formatDate(state.latest.applied_on)} · ${state.latest.responsible_name}`
-              : "Nenhuma auditoria registrada"}
-          </span>
-          <span className="unit-card-open" aria-hidden="true">
-            Ver unidade <Icon name="arrowRight" />
-          </span>
-        </p>
-      </div>
-    </article>
+    </UnitCardFrame>
   );
 }

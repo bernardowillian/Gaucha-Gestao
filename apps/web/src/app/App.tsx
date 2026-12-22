@@ -39,6 +39,13 @@ const RoomsPage = lazy(() => import("../modules/rooms/RoomsPage").then(module =>
 const AbcModule = lazy(() => import("../modules/abc/AbcModule").then(module => ({ default: module.AbcModule })));
 const AnnouncementsPage = lazy(() => import("../modules/announcements/AnnouncementsPage").then(module => ({ default: module.AnnouncementsPage })));
 const FeedbackPage = lazy(() => import("../modules/feedback/FeedbackPage").then(module => ({ default: module.FeedbackPage })));
+const loadSatisfaction = () => import("../modules/satisfaction/SatisfactionModule").then(module => ({ default: module.SatisfactionModule }));
+const LazySatisfaction = lazy(loadSatisfaction);
+let loadedSatisfaction: Awaited<ReturnType<typeof loadSatisfaction>> | undefined;
+// Na entrada direta, antecipa apenas o código durante a validação da sessão.
+if (typeof window !== "undefined" && window.location.pathname === "/satisfaction") {
+  void loadSatisfaction().then(module => { loadedSatisfaction = module; }).catch(() => undefined);
+}
 const SalesModule = lazy(() => import("../modules/sales/SalesModule").then(module => ({ default: module.SalesModule })));
 
 function Logout({ compact = false }: { compact?: boolean }) {
@@ -207,7 +214,7 @@ function MenuBranch({
   );
   if (!node.children?.length)
     return (
-      <NavLink to={node.path} onClick={onNavigate} data-depth={depth}>
+      <NavLink to={node.path} end={node.path === "/satisfaction"} onClick={onNavigate} data-depth={depth}>
         {content}
       </NavLink>
     );
@@ -354,7 +361,15 @@ function Avatar({ name }: { name?: string }) {
 }
 function Breadcrumbs({ current }: { current?: Destination }) {
   const { pathname } = useLocation();
-  const salesChild = current?.path === "/sales" ? current.children?.find(c => c.path === pathname) : undefined;
+  const child = current?.path === "/satisfaction" && pathname.startsWith("/satisfaction/researches")
+    ? { path: "/satisfaction/researches", label: "Pesquisas" }
+    : current?.path === "/satisfaction" || current?.path === "/sales"
+    ? current.children?.find(c => c.path === pathname || (c.path !== "/satisfaction" && pathname.startsWith(c.path + "/")))
+    : undefined;
+  const satDetail = child?.path === "/satisfaction/researches" && pathname !== child.path
+    ? ({ digitization: "Importar PDFs", recovery: "Recuperação de páginas", review: "Revisão de votos", comments: "Comentários", reports: "Relatórios e exportação", audit: "Conferência por página", forms: "Formulário",
+        pages: "Página digitalizada", manual: "Cadastro manual" } as Record<string, string>)[pathname.split("/")[4]] ?? "Pesquisa"
+    : null;
   return (
     <nav className="crumbs" aria-label="Você está em">
       <ol>
@@ -377,7 +392,8 @@ function Breadcrumbs({ current }: { current?: Destination }) {
                 <Link to={current.path}>{current.label}</Link>
               )}
             </li>
-            {salesChild && <li><span aria-current="page">{salesChild.label}</span></li>}
+            {child && <li>{child.path === pathname ? <span aria-current="page">{child.label}</span> : <Link to={child.path}>{child.label}</Link>}</li>}
+            {satDetail && <li><span aria-current="page">{satDetail}</span></li>}
           </>
         )}
       </ol>
@@ -514,6 +530,7 @@ function Guard({ path, children }: { path: string; children: ReactNode }) {
   );
 }
 function Shell() {
+  const [SatisfactionModule] = useState(() => loadedSatisfaction?.default ?? LazySatisfaction);
   const auth = useAuth();
   const location = useLocation();
   const [drawer, setDrawer] = useState(false);
@@ -524,6 +541,7 @@ function Shell() {
   }, [location.pathname]);
   const pages: Record<string, ReactNode> = {
     "/sales": <SalesModule />,
+    "/satisfaction": <SatisfactionModule />,
     "/audit": <AuditModule />,
     "/action-plans": <ActionPlansModule />,
     "/abc": <AbcModule />,

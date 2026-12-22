@@ -35,6 +35,7 @@ async def lifespan(application: FastAPI):
     application.state.password = Path("/run/secrets/sat05_transfer_password").read_text().strip()
     application.state.issuer = os.environ["SAT05_AUTH_ISSUER"]
     application.state.slots = asyncio.BoundedSemaphore(2)
+    application.state.idle = []
     application.state.auth_slot = asyncio.Lock()
     application.state.rejected = deque()
     consumers = json.loads(os.getenv("SAT05_CONSUMERS") or "{}")
@@ -46,7 +47,11 @@ async def lifespan(application: FastAPI):
         raise RuntimeError("Segredo do ingresso ausente.")
     async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=10.0) as client:
         application.state.client = client
-        yield
+        try:
+            yield
+        finally:
+            for connection in application.state.idle:
+                await connection.close()
 
 
 app = FastAPI(
@@ -183,22 +188,31 @@ async def technical_session(request: Request, grant: str):
 
 
 async def debit(request, user, session, bucket, key, proof, finish=None):
+    # Só há dois slots e cada um executa um débito por vez. Reutilizar apenas
+    # o transporte SQL do login fixo, sempre em autocommit e sem repetir comandos.
+    idle = request.app.state.idle
+    connection = idle.pop() if idle else None
     try:
-        # A primeira chamada já está confirmada quando o cliente recebe a decisão.
-        async with await psycopg.AsyncConnection.connect(
-            host="sat05-db",
-            user="satisfaction_transfer_login",
-            dbname="postgres",
-            connect_timeout=3,
-            password=request.app.state.password,
-            autocommit=True,
-        ) as connection:
-            cursor = await connection.execute(
-                EXECUTE, (user, session, bucket, key, request.method, proof, finish)
+        if connection is None or connection.closed:
+            connection = await psycopg.AsyncConnection.connect(
+                host="sat05-db",
+                user="satisfaction_transfer_login",
+                dbname="postgres",
+                connect_timeout=3,
+                password=request.app.state.password,
+                autocommit=True,
             )
-            decision = await cursor.fetchone()
-    except psycopg.Error:
-        raise HTTPException(503, "Fronteira de transferência indisponível.") from None
+        cursor = await connection.execute(
+            EXECUTE, (user, session, bucket, key, request.method, proof, finish)
+        )
+        decision = await cursor.fetchone()
+        idle.append(connection)
+    except BaseException as error:
+        if connection is not None:
+            await connection.close()
+        if isinstance(error, psycopg.Error):
+            raise HTTPException(503, "Fronteira de transferência indisponível.") from None
+        raise
     if decision is None:
         raise HTTPException(403, "Transferência indisponível.")
     return decision

@@ -1,0 +1,11 @@
+[Unit]
+Description=Retomar consumidores SAT-05 do DEV pessoal
+
+[Service]
+Type=oneshot
+Environment=DOCKER_HOST=unix:///var/run/docker.sock
+ExecStart=/usr/bin/python3 -I -B %h/.local/lib/gg-sat05/sat05_notebook.py
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+TimeoutStartSec=150

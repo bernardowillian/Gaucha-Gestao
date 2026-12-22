@@ -1,0 +1,10 @@
+[Unit]
+Description=Verificar a partida do SAT-05 no notebook
+
+[Timer]
+OnStartupSec=20s
+OnUnitInactiveSec=45s
+AccuracySec=3s
+
+[Install]
+WantedBy=timers.target

@@ -96,7 +96,7 @@ try {
       where p.prosecdef and n.nspname in (${schemaNames})))`));
   assert.deepEqual(ownership.schemas.map(s=>s.name).sort(), [...appSchemas].sort());
   for (const schema of ownership.schemas) assert.equal(schema.owner, 'postgres');
-  const sat05Owners = new Map([
+  const restrictedOwners = new Map([
     ['private.create_profile()', 'core_profile_provision_executor'],
     ['private.is_technical_identity(uuid)', 'core_profile_provision_executor'],
     ['private.confirm_technical_marker()', 'core_profile_provision_executor'],
@@ -112,9 +112,10 @@ try {
     ['private.sat05_capture_authority(uuid,uuid,text)', 'satisfaction_session_executor'],
     ['private.sat05_authority_matches(uuid,uuid,text,bigint)', 'satisfaction_session_executor'],
     ['private.sat05_lock_job_authority(uuid,uuid,text,bigint)', 'satisfaction_session_executor'],
+    ['private.sat06_human_application()', 'satisfaction_storage_executor'],
   ]);
   for (const routine of ownership.functions) {
-    const expected = sat05Owners.get(routine.name);
+    const expected = restrictedOwners.get(routine.name);
     assert.equal(routine.owner, expected ?? 'postgres', routine.name);
     if (expected) assert.ok(routine.restricted_owner, routine.name);
   }

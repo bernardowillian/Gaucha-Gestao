@@ -16,6 +16,7 @@
 - [ ] Impacto em Auth/RLS/Storage, escopos, concorrência e auditoria revisado quando pertinente
 - [ ] Não há deploy, reset, migração remota nem exclusão de volumes implicitamente autorizados
 - [ ] **Documentação em pt-BR**, preservados comandos/identificadores; fluxos, ADRs, roadmap e diagramas atualizados quando mudaram
+- [ ] Novas capacidades operacionais estão no Platform Administrator global. Conferi o teste transversal, duas unidades, delegação, revogação e negativas aplicáveis, ou registrei que não houve mudança de capacidades.
 
 ## Validação realmente executada (informar SHA e resultado)
 
