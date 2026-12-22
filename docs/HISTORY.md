@@ -72,7 +72,7 @@ Referências vigentes: [backup e recuperação](architecture/BACKUP_RECOVERY.md)
 
 ## Planejamento e decisões anteriores
 
-Referências vigentes: [Guia Mestre GG-01–GG-15](planning/GUIA_MESTRE_PREPARACAO_USO_GAUCHA_GESTAO_2026-11-04.md), [Plano Diretor](planning/PLANO_DIRETOR_2026.md), [Registro de Decisões](planning/DECISION_REGISTER.md), [roadmap](migration/MODULE_ROADMAP.md) e [coordenação atual](development/PARALLEL_AGENT_WORKFLOW.md).
+Referências vigentes: [Guia Mestre GG-01–GG-15](planning/GUIA_MESTRE_PREPARACAO_USO_GAUCHA_GESTAO_2026-11-04.md), [Plano Diretor](planning/PLANO_DIRETOR_2026.md), [Registro de Decisões](planning/DECISION_REGISTER.md), [roadmap](migration/MODULE_ROADMAP.md) e [coordenação atual](../AGENTS.md).
 
 | Período e ambiente | Assunto e origem | Registros |
 | --- | --- | --- |

@@ -51,4 +51,4 @@
 
 **Impacto operacional / segurança / disponibilidade:**
 
-> CI verde e PR publicada não significam que o notebook foi atualizado. A homologação local precede o merge. A atualização do checkout do notebook **não** autoriza mudanças na C30/STAGING/PROD. Seguir [AGENTS.md](../AGENTS.md), [protocolo paralelo](../docs/development/PARALLEL_AGENT_WORKFLOW.md) e os gates P1–P9/O1–O8.
+> CI verde e PR publicada não significam que o notebook foi atualizado. A homologação local precede o merge. A atualização do checkout do notebook **não** autoriza mudanças na C30/STAGING/PROD. Seguir [AGENTS.md](../AGENTS.md) e os gates P1–P9/O1–O8.
