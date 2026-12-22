@@ -20,7 +20,7 @@ type Page = {
   disposition: 'reference' | 'disregarded' | null; profile: string | null
 }
 type Document = {
-  id: string; name: string; byte_size: number | null; received_at: string | null; pages: number; processed: number
+  id: string; name: string; byte_size: number | null; received_at: string | null; pages: number; processed: number; forms?: number
   recognized: number; recovered: number; errors: number; pending: number; status: string
 }
 type Batch = BatchHeader & { version: number;
@@ -314,7 +314,7 @@ function BatchDetails({ id, generation, campaign, onComplement, onRenamed, onMan
       {doc.pages > 0 && <progress aria-label={`Progresso de ${doc.name}`} value={doc.processed} max={doc.pages} />}
       <div className="import-summary">
         <span>{batchStatus[doc.status]} · {doc.processed} de {quantity(doc.pages, 'página processada', 'páginas processadas')}</span>
-        <span>{quantity(doc.recognized + doc.recovered, 'formulário', 'formulários')} · {doc.errors} com erro · {quantity(doc.pending, 'voto pendente', 'votos pendentes')}</span>
+        <span>{quantity(doc.forms ?? doc.recognized + doc.recovered, 'formulário', 'formulários')} · {doc.errors} com erro · {quantity(doc.pending, 'voto pendente', 'votos pendentes')}</span>
       </div>
       <div className="import-actions" role="group" aria-label={`Ações de ${doc.name}`}>
         <PdfLink id={doc.id}/>

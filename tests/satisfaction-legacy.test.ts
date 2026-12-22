@@ -66,6 +66,7 @@ it("reconcilia cobertura, regras automáticas e recebimento do PDF", async () =>
   const answers = ["a", "b", "c"].map(indicator => ({ indicator, state: "valid" }));
   vi.mocked(rpc).mockReset()
     .mockResolvedValueOnce([{ document_id: "d", page_number: 1, form_id: "f", status: "recognized", received_at: date }])
+    .mockResolvedValueOnce([])
     .mockResolvedValueOnce([{ id: "f" }])
     .mockResolvedValueOnce({ id: "f", research_id: "r", document_id: "d", published: true, answers,
       answer_readings: [{ indicator: "a", automatic_state: "valid", confirmed_marks: ["satisfeito"] },
@@ -80,4 +81,34 @@ it("reconcilia cobertura, regras automáticas e recebimento do PDF", async () =>
     "GET", {} as Parameters<typeof records>[6]);
   expect(result).toMatchObject({ documents: [{ received_at: date }], processing: { single: 1, multiple: 1 },
     automatic_coverage: { covered: 3, expected: 16 }, operational_coverage: { covered: 3, expected: 16 } });
+});
+
+it("lista o PDF histórico sem registro de página, sem criar páginas", async () => {
+  const answers = [{ indicator: "a", state: "valid", final_option: "satisfeito" }];
+  const form = { id: "f", research_id: "r", batch_id: "b", document_id: "d", page_number: 1,
+    published: true, answers, answer_readings: [], answer_history: [] };
+  vi.mocked(rpc).mockReset().mockImplementation(async (name) => ({
+    sat06_pages: [],
+    sat07_documents: [{ batch_id: "b", document_id: "d", original_name: "teste.pdf", received_at: null }],
+    sat04_forms: [{ id: "f" }],
+    sat04_form: form,
+    sat04_dashboard: { forms: 1, recovered: 0, groups: [{ state: "valid", total: 1 }] },
+    sat04_research_history: [],
+  } as Record<string, unknown>)[name] as never);
+  const call = (path: string) => records(path, new URLSearchParams(), new AbortController().signal,
+    [{ id: "r" } as Parameters<typeof records>[3][number]],
+    [{ id: "b", campaign_id: "r", number: 1, expected_sheets: null, pages_found: 0 } as Parameters<typeof records>[4][number]],
+    "GET", {} as Parameters<typeof records>[6]);
+  expect(await call("/imports/b")).toMatchObject({
+    documents: [{ id: "d", name: "teste.pdf", pages: 0, processed: 0, forms: 1, recognized: 0 }],
+    acquisition: { pages: 0, recognized: 0 },
+  });
+  expect(await records("/imports/management/document/d", new URLSearchParams({ batch_id: "b" }),
+    new AbortController().signal, [{ id: "r" } as Parameters<typeof records>[3][number]],
+    [{ id: "b", campaign_id: "r", number: 1 } as Parameters<typeof records>[4][number]], "GET",
+    {} as Parameters<typeof records>[6])).toMatchObject({ identification: "teste.pdf", documents: 1,
+    pages: 0, forms: 1, last_document: true });
+  vi.mocked(rpc).mockClear();
+  expect(await call("/campaigns/r/page-audit/batches/b")).toEqual([]);
+  expect(rpc).not.toHaveBeenCalledWith("sat07_documents", expect.anything(), expect.anything());
 });

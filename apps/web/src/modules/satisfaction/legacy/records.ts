@@ -23,6 +23,20 @@ async function pages(research: string, signal: AbortSignal, batch?: string) {
   }
 }
 
+// PDF histórico sem registro de página: existe no lote, mas não em sat06_pages.
+async function unpaged(research: string, signal: AbortSignal, batch?: string) {
+  const rows: Awaited<ReturnType<typeof rpc<'sat07_documents'>>> = []
+  while (true) {
+    const part = await rpc(
+      'sat07_documents',
+      { p_research: research, p_batch: batch ?? null, p_after: rows.at(-1)?.document_id ?? null },
+      signal,
+    )
+    rows.push(...part)
+    if (part.length < 50) return rows
+  }
+}
+
 async function forms(research: string, signal: AbortSignal, batch: string | null, origin: string | null) {
   const result: FormDetail[] = []
   let after: string | null = null
@@ -115,10 +129,18 @@ export async function records(
   const manual = action === 'manual-surveys'
   const batchId = specificBatch ? id : kind === 'batches' ? doc : q.get('batch_id')
   const sheets = manual ? [] : await pages(c.id, signal, batchId ?? undefined)
-  const docs = [...new Set(sheets.map((p) => p.document_id))].map((id) => {
-    const group = sheets.filter((p) => p.document_id === id)
-    return { id, name: group[0].original_name, pages: group.map((p) => p.page_number) }
-  })
+  // Conferência e recuperação são por página; não recebem documentos sem página.
+  const byPage = action === 'page-audit' || action === 'page-recovery' || id === 'documents'
+  const loose = manual || byPage ? [] : await unpaged(c.id, signal, batchId ?? undefined)
+  const docs = [
+    ...[...new Set(sheets.map((p) => p.document_id))].map((id) => {
+      const group = sheets.filter((p) => p.document_id === id)
+      return { id, name: group[0].original_name, pages: group.map((p) => p.page_number),
+        received_at: group[0].received_at }
+    }),
+    ...loose.map((d) => ({ id: d.document_id, name: d.original_name, pages: [] as number[],
+      received_at: d.received_at })),
+  ]
   if (action === 'page-audit' && kind === 'batches') return docs
   if (action === 'page-recovery' || action === 'page-audit') {
     const rows = sheets
@@ -259,7 +281,7 @@ export async function records(
       campaign: c.name,
       campaign_id: c.id,
       competence: c.reference_date,
-      file: p?.original_name,
+      file: p?.original_name ?? docs.find((d) => d.id === f.document_id)?.name,
       page: f.page_number,
       batch_number: b?.number ?? null,
       batch_name: b?.name ?? null,
@@ -358,7 +380,9 @@ export async function records(
           pending,
           status: b.status,
           byte_size: null,
-          received_at: group[0]?.received_at ?? null,
+          received_at: d.received_at ?? null,
+          // Sem páginas, os formulários do PDF não têm como ser contados por reconhecimento.
+          forms: group.length ? undefined : list.filter((f) => f.document_id === d.id).length,
           recognized: count(group, 'recognized'),
           recovered: count(group, 'recovered'),
           errors: group.filter((p) => p.status === 'failed' || p.status === 'geometry').length,

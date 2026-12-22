@@ -451,6 +451,31 @@ def verify_history(project, manager_token):
                     )
                     == "t"
                 )
+                # PDF sem registro de página: visível só no escopo, sem criar página.
+                listed = [
+                    json.loads(
+                        expect(
+                            http(
+                                "/rest/v1/rpc/sat07_documents",
+                                method="POST",
+                                token=jwt,
+                                payload={"p_research": rid},
+                            ),
+                            200,
+                            "documentos sem página",
+                        )
+                    )
+                    for jwt in (token, manager_token)
+                ]
+                assert len(listed[0]) == (1 if v == 1 else 0) and listed[1] == []
+                denied(
+                    http(
+                        "/rest/v1/rpc/sat07_documents",
+                        method="POST",
+                        payload={"p_research": rid},
+                    ),
+                    "documentos anônimo",
+                )
                 if v == 2:
                     doc = receipt["map"]["source_documents"]["[1]"]
                     for kind, target in (
