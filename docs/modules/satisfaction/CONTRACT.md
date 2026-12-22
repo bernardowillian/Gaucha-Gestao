@@ -134,7 +134,7 @@ Os registros de origem ficam em `satisfaction_history.records` com chave legada 
 ### Operação e homologação no notebook
 
 1. Confirmar `gaucha-gestao-local`, Identity estrito, SAT-05B operacional e ledger até `20261222173424`. Usar Linux nativo com Docker local, Python 3.14 sem root e ambiente virtual com os três arquivos de requisitos fixados. A sessão humana de aplicação precisa de Platform Administrator global ativo com `satisfaction.history.import`. Escolher explicitamente o UUID da unidade de teste ativa chamada **SAT-06 Unidade sintética A**. Se já houver pesquisa de mesmo nome ou PDF de mesmo hash, parar e preservar o destino.
-2. O responsável local habilita `satisfaction_history_login` somente durante a janela de ensaio. No psql administrativo local, usar `\password satisfaction_history_login` e depois `ALTER ROLE satisfaction_history_login LOGIN;`. Não registrar segredo no histórico, em argumentos ou no Git. O login nasce desabilitado, sem grants de tabelas, limitado a duas conexões. O terminal solicita sessão e senha sem eco. Nunca usar credencial de serviço. Encerrar a janela com `ALTER ROLE satisfaction_history_login NOLOGIN PASSWORD NULL;` após sair do importador.
+2. O responsável local habilita `satisfaction_history_login` somente durante a janela de ensaio. No psql administrativo local, usar `\password satisfaction_history_login` e depois `ALTER ROLE satisfaction_history_login LOGIN;`. Não registrar segredo no histórico, em argumentos ou no Git. O login nasce desabilitado, sem grants de tabelas, limitado a duas conexões. O terminal solicita sessão e senha sem eco; obter a sessão pelo [roteiro abaixo](#sessão-humana-no-terminal-somente-dev-pessoal). Nunca usar credencial de serviço. Encerrar a janela com `ALTER ROLE satisfaction_history_login NOLOGIN PASSWORD NULL;` após sair do importador.
 3. Na raiz do checkout, gerar dois arquivos privados em diretório novo. Não regenerar o ZIP entre a prévia e a confirmação.
 
 ```bash
@@ -156,6 +156,24 @@ python sat07.py "$arquivo" --unidade "$unidade" --confirmar "$prova"
 
 4. A prévia valida a cópia privada, o manifesto, os conflitos e o destino. Não publica pesquisa nem envia objetos. Conferir origem, unidade, competência, totais, conclusão e SHA-256. A prova aleatória vale 30 minutos para o mesmo pacote, projeção, unidade e versão, titular, sessão e geração. Confirmar somente depois da conferência. Repetir a prévia do mesmo arquivo exige recibo idêntico e nova leitura dos objetos. Repetir o roteiro com `sat07-sintetico-v2.zip`.
 5. Em [Satisfação](http://127.0.0.1:5173/satisfaction), conferir v1 aberta com dois formulários publicados, dez válidos e seis brancos, inclusive digitalização sem página. Na v2 concluída, conferir três formulários, quinze válidos, nove brancos, uma transcrição, revisão da leitura em branco e recuperação da segunda página. Cada opção soma dois votos na v1 e três na v2. Os cinco primeiros critérios têm um voto por formulário, os três últimos são brancos. Ambos os painéis devem mostrar 40%. Verificar originais e JPEG. Exigir zero divergência inexplicada. Não excluir pesquisas existentes para repetir o ensaio.
+
+### Sessão humana no terminal, somente DEV pessoal
+
+Não há endpoint, comando ou permissão nova para entregar a sessão. A própria pessoa titular copia o JWT da sua sessão do navegador para o prompt sem eco. O JWT equivale à sua autoridade até expirar (uma hora na configuração local) ou até o logout. Não enviá-lo a chat ou agente, não salvar em arquivo, variável de ambiente, argumento, captura de tela ou log.
+
+1. Antes, desativar o histórico de qualquer gerenciador de área de transferência e a sincronização dela. Sem essa garantia, não prosseguir.
+2. Usar um terminal do sistema, fora do painel de terminal de um agente e sem gravação de sessão (`script`, `tee`, asciinema ou registro do multiplexador).
+3. No navegador, entrar com a própria conta em [http://127.0.0.1:5173](http://127.0.0.1:5173). Abrir o console das ferramentas de desenvolvedor nessa aba e executar somente o comando abaixo. `copy` envia o valor à área de transferência sem exibi-lo. O histórico do console conserva o comando, não o JWT. Não usar `console.log`, a aba Armazenamento nem a aba Rede para copiar o valor.
+
+```js
+copy(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => /^sb-.+-auth-token$/.test(k)))).access_token)
+```
+
+4. Colar apenas no prompt `Sessão humana (JWT):` do `sat07.py`, com `Ctrl+Shift+V`, e pressionar Enter. Nunca colar no prompt do shell. Se nada for solicitado, não colar.
+5. Logo depois, substituir a área de transferência com `copy('')` no console. A confirmação pede o JWT de novo: repetir os passos 3 e 4 na mesma sessão, sem logout entre a prévia e a confirmação, pois a prova se vincula à sessão.
+6. Ao terminar o ensaio, sair da aplicação para revogar a sessão. Se o JWT aparecer em qualquer tela, arquivo ou mensagem, sair imediatamente e registrar o incidente sem repetir o valor.
+
+Se o navegador não oferecer `copy` no console, parar. Outro meio de entrega exige código e nova decisão.
 
 ### Falha, retomada e exclusão
 

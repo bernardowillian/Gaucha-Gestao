@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
 from uuid import uuid4
+from zipfile import ZipFile
 
 import httpx
 import psycopg
@@ -20,6 +21,69 @@ from sat05_runtime_proof import account, denied, docker, expect, http, sql
 
 ROOT = Path(__file__).resolve().parents[2] / "apps/satisfaction"
 sys.path.extend([str(ROOT), str(ROOT / "tests")])
+
+
+def physical_files(project, groups):
+    """Conta, por chave, as versões presentes no backend de arquivos do Storage."""
+    return json.loads(
+        docker(
+            project,
+            "storage",
+            [
+                "node",
+                "-e",
+                """
+const fs=require("node:fs");
+const groups=JSON.parse(fs.readFileSync(0));
+const count={};
+for(const [bucket,names] of Object.entries(groups)) for(const key of names){
+ const path="/mnt/stub/stub/"+bucket+"/"+key;
+ count[bucket+"/"+key]=fs.existsSync(path)?fs.readdirSync(path).length:0;
+}
+process.stdout.write(JSON.stringify(count));""",
+            ],
+            json.dumps(groups).encode(),
+        )
+    )
+
+
+def verify_no_direct_access(project, db):
+    """O login SQL do terminal só alcança satisfaction_history.run."""
+    role = "satisfaction_history_login"
+    reachable = sql(
+        project,
+        f"""select n.nspname||'.'||c.relname from pg_class c
+      join pg_namespace n on n.oid=c.relnamespace
+      where c.relkind in ('r','p','v','m','f')
+        and n.nspname not in ('pg_catalog','information_schema')
+        and has_schema_privilege('{role}',n.oid,'USAGE')
+        and (has_table_privilege('{role}',c.oid,'SELECT,INSERT,UPDATE,DELETE')
+          or has_any_column_privilege('{role}',c.oid,'SELECT,INSERT,UPDATE'))""",
+    )
+    if reachable:
+        raise SystemExit(f"SAT-07: acesso SQL direto em {reachable.split()}")
+    tables = {
+        "satisfaction_history.tickets": "proof",
+        "satisfaction_history.previews": "nonce",
+        "satisfaction_history.transfers": "id",
+        "satisfaction_history.assets": "id",
+        "satisfaction_history.debits": "id",
+        "satisfaction_history.records": "id",
+        "satisfaction.researches": "id",
+        "storage.objects": "id",
+    }
+    for table, column in tables.items():
+        for statement in (
+            f"select {column} from {table} limit 1",
+            f"insert into {table} default values",
+            f"update {table} set {column}={column}",
+            f"delete from {table}",
+        ):
+            try:
+                db.execute(statement)
+            except psycopg.errors.InsufficientPrivilege:
+                continue
+            raise AssertionError("Acesso SQL direto: " + statement)
 
 
 def verify_history(project, manager_token):
@@ -31,6 +95,7 @@ def verify_history(project, manager_token):
     ):
         raise SystemExit("SAT-07 exige CI descartável.")
     from sat07 import Importer, build_plan, checked_package, local_storage, sha
+    from satisfaction_domain.transfer_records import canonical
     from test_sat07_transfer import package
 
     unit, actor = str(uuid4()), str(uuid4())
@@ -50,17 +115,26 @@ def verify_history(project, manager_token):
       alter role satisfaction_history_login login password '{secret}';
       commit;""",
     )
-    token = json.loads(
-        expect(
-            http(
-                "/auth/v1/token?grant_type=password",
-                method="POST",
-                payload={"email": email, "password": password},
-            ),
-            200,
-            "login SAT-07",
+    def login():
+        return json.loads(
+            expect(
+                http(
+                    "/auth/v1/token?grant_type=password",
+                    method="POST",
+                    payload={"email": email, "password": password},
+                ),
+                200,
+                "login SAT-07",
+            )
+        )["access_token"]
+
+    token = login()
+
+    def role(active):
+        sql(
+            project,
+            f"update core.user_role_assignments set active={active} where user_id='{actor}'",
         )
-    )["access_token"]
 
     def reject_ticket(jwt):
         denied(
@@ -114,48 +188,159 @@ def verify_history(project, manager_token):
         )
         version = rpc(preview, args)["preview_version"]
         rpc(begin, {**args, "p_version": version, "p_phrase": phrase}, 204)
-        groups = defaultdict(list)
-        for obj in rpc(state, args)["objects"]:
-            groups[obj["bucket"]].append(obj["name"])
-        assert "satisfaction-history" in groups
-        for bucket, keys in groups.items():
-            expect(
-                http(
-                    "/storage/v1/object/" + bucket,
-                    method="DELETE",
-                    token=token,
-                    payload={"prefixes": keys},
-                ),
-                200,
-                "exclusão histórica",
-            )
-        assert rpc(state, args)["pending_files"] == 0
-        # A ausência no catálogo não substitui a prova no backend de arquivos.
-        for _ in range(30):
-            remaining = docker(
-                project,
-                "storage",
-                [
-                    "node",
-                    "-e",
-                    """
-const fs=require("node:fs");
-const groups=JSON.parse(fs.readFileSync(0));
-let count=0;
-for(const [bucket,names] of Object.entries(groups)) for(const key of names){
- const path="/mnt/stub/stub/"+bucket+"/"+key;
- if(fs.existsSync(path)) count+=fs.readdirSync(path).length;
-}
-process.stdout.write(String(count));""",
-                ],
-                json.dumps(groups).encode(),
-            )
-            if remaining == b"0":
-                break
-            time.sleep(0.5)
-        assert remaining == b"0"
+
+        def pending():
+            current = rpc(state, args)
+            groups = defaultdict(list)
+            for obj in current["objects"]:
+                groups[obj["bucket"]].append(obj["name"])
+            return current["pending_files"], groups
+
+        def delete(groups):
+            for bucket, keys in groups.items():
+                expect(
+                    http(
+                        "/storage/v1/object/" + bucket,
+                        method="DELETE",
+                        token=token,
+                        payload={"prefixes": keys},
+                    ),
+                    200,
+                    "exclusão histórica",
+                )
+
+        def wait_absent(groups):
+            # A ausência no catálogo não substitui a prova no backend de arquivos.
+            for _ in range(30):
+                if not any(physical_files(project, groups).values()):
+                    return
+                time.sleep(0.5)
+            raise AssertionError("Arquivo físico remanescente")
+
+        total, groups = pending()
+        history = groups["satisfaction-history"]
+        assert len(history) > 1 and total == sum(map(len, groups.values()))
+        # Controle positivo: o caminho conferido após a exclusão contém cada arquivo.
+        before = physical_files(project, groups)
+        assert len(before) == total and all(before.values())
+        # Interrompe depois de um único JPEG. Nada pode ser dado como concluído.
+        first = {"satisfaction-history": history[:1]}
+        delete(first)
+        wait_absent(first)
+        rpc(finish, args, 409)
+        remaining, resumed = pending()
+        assert remaining == total - 1 and not rpc(state, args)["completed"]
+        assert set(resumed["satisfaction-history"]) == set(history[1:])
+        assert all(physical_files(project, resumed).values())
+        # Retoma somente pelo inventário que o servidor ainda informa.
+        delete(resumed)
+        assert pending()[0] == 0
+        wait_absent(groups)
         rpc(finish, args, 204)
         assert rpc(state, args)["completed"]
+
+    def revoked_authority(db, client, importer):
+        """Prova e débito emitidos antes perdem efeito com revogação e logout."""
+
+        def distinct(rows):
+            name = "Histórica sintética autoridade"
+            rows["survey_campaigns"][0].update(
+                name=name, name_key=name.casefold(), closed_at=None
+            )
+
+        def origin(manifest, _files):
+            manifest["provenance"]["origin"]["installation"] = uuid4().hex
+
+        data = package(2, change=distinct, alter=origin).getvalue()
+        confirm = importer.execute(io.BytesIO(data))["confirmation"]
+        rid, plan, content = build_plan(*checked_package(io.BytesIO(data)), unit)
+        scope = dict(id=rid, package=sha(data))
+        importer.call("reserve", **scope, plan=plan, confirmation=confirm)
+
+        def issue(conn, asset):
+            debit = conn.call("debit", asset=asset["id"], **scope)
+            assert debit["method"] == "POST"
+
+        def ticket(conn, asset):
+            body = canonical(dict(op="debit", asset=asset["id"], **scope))
+            response = conn.http.post(
+                "http://127.0.0.1:54321/rest/v1/rpc/sat07_ticket",
+                json={"p_unit": unit, "p_digest": sha(body)},
+            )
+            return response.raise_for_status().json(), body.decode()
+
+        def run(proof):
+            return db.execute(
+                "select satisfaction_history.run(%s,%s)", proof
+            ).fetchone()[0]
+
+        def refused(proof):
+            try:
+                run(proof)
+            except psycopg.errors.InsufficientPrivilege:
+                return
+            raise AssertionError("Prova aceita sem autoridade")
+
+        def upload(conn, asset):
+            source = content[asset["id"]]
+            if isinstance(source, str):
+                with ZipFile(io.BytesIO(data)) as archive:
+                    source = archive.read(source)
+            return conn.http.post(
+                conn.storage + asset["bucket"] + "/" + asset["name"],
+                content=source,
+                headers={
+                    "Content-Type": "application/pdf"
+                    if asset["kind"] == "pdf"
+                    else "image/jpeg",
+                    "x-upsert": "false",
+                },
+            )
+
+        def not_stored(conn, asset):
+            assert 400 <= upload(conn, asset).status_code < 500
+            assert (
+                sql(
+                    project,
+                    f"select count(*) from storage.objects where bucket_id='{asset['bucket']}' and name='{asset['name']}'",
+                )
+                == "0"
+            )
+            key = {asset["bucket"]: [asset["name"]]}
+            assert not any(physical_files(project, key).values())
+
+        first, second, third, fourth = plan["assets"][:4]
+        issue(importer, first)
+        proof = ticket(importer, second)
+        role(False)
+        try:
+            refused(proof)
+            not_stored(importer, first)
+        finally:
+            role(True)
+        # Controles positivos: a mesma prova e o mesmo débito valem com o papel.
+        assert run(proof)["method"] == "POST"
+        upload(importer, first).raise_for_status()
+
+        session = login()
+        with httpx.Client(
+            headers={
+                "Authorization": "Bearer " + session,
+                "Accept-Encoding": "identity",
+            },
+            trust_env=False,
+            timeout=30,
+        ) as other_client:
+            other = Importer(db, other_client, importer.storage, unit)
+            issue(other, third)
+            proof = ticket(other, fourth)
+            expect(
+                http("/auth/v1/logout?scope=local", method="POST", token=session),
+                204,
+                "logout SAT-07",
+            )
+            refused(proof)
+            not_stored(other, third)
 
     try:
         with (
@@ -176,20 +361,15 @@ process.stdout.write(String(count));""",
                 timeout=30,
             ) as client,
         ):
+            verify_no_direct_access(project, db)
             importer = Importer(db, client, local_storage(), unit)
             for v in (1, 2):
                 data = package(v).getvalue()
                 preview = importer.execute(io.BytesIO(data))
                 confirm = preview["confirmation"]
-                sql(
-                    project,
-                    f"update core.user_role_assignments set active=false where user_id='{actor}'",
-                )
+                role(False)
                 reject_ticket(token)
-                sql(
-                    project,
-                    f"update core.user_role_assignments set active=true where user_id='{actor}'",
-                )
+                role(True)
                 try:
                     importer.execute(io.BytesIO(data), str(uuid4()))
                     raise AssertionError("Prévia forjada")
@@ -349,8 +529,9 @@ process.stdout.write(String(count));""",
                             imported["research"], kind, imported["map"][table]["[1]"]
                         )
 
+            revoked_authority(db, client, importer)
             print(
-                "PASS SAT-07 v1/v2: autorização, prévia, concorrência, conflito, interrupção, retomada, hashes, recibo, inventários de lote/PDF, exclusão física e zero OMR."
+                "PASS SAT-07 v1/v2: autorização, prévia, concorrência, conflito, interrupção, retomada, hashes, recibo, inventários de lote/PDF, exclusão física interrompida e retomada, login sem acesso direto, revogação, logout e zero OMR."
             )
     except Exception as exc:  # noqa: BLE001 - não expor corpos ou credenciais no log
         frames = traceback.extract_tb(exc.__traceback__)

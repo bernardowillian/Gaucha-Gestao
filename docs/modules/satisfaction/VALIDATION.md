@@ -223,3 +223,21 @@ A fotografia da R06-B antecede a homologação R07. Na mesma pesquisa ainda exis
 - Timer `gg-sat05.timer` ativo e `Linger=yes` comprovam configuração. A retomada após recarga não demonstra boot físico, renovação das duas sessões e processamento após reinício. Conferir esses pontos no próximo boot autorizado conforme o [guia](SAT06_NATIVE_FRONTEND.md#sat-06-r05). Nenhuma falha induzida ou reinicialização neste fechamento.
 
 Esses limites permanecem como riscos operacionais para o mantenedor. A CI do commit documental e a decisão de merge são acompanhadas na [PR #151](https://github.com/bernardowillian/Gaucha-Gestao/pull/151). SAT-07 não iniciada. PROD NO-GO.
+
+## SAT-07 — candidata da PR #160
+
+### Revisão posterior à recuperação no legado
+
+Leitura estática de `aee5f9b` em 22/12/2026, sem escrita no legado. Um formulário de página recuperada não pode receber `review_decision` depois, por isso o validador não foi alterado.
+
+- `backend/app/imports.py`, `decide` (linhas 1034–1044): exige uma `AnswerReading` do formulário e página `recognized`.
+- `backend/app/page_recovery.py` (linha 239): a recuperação só atua em página `geometry` ou `failed`, e não muda esse status.
+- `backend/app/imports.py` (linhas 735–750 e 815–834): páginas em `recovered`, `pending` ou `rescan` com formulário não voltam à fila. A restauração de disposição é recusada em `recovered` e não enfileira página com histórico de recuperação.
+- `backend/app/import_worker.py` (linhas 117–151 e 207–210): a releitura de auditoria só acrescenta tentativa. `AnswerReading` nasce apenas no processamento de página enfileirada.
+- `backend/app/page_recovery.py` (linha 274): formulário de leitura automática não pode ser recuperado depois, o que também exclui a ordem inversa.
+
+A evidência é de código, sem ensaio no legado. Um pacote que contrarie essa regra com votos divergentes continua recusado, pois o validador compara revisão e recuperação com o voto atual.
+
+### Provas de execução acrescentadas
+
+[`sat07_runtime_proof.py`](../../../infra/local/sat07_runtime_proof.py), somente na CI descartável: login SQL sem `SELECT`, `INSERT`, `UPDATE` ou `DELETE` direto; prova e débito emitidos antes da revogação de papel e do logout local, recusados depois; exclusão com JPEG interrompida e retomada; presença física de cada arquivo conferida antes da exclusão e ausência depois.
