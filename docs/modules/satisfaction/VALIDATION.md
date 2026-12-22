@@ -241,3 +241,20 @@ A evidência é de código, sem ensaio no legado. Um pacote que contrarie essa r
 ### Provas de execução acrescentadas
 
 [`sat07_runtime_proof.py`](../../../infra/local/sat07_runtime_proof.py), somente na CI descartável: login SQL sem `SELECT`, `INSERT`, `UPDATE` ou `DELETE` direto; prova e débito emitidos antes da revogação de papel e do logout local, recusados depois; exclusão com JPEG interrompida e retomada; presença física de cada arquivo conferida antes da exclusão e ausência depois.
+
+### CI e DEV pessoal em 22/12/2026
+
+No SHA funcional `71717920c9d084433eac955146310dc29ddecb4f`, os dez checks passaram: [infraestrutura](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/51141243236), com a linha `PASS SAT-07 v1/v2` no log da identidade, e [fundação](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/51141243266). Sem segunda revisão humana.
+
+No checkout `/hd/projetos-empresa/Gaucha-Gestao`, projeto `gaucha-gestao-local`:
+
+- Antes: ledger em 92 (`20261221175935`), sem transação aberta, trabalho não concluído, exclusão pendente ou débito aberto.
+- Aplicado somente o incremento `20261222173424`, em transação única com o ledger, que passou a 93, seguido de recarga do esquema do PostgREST.
+- Banco: login `satisfaction_history_login` desabilitado, sem senha, limite de duas conexões e nenhuma relação alcançável diretamente. Bucket `satisfaction-history` privado, 3 MiB. Zero transferências, provas e objetos históricos. As 15 pesquisas anteriores permaneceram.
+- Identity: `server.mjs` e `storage.mjs` do contêiner idênticos aos do checkout.
+- Kong: arquivo idêntico ao do checkout. A chave JPEG válida chega ao Identity (401) e a inválida é recusada no gateway (404), o que confirma a recarga.
+- Frontend: Vite servido de `apps/web` deste checkout, `/satisfaction` com HTTP 200 e módulos com o bucket histórico.
+- Satisfação: transfer, worker e secondary idênticos ao checkout. No contêiner upload, as cópias de `sat05_transfer.py` e `sat05_worker.py`, que ele não executa, são anteriores. A SAT-07 não altera esses arquivos.
+- Smoke sem escrita: `sat07_ticket` anônimo com HTTP 401 e sem concessão a `anon`.
+
+Não executados no notebook: o importador de ponta a ponta, que exige sessão humana e cria pesquisas persistentes, e `scripts/ops/smoke.mjs`, que deixa uma unidade sintética permanente. Ambos ficam fora deste registro como evidência local. **PENDENTE DE HOMOLOGAÇÃO DO MANTENEDOR. PROD NO-GO.**
