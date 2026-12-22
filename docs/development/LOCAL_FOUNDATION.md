@@ -1,4 +1,4 @@
-# Fundação v1 — desenvolvimento e validação
+# Referência técnica de desenvolvimento e validação
 
 Para o DEV pessoal persistente `gaucha-gestao-local`, use o [README](../../README.md#primeiros-passos-ambiente-local) e o [runbook compartilhado](../operations/DOCKER_LOCAL_STANDARDIZATION.md). Os procedimentos de instalação e uso diário estão nos guias de plataforma.
 
@@ -28,36 +28,20 @@ Se faltarem bibliotecas do sistema, consulte a instalação usada na [CI](../../
 
 O job `validate` instala a árvore do lockfile com `npm ci` e audita também as dependências de desenvolvimento com `npm audit --audit-level=moderate`. Para uma correção pontual, registre os advisories com `npm audit --json`, confirme a origem dos pacotes com `npm explain` e revise as mudanças propostas por `npm audit fix --dry-run`. Preserve os intervalos dos manifests quando a versão corrigida couber neles. Confira o diff do lockfile e repita a instalação e a auditoria antes de enviar a PR.
 
-## Registro histórico da fundação
+## Frontend e CI
 
-O recorte a seguir acompanha a baseline de outubro de 2026. O [registro de outubro do guia](https://github.com/The-Vonky/Gaucha-Gestao/blob/d0573512e97e9d93cc0202411b783d1a6f16d2f5/docs/development/LOCAL_FOUNDATION.md) preserva o roteiro anterior da Supabase CLI. Para autorização vigente e estado de implementação, consulte o [portal](../README.md).
+Para mudanças de frontend, execute conforme o escopo e os checks exigidos:
 
-## Regras operacionais da fundação
+```bash
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npm run verify:build
+npm audit --audit-level=moderate
+```
 
-- Perfis, papéis, catálogo de setores e atribuições são administração global.
-  Unidades e logs aceitam permissões no escopo correspondente.
-- Consultar setores permite ler nomes das unidades para inspecionar os vínculos.
-- Um papel só pode ser concedido quando o administrador tem todas as permissões
-  dele no escopo solicitado. Editar sua composição exige essas permissões globais.
-- Papéis de sistema são protegidos; crie um papel personalizado para outras composições.
-- Não é possível desativar a própria conta nem revogar a própria atribuição pela UI/API.
-- Desativar um usuário revoga suas atribuições; reativar não as restaura.
-- Unidades/setores inativos preservam leitura histórica; não aceitam novos vínculos.
-- Atualizações usam `version`; a composição de papéis é substituída atomicamente.
-- Desvincular setor referenciado por atribuição é bloqueado, inclusive para preservar histórico.
-- Audit v1 opera o checklist canônico de 158 critérios por unidade (criação, preenchimento,
-  finalização e reabertura via RPCs confiáveis). Planos de Ação manuais e por AP/NAT,
-  execução/verificação de eficácia e evidências binárias dos planos estão implementados.
-  Exportação/relatórios de Audit (Excel e impressão/PDF) e anexos por critério
-  (Checklist Evidence) estão integrados na `main`; veja
-  `docs/modules/audit/CHECKLIST_EVIDENCE_V1.md` para contrato e gates restantes.
-  O histórico por unidade pagina `inspection_summaries` em blocos de 500 desde a PR #13,
-  evitando o truncamento silencioso pelo limite Data API de 1.000 linhas. O software
-  funcional e o hardening pré-homologação da Qualidade v1 estão concluídos após a PR #14; Login v3 · Elo foi
-  integrado pela PR #17. A baseline de aplicação verificada é o commit `22334995b5b239274c5c1adc98495357ec0d7980`, integrado à `main`, com
-  CI de aplicação `37017170877` e infraestrutura reproduzível `37017171393` verdes. A homologação física P1–P9
-  e a prontidão operacional O1–O8 permanecem abertas conforme `docs/modules/audit/QUALITY_ACCEPTANCE_V1.md`.
-  Production ready: NÃO.
+Confira os jobs da revisão. O fluxo inclui `validate`, integração real em `action-plans-integration` e infraestrutura em `infra-validate`. Laboratórios descartáveis de `scripts/ops` não autorizam deploy nem intervenção no STAGING persistente.
 
 ## Concorrência em testes locais
 
@@ -67,7 +51,9 @@ Para repetir uma suíte com timeouts intermitentes, reduza a concorrência local
 npm test -- --maxWorkers=4
 ```
 
-Quatro workers são um exemplo. Ajuste à capacidade da máquina e evite sobrepor a suíte a integrações pesadas no mesmo runtime. Preserve as asserções e os comandos da CI. Na PR #130, Auditorias passou isoladamente e a suíte completa passou com dois workers. Na PR #133, timeouts e um HTTP 502 de origem indeterminada passaram em repetições isoladas. Na PR #134, a rodada inicial com 84 workers teve quatro timeouts. No SHA final da PR, a repetição com quatro workers aprovou 1.231 testes em 85 suítes. Esses recortes registram a recuperação dos ensaios, com diagnóstico causal ainda incompleto. [PR #130](https://github.com/The-Vonky/Gaucha-Gestao/pull/130) · [PR #133](https://github.com/The-Vonky/Gaucha-Gestao/pull/133) · [PR #134](https://github.com/The-Vonky/Gaucha-Gestao/pull/134).
+Quatro workers são um exemplo. Ajuste à capacidade da máquina e evite sobrepor a suíte a integrações pesadas no mesmo runtime. Preserve as asserções e os comandos da CI.
+
+Se houver intermitência em `action-plans-integration`, consulte a [issue #41](https://github.com/bernardowillian/Gaucha-Gestao/issues/41) e registre a ocorrência na [#57](https://github.com/bernardowillian/Gaucha-Gestao/issues/57) antes de abrir outra issue. Uma repetição verde não comprova correção da causa.
 
 ## Testes de banco
 
@@ -88,7 +74,6 @@ A presença de uma suíte no workflow não comprova que sua execução passou; c
 os jobs da revisão correspondente.
 Dispositivos reais iOS/Android exigem validação manual separada.
 
-Antes de integrar
-um ambiente real, valide login, convite, restauração de sessão e chamadas Data API
-com a configuração local acima. A CI executa somente validações, sem deploy.
+Antes de integrar um ambiente real, valide login, convite, restauração de sessão e chamadas Data API
+no DEV configurado pelo runbook. A CI executa somente validações, sem deploy.
 

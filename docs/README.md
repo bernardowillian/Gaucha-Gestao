@@ -10,11 +10,11 @@
 | Usar Identity no DEV | [Runbook GG-05B](operations/GG_05B_IDENTIDADE_DEV.md) |
 | Diagnosticar miniaturas nativas no DEV | [Runbook Storage/imgproxy](operations/AUD_IMG_02_IMGPROXY_LOCAL_RUNBOOK.md) |
 | Entender testes de fundação, CI e laboratórios | [Validação da fundação](development/LOCAL_FOUNDATION.md) · [Infraestrutura descartável](../infra/README.md) |
-| Trabalhar com agentes e entregar para homologação | [AGENTS.md](../AGENTS.md) · [Coordenação](development/PARALLEL_AGENT_WORKFLOW.md) · [Handover](development/AI_WORKFLOW.md) |
+| Coordenar agentes e homologar no notebook | [AGENTS.md — manual universal para desenvolvedores IA](../AGENTS.md) |
 | Diagnosticar ou planejar mudança no STAGING C30 | [Diagnóstico](operations/C30_STAGING_RUNBOOK.md) · [Cloudflare Tunnel](operations/C30_STAGING_CLOUDFLARE_RUNBOOK.md) · [Guia de release](operations/C30_STAGING_RELEASE_GUIDE.md) |
 | Preparar continuidade operacional | [Backup e recuperação](architecture/BACKUP_RECOVERY.md) · [Lacunas da C30](operations/C30_BACKUP_GAPS.md) · [Plano operacional](operations/C30_BACKUP_OPERATIONAL_PLAN.md) |
 
-[Instruções do Claude Code](../CLAUDE.md) · [Template de PR](../.github/pull_request_template.md) · [Matriz de operações](operations/OPERATIONS_MATRIX.md)
+[Adaptador do Claude Code](../CLAUDE.md) · [Template de PR](../.github/pull_request_template.md) · [Matriz de operações](operations/OPERATIONS_MATRIX.md)
 
 ## Entender arquitetura, contratos e módulos
 
