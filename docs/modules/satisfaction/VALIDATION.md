@@ -643,9 +643,9 @@ A drenagem dura o resto do trabalho em curso. Com PDFs de 10 páginas são segun
 
 #### Critérios recomendados
 
-Propostos a partir das medições e sujeitos ao aceite do mantenedor. Na C30, repetir a medição antes de tratá-los como bloqueantes.
+Aceitos pelo mantenedor em 23/12/2026, junto com as limitações operacionais acima. Na C30, repetir a medição antes de tratar os critérios de desempenho como bloqueantes.
 
-| Critério | Proposta |
+| Critério | Aceito |
 | --- | --- |
 | Integridade | 100% reconciliado, uma tentativa por trabalho, nenhum lease órfão, OOM ou 5xx. Bloqueante |
 | PDF de 1.000 páginas | Concluir em até 30 minutos (ao menos 0,56 página/s) |
@@ -657,22 +657,22 @@ Propostos a partir das medições e sujeitos ao aceite do mantenedor. Na C30, re
 
 ### Jornada funcional humana final
 
-Meta de 15 minutos no localhost. Preparada e **não executada**: nenhum dado foi criado. Exige GO, pois cria uma pesquisa sintética persistente no DEV pessoal. Não repete o que já foi homologado na [SAT-06](#fechamento-da-sat-06), no [histórico](#resultado-da-homologação--23122026) e no [Bloco A](#resultado-do-bloco-a--23122026); confere apenas o percurso integrado de ponta a ponta.
+Meta de 15 minutos no localhost. Autorizada em 23/12/2026 e **aguardando execução e aceite**. Cria uma pesquisa sintética persistente no DEV pessoal e a exclui no fim. Não repete o que já foi homologado na [SAT-06](#fechamento-da-sat-06), no [histórico](#resultado-da-homologação--23122026) e no [Bloco A](#resultado-do-bloco-a--23122026); confere o percurso integrado de ponta a ponta.
 
-Antes, o agente confirma o SHA servido e os serviços e gera o arquivo, sem contar no tempo:
+Antes, o agente confirma o SHA servido, o ledger e os dois consumidores e gera o arquivo, sem contar no tempo:
 
 ```bash
 pasta=$(mktemp -d) && docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD":/repo:ro -v "$pasta":/saida gaucha-gestao-local-satisfaction-worker python -B -c 'import sys; sys.path[:0]=["/repo/infra/local","/repo/apps/satisfaction","/repo/apps/satisfaction/tests"]; import sat09_capacity as c; open("/saida/sat09-final.pdf","wb").write(c.document(1,10)[0])' && echo "$pasta/sat09-final.pdf"
 ```
 
-| # | Ação em [Satisfação](http://127.0.0.1:5173/satisfaction) | Esperado | Meta |
+| # | Ação | Esperado | Meta |
 | --- | --- | --- | --- |
-| 1 | Entrar e criar a pesquisa **SAT-09 final sintética** | Pesquisa vazia na unidade de teste | 2 min |
-| 2 | Importar `sat09-final.pdf` e acompanhar | 10 páginas reconhecidas, sem recarregar a tela | 3 min |
-| 3 | Visão geral e painel | 10 formulários; 8 votos "satisfeito", um por indicador, e 2 "razoável" em pratos do dia e apresentação; demais em branco | 2 min |
-| 4 | Corrigir um voto e consultar o histórico | Total atualizado e alteração registrada com autor | 3 min |
-| 5 | Abrir o PDF original e um recorte | Documento e recorte correspondentes à página | 2 min |
-| 6 | Conferir os totais de uma pesquisa já existente | Sem mudança | 1 min |
-| 7 | Excluir a pesquisa criada e sair | Pesquisa ausente; rota protegida volta ao login | 2 min |
+| 1 | Entrar, abrir as [pesquisas da unidade sintética A](http://127.0.0.1:5173/satisfaction#unidades/b0c68e52-b0e9-4c4f-af02-5f2ea8eb1b69/pesquisas) e criar uma **Nova pesquisa** de nome **SAT-09 final sintética** | Pesquisa vazia | 2 min |
+| 2 | Aba **Importar PDFs**: enviar `sat09-final.pdf` e acompanhar | 10 páginas reconhecidas, sem recarregar a tela | 3 min |
+| 3 | Aba **Visão geral** | 10 formulários; 8 votos "satisfeito", um por indicador, e 2 "razoável", em pratos do dia e apresentação; demais em branco | 2 min |
+| 4 | Aba **Revisão de votos**, todas as leituras: corrigir um voto, abrir o formulário e o **Histórico do formulário** | Total atualizado e alteração registrada com autor | 3 min |
+| 5 | Abrir o PDF original e o recorte do voto corrigido | Documento e recorte correspondentes à página | 2 min |
+| 6 | Abrir a [Histórica sintética v2](http://127.0.0.1:5173/satisfaction#pesquisas/efcd4909-026d-5fd1-b717-1e4fe647798f/visao-geral) | 3 formulários, sem mudança | 1 min |
+| 7 | Voltar à pesquisa criada, **Excluir pesquisa** e sair da aplicação | Pesquisa ausente; o endereço dela volta ao login | 2 min |
 
 A pausa operacional não se repete na jornada: está coberta por C3 e pela prova ponta a ponta.
