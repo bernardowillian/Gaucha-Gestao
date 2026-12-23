@@ -1,0 +1,68 @@
+name: SAT-09 capacity
+# Manual. Carga pesada somente em runner hospedado e descartável, sem dados reais.
+on:
+  workflow_dispatch:
+    inputs:
+      escala:
+        description: "ensaio valida o executor; completa produz os resultados"
+        type: choice
+        options: [ensaio, completa]
+        default: ensaio
+  # Temporário: registra o workflow antes de ele existir na main. Remover antes da revisão final.
+  push:
+    branches: [claude/sat-09-capacidade]
+    paths: [.github/workflows/sat09-capacity.yml]
+permissions:
+  contents: read
+concurrency:
+  group: sat09-capacity
+  cancel-in-progress: false
+env:
+  GG_IDENTITY_CI_PROJECT: gg-identity-ci-${{ github.run_id }}-${{ github.run_attempt }}
+  SAT09_SCALE: ${{ inputs.escala || 'ensaio' }}
+jobs:
+  c1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps: &steps
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - run: npm ci
+      - name: Dependências Python com hashes
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/sat09-venv"
+          "$RUNNER_TEMP/sat09-venv/bin/python" -m pip install --require-hashes --only-binary=:all: \
+            -r apps/satisfaction/requirements.txt -r apps/satisfaction/requirements-sat03.txt \
+            -r apps/satisfaction/requirements-sat05.txt
+      - name: Base e identidade no Compose descartável
+        run: python3 -B infra/local/rehearse-identity.py
+      - name: Prova de capacidade
+        run: '"$RUNNER_TEMP/sat09-venv/bin/python" -B infra/local/sat09_capacity.py "$GITHUB_JOB"'
+      - name: Publicar o relatório sintético
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sat09-${{ github.job }}-${{ env.SAT09_SCALE }}
+          path: ${{ runner.temp }}/sat09-capacity/*.json
+          if-no-files-found: ignore
+      - name: Remover exclusivamente o Compose descartável da CI
+        if: always()
+        shell: bash
+        run: |
+          if test -f "$RUNNER_TEMP/gg-identity-ci.env"; then
+            docker ps --all --quiet --filter "label=com.docker.compose.project=$GG_IDENTITY_CI_PROJECT" | xargs -r docker rm -f
+            docker compose -f infra/local/compose.yaml --env-file "$RUNNER_TEMP/gg-identity-ci.env" -p "$GG_IDENTITY_CI_PROJECT" down -v --remove-orphans
+          fi
+  c2:
+    needs: c1
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps: *steps
