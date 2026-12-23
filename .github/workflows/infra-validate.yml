@@ -221,6 +221,10 @@ jobs:
         run: |
           docker exec -i "$GG_IDENTITY_CI_PROJECT-db-1" psql -XqAt -U supabase_admin -d postgres \
             < tests/integration/sat05-ledger.sql
+      - name: Invariantes de autoridade SAT-09 sobre o catálogo completo
+        run: |
+          docker exec -i "$GG_IDENTITY_CI_PROJECT-db-1" psql -XqAt -U supabase_admin -d postgres \
+            < tests/integration/sat09-catalog.sql
       - name: Impressão do contrato SAT-05 após instalação limpa
         run: |
           docker exec -i "$GG_IDENTITY_CI_PROJECT-db-1" psql -XqAt -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \

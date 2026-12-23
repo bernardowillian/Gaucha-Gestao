@@ -417,6 +417,92 @@ for _ in range(3):
     print("PASS SAT-05 reconciliação: expiração reteve o fingerprint, liberado após confirmação específica da ausência.")
 
 
+def pause_pdfs(project, page_counts):
+    """PDFs sintéticos distintos, com uma marca válida por página."""
+    return [base64.b64decode(item) for item in json.loads(docker(project, "satisfaction-worker", ["python", "-B", "-c", """
+import base64, json, sys
+ns={'__name__':'sat05_pdf_fixture'}
+exec(compile(sys.stdin.buffer.read(),'synthetic_pdf.py','exec'),ns)
+docs=[ns['pdf_bytes']([ns['form']([(row,column,ns['BLACK'],'x')]) for row in range(count)])
+      for column,count in enumerate(json.loads(sys.argv[1]))]
+print(json.dumps([base64.b64encode(doc).decode() for doc in docs]))
+""", json.dumps(page_counts)], SOURCE.read_bytes()))]
+
+
+def assert_safe_pause(project, unit, token, technical_id):
+    """SAT-09: NOLOGIN interrompe aquisições, conclui o trabalho em curso e preserva a sessão."""
+    research = str(uuid4())
+    sql(project, f"""insert into satisfaction.researches(id,unit_id,name,competence)
+      values ('{research}','{unit}','Pausa segura sintética','2097-02-01')""")
+    *initial, during = pause_pdfs(project, [6, 5, 4, 3, 2])
+    scope = f"satisfaction_control.jobs j where j.research_id='{research}'"
+    attempts = f"satisfaction_control.attempts a join satisfaction_control.jobs j on j.id=a.job_id where j.research_id='{research}'"
+    backends = f"select count(*) from pg_stat_activity where usename='{WORKER_ROLE}'"
+
+    def states():
+        return sql(project, f"""select coalesce(string_agg(j.document_id::text||':'||j.state||':'||j.attempt_count,
+          ',' order by j.document_id),'') from {scope}""")
+
+    def wait(query, expected, seconds, phase):
+        deadline = time.monotonic() + seconds
+        while sql(project, query) != expected:
+            if time.monotonic() > deadline:
+                raise SystemExit(f"SAT-09 pausa: {phase}. Trabalhos: {states()}.")
+            time.sleep(0.2)
+
+    def check(query, phase):
+        if sql(project, query) != "t":
+            raise SystemExit(f"SAT-09 pausa: {phase}. Trabalhos: {states()}.")
+
+    result, _ = upload(research, token, initial, str(uuid4()))
+    files = json.loads(expect(result, 200, "carga sintética da pausa"))["files"]
+    if len(files) != 4 or any(item["status"] != "confirmed" for item in files):
+        raise SystemExit("SAT-09 pausa: carga sintética não confirmada.")
+    wait(f"select count(*) from {scope} and j.state='leased'", "1", 30, "nenhum trabalho em andamento")
+    in_flight = str(UUID(sql(project, f"select j.document_id from {scope} and j.state='leased'")))
+    paused_at = time.monotonic()
+    sql(project, f"alter role {WORKER_ROLE} nologin")
+    wait(backends, "0", 60, "consumidor não drenou")
+    drained = time.monotonic() - paused_at
+    check(f"""select (select state='complete' from {scope} and j.document_id='{in_flight}')
+      and (select count(*) filter (where j.state='queued' and j.attempt_count=0) >= 2
+        and count(*) filter (where j.state not in ('queued','complete'))=0 from {scope})
+      and (select count(*) from {attempts}) = (select count(*) from {scope} and j.state='complete')
+      and not exists (select 1 from satisfaction_control.attempts where consumer_id='{technical_id}' and state='leased')""",
+          "drenagem deixou trabalho em andamento, lease ou fila inconsistente")
+
+    result, _ = upload(research, token, [during], str(uuid4()))
+    added = json.loads(expect(result, 200, "ingresso durante a pausa"))["files"]
+    if len(added) != 1 or added[0].get("status") != "confirmed":
+        raise SystemExit("SAT-09 pausa: ingresso durante a pausa não confirmado.")
+    frozen = states()
+    time.sleep(6)  # Três ciclos ociosos do consumidor.
+    if states() != frozen or sql(project, backends) != "0":
+        raise SystemExit("SAT-09 pausa: houve aquisição durante a pausa.")
+    running = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", f"{project}-satisfaction-worker-1"],
+                             check=True, capture_output=True, text=True, timeout=20).stdout.strip()
+    check(f"""select enabled and generation=1 and exists (select 1 from auth.sessions s where s.id=c.session_id)
+      from satisfaction_control.consumers c where user_id='{technical_id}'""", "vínculo técnico alterado pela pausa")
+    if running != "true":
+        raise SystemExit("SAT-09 pausa: consumidor encerrado durante a pausa.")
+
+    sql(project, f"alter role {WORKER_ROLE} login")
+    wait(f"select count(*) from {scope} and j.state='complete'", "5", 120, "retomada incompleta")
+    check(f"""select (select bool_and(j.attempt_count=1) from {scope})
+      and (select count(*)=5 and count(distinct a.job_id)=5 and bool_and(a.state='complete') from {attempts})
+      and not exists (select 1 from satisfaction.documents d where d.research_id='{research}' and
+        (select count(*) from satisfaction.forms f where f.document_id=d.id)
+          is distinct from (select count(*) from satisfaction.pages p where p.document_id=d.id))
+      and (select count(*)=20 and count(distinct (document_id,page_number))=20 from satisfaction.forms
+        where research_id='{research}')
+      and (select count(*)=160 from satisfaction.answers a join satisfaction.forms f on f.id=a.form_id
+        where f.research_id='{research}')
+      and not exists (select 1 from satisfaction.batches where research_id='{research}' and status='processing')""",
+          "retomada com perda, duplicidade, nova tentativa ou lote pendente")
+    print(f"PASS SAT-09 pausa: trabalho em curso concluído em {drained:.1f} s, nenhuma aquisição durante a pausa,",
+          "ingresso preservado na fila e retomada com a mesma sessão: 5 trabalhos, 20 formulários, 5 tentativas.")
+
+
 def verify_runtime(project, credentials, technical):
     if (os.environ.get("CI") != "true" or os.environ.get("GITHUB_ACTIONS") != "true"
             or not re.fullmatch(r"gg-identity-ci-\d+-\d+", project)):
@@ -526,6 +612,8 @@ def verify_runtime(project, credentials, technical):
         step("sat07")
         from sat07_runtime_proof import verify_history
         verify_history(project, token)
+        step("pausa")
+        assert_safe_pause(project, unit, token, technical_id)
         step("revogacao")
         assert_revocation(project, technical_id, session)
     finally:
