@@ -456,19 +456,43 @@ Uma sessão separada do Claude Code revisou `6d6de81b995d0fc85865005c1c29ab576d5
 
 A visão focada repete a busca completa a cada 12 segundos de intervalo. Observar essa amplificação no futuro ensaio de concorrência sustentada. Em rede lenta, um prazo esgotado na atualização periódica retira os recortes já exibidos até uma nova consulta completar.
 
+### Divergências da homologação humana · 23/12/2026
+
+No SHA `294fcac02a3da8bb221cbdc7693ba7e4a6f82733`, o mantenedor observou, no Formulário 2 da **Histórica sintética SAT-09** (`657615df-b8fa-5b72-b37a-9a40ee4ff0c8`, `teste.pdf`, página 1), dois recortes inteiramente brancos, sem mensagem de erro, também após **Ampliar recorte**. Nada foi salvo.
+
+| Divergência | Observado | Objeto selecionado |
+|---|---|---|
+| H-A01 | Voto de pratos do dia, validado como Muito satisfeito | `answer`, JPEG de 50×24 com todos os pixels brancos |
+| H-A02 | Comentário "Teste", com rabisco azul visível na página | `comment`, idêntico ao anterior |
+
+**Investigação, somente leitura.** As evidências estão associadas à pesquisa, ao documento e à página corretos. Os três objetos baixados do Storage (os dois acima e o `page_comment`) são JPEGs válidos. O `page_comment`, de 160×72, tem menor prioridade e mostra apenas o topo do título, sem o rabisco. O quadro com **Ampliar** indica imagem carregada, pois ausência ou erro exibem texto. A RPC não foi chamada como usuário autenticado: a seleção foi deduzida da sua definição, das tabelas e das regras do código.
+
+**Causa.** O gerador em [`test_sat07_transfer.py`](../../../apps/satisfaction/tests/test_sat07_transfer.py) recorta `image[:24, :50]`, canto branco do formulário sintético, e `image[24:96, :160]`, que não alcança a área de comentário. A v2 tem o mesmo hash branco nos recortes.
+
+**Comparação com `main`.** Somente estática: a leitura de `origin/main` (`2f8758b`) mostra a mesma regra de seleção. A `main` não foi executada.
+
+**Classificação.** Limitação comprovada das fixtures históricas, sem evidência de regressão da [PR #165](https://github.com/bernardowillian/Gaucha-Gestao/pull/165), aceita pelo mantenedor. Os recortes de dados reais do legado não foram verificados.
+
+**Melhoria futura, não implementada:** corrigir as coordenadas da fixture e recusar recorte branco no teste. Isso muda os bytes dos pacotes, não corrige pesquisas já importadas e qualquer reimportação exige autorização.
+
 ### Homologação humana do Bloco A
 
-No localhost, com as pesquisas sintéticas existentes, sem criar dados. As posições 51 e 101 ficam comprovadas pelos testes automatizados. Os endereços das duas interfaces estão no [passo 8](#homologação-da-sat-09-no-dev-pessoal).
+Pendente. No localhost, com as pesquisas existentes, sem criar dados e **sem salvar**: sair de cada editor por **Cancelar**. As posições 51 e 101 ficam comprovadas pelos testes automatizados.
 
-| # | Ação | Esperado |
-|---|---|---|
-| 1 | Ficha (`/satisfaction/researches/<pesquisa>/forms/<ficha>`): **Revisar** um voto e, depois, o comentário | Recorte aberto corresponde ao alvo. Cancelar volta à lista completa de evidências |
-| 2 | Interface principal (`#pesquisas/<pesquisa>/…`): filas de votos e comentários e, na aba Importar, **Ver imagem original** e **Ver área de comentário** | Recorte ou página corretos |
-| 3 | Interface nativa (`/satisfaction/comments`): **Ver origem** e **Ocultar origem** | Recorte do comentário do formulário escolhido |
-| 4 | Trocar rapidamente de formulário, indicador e item da fila | Nenhum recorte do item anterior |
-| 5 | Manter a visão focada aberta por mais de 30 segundos | Conteúdo estável, sem erro nem perda do recorte |
-| 6 | Repetir o item 1 com rede lenta no navegador | Carregamento e depois o recorte, ou busca incompleta com **Tentar novamente**. Nunca ausência |
-| 7 | Encerrar a sessão em outra aba e consultar um recorte | Falha de sessão ou retorno ao acesso, sem imagem nova |
-| 8 | Na ficha, seguir **Abrir página de origem** | Lista paginada com todas as evidências e **Consultar PDF original** |
-| 9 | Aba Importar principal, PDF sem página | **Abrir PDF original** disponível |
-| 10 | **Histórica sintética SAT-09**, ficha da página 1 | **Evidência da tentativa de leitura** e **Evidência da leitura arquivada** |
+- **Recortes visuais:** **OMR sintético R06 antes**, com evidências do processamento. Na ficha do item 1, os dois objetos foram abertos no diagnóstico: o voto mostra **Indicador sintetico 1** com um X, e o comentário, o rabisco azul. As telas não foram abertas autenticadas.
+- **Históricas:** v1, v2 e SAT-09 ficam para proveniência, datas, rótulos e documentos originais. Recorte branco nelas é esperado.
+
+| # | Caminho | Ação | Esperado |
+|---|---|---|---|
+| 1 | [Ficha R06](http://127.0.0.1:5173/satisfaction/researches/067b43e3-2746-4c9c-87d9-e96f1690996d/forms/41bfb639-d775-4cf0-8b6f-9d08b74b9b8b) | **Revisar** pratos do dia e **Cancelar**. Depois **Revisar comentário** e **Cancelar** | X no indicador 1 e, no comentário, rabisco azul. Ao cancelar, volta a lista completa de evidências |
+| 2 | [Revisão de votos](http://127.0.0.1:5173/satisfaction#pesquisas/067b43e3-2746-4c9c-87d9-e96f1690996d/revisao?visao=all) | Em **Ocorrências**, manter **Todas as leituras** e percorrer itens | Recorte do indicador do item selecionado |
+| 3 | [Comentários](http://127.0.0.1:5173/satisfaction#pesquisas/067b43e3-2746-4c9c-87d9-e96f1690996d/comentarios) | Selecionar itens e manter **Recorte do comentário** aberto | Rabisco e página do item selecionado |
+| 4 | [Importar PDFs](http://127.0.0.1:5173/satisfaction#pesquisas/067b43e3-2746-4c9c-87d9-e96f1690996d/importar) | No lote, abrir **Detalhes por página** e usar **Ver imagem original** e **Ver área de comentário** | Página e área de comentário corretas |
+| 5 | [Comentários nativos](http://127.0.0.1:5173/satisfaction/comments) | No comentário da SAT-09, **Ver origem** e **Ocultar origem** | Contexto do formulário escolhido, com recorte branco. A R06 não tem transcrições e não aparece aqui |
+| 6 | Itens 1 a 3 | Trocar rapidamente de formulário, indicador e item | Nenhum recorte do item anterior |
+| 7 | Item 1, editor aberto | Manter por mais de 30 segundos | Conteúdo estável, sem erro nem perda do recorte |
+| 8 | Item 1, com rede lenta no navegador | Reabrir o recorte | Carregamento e depois o recorte, ou busca incompleta com **Tentar novamente**. Nunca ausência |
+| 9 | Item 1 e outra aba | Encerrar a sessão e consultar um recorte | Falha de sessão ou retorno ao acesso, sem imagem nova |
+| 10 | Ficha R06 | **Abrir página de origem** | **Original e evidências** com lista paginada e **Consultar PDF original** |
+| 11 | [Importar SAT-09](http://127.0.0.1:5173/satisfaction#pesquisas/9ae26909-852a-5021-8025-49cf1ddf4b61/importar) e [Importar v1](http://127.0.0.1:5173/satisfaction#pesquisas/4a65014c-ef7a-5194-8ac0-d14b6016ddc1/importar) | **Visualizar PDF** e, depois, **Abrir PDF original**, inclusive no PDF sem página da v1 | Documento original disponível |
+| 12 | [Ficha SAT-09](http://127.0.0.1:5173/satisfaction/researches/9ae26909-852a-5021-8025-49cf1ddf4b61/forms/657615df-b8fa-5b72-b37a-9a40ee4ff0c8) | Conferir **Original e evidências** | **Evidência da tentativa de leitura** e **Evidência da leitura arquivada** com 02/01/2026, demais recortes com **Data original não registrada** |
