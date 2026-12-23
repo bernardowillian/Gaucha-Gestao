@@ -81,7 +81,7 @@ class Session:
     def __init__(self, project, unit, role, label):
         self.id, self.email = str(uuid4()), f"sat09-{label}-{uuid4()}@example.test"
         self.password = secrets.token_hex(24)
-        self.lock, self.value, self.issued = threading.Lock(), None, 0.0
+        self.lock, self.value, self.issued = threading.Lock(), None, None
         account(project, self.id, self.email, self.password)
         sql(project, f"""begin;
           insert into private.identity_credentials(user_id,state) values ('{self.id}','active');
@@ -91,7 +91,8 @@ class Session:
 
     def token(self):
         with self.lock:
-            if time.monotonic() - self.issued > 2400:
+            # O relógio monotônico de um runner recém-ligado pode ser menor que a validade.
+            if self.issued is None or time.monotonic() - self.issued > 2400:
                 result = http("/auth/v1/token?grant_type=password", method="POST",
                               payload={"email": self.email, "password": self.password})
                 self.value = json.loads(expect(result, 200, "sessão humana"))["access_token"]
@@ -507,7 +508,7 @@ def run_c2(env, scale, report, failures):
     managers = [Session(env.project, env.unit, "satisfaction_manager", f"c2-{i}") for i in range(2)]
     viewer = Session(env.project, env.unit, "satisfaction_viewer", "c2-viewer")
     ingress, samples, timeline = Ingress(env), [], []
-    last_send, turn, paused = [0.0, 0.0], 0, None
+    turn, paused = 0, None
     started = time.monotonic()
     ingress.send(researches[0], managers[0], 4, scale["c2_pages"])
     ingress.send(researches[1], managers[1], 4, scale["c2_pages"])
