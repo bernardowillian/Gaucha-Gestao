@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { fetchPrivateObject } from '../../../core/auth/privateStorage'
-import { focusEvidence, rpc } from '../api'
+import { focusedEvidence } from '../evidence'
+import { rpc } from '../api'
 import { EvidenceCrop } from './EvidenceCrop'
 
 async function original(id: string, signal: AbortSignal) {
@@ -44,20 +45,18 @@ async function render(id: string, page: number, signal: AbortSignal) {
 async function evidence(form: string, indicator: string, signal: AbortSignal) {
   const f = await rpc('sat04_form', { p_form: form }, signal)
   if (!f?.document_id || !f.page_number) return
-  const items = await rpc(
-    'sat06_evidence',
-    { p_research: f.research_id, p_document: f.document_id, p_page: f.page_number },
-    signal,
+  const [match] = await focusedEvidence(
+    { p_research: f.research_id, p_document: f.document_id, p_page: f.page_number }, indicator, signal,
   )
-  const match = focusEvidence(items, indicator)[0]
-  if (!match) return
+  if (!match || match.kind === 'page') return
   const response = await fetchPrivateObject(match.object_key.endsWith('.jpg') ? 'satisfaction-history' : 'satisfaction-evidence', match.object_key, signal)
-  if (response.ok) return response.blob()
+  if (!response.ok) throw new Error('Falha na consulta do recorte.')
+  return response.blob()
 }
 
 export function useMedia(id: string, selector: number | string) {
   const key = id + '/' + selector
-  const [result, setResult] = useState<{ key: string; url?: string }>()
+  const [result, setResult] = useState<{ key: string; url?: string; failed?: boolean }>()
   useEffect(() => {
     const controller = new AbortController()
     const signal = controller.signal
@@ -70,7 +69,7 @@ export function useMedia(id: string, selector: number | string) {
         setResult({ key, url })
       })
       .catch(() => {
-        if (!signal.aborted) setResult({ key })
+        if (!signal.aborted) setResult({ key, failed: true })
       })
     return () => {
       controller.abort()
@@ -82,6 +81,7 @@ export function useMedia(id: string, selector: number | string) {
 
 export function PrivateCrop({ id, selector, alt }: { id: string; selector: string | number; alt: string }) {
   const media = useMedia(id, selector)
+  if (media?.failed) return <p role="alert">Não foi possível consultar a imagem.</p>
   return media ? (
     <EvidenceCrop src={media.url ?? null} alt={alt} unavailable="Recorte indisponível." />
   ) : (

@@ -428,3 +428,19 @@ GO do mantenedor. SHA funcional homologado: `cc4eafa7395eb7cfe2c59cc640b11e7f232
 - O contêiner Auth registrava seis reinicializações na pré-verificação. Os logs tinham falhas de conexão com o banco recusada. A causa das seis reinicializações não foi confirmada. O serviço estava saudável.
 
 Sem segunda revisão humana. **PROD NO-GO.**
+
+## SAT-09 — Bloco A da segunda frente
+
+Em 23/12/2026, a [PR #162](https://github.com/bernardowillian/Gaucha-Gestao/pull/162) integrou a primeira frente em `b6616f13f8b03cc9f9e7ac0dc3c03b0ae5f61a39`. A homologação H01–H12 acima e a CI pós-merge de [fundação](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/51328564482) e [infraestrutura](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/51328564374) encerram essa frente. A [#159](https://github.com/bernardowillian/Gaucha-Gestao/issues/159) segue aberta. R02 fica para a preparação da migração oficial.
+
+### Correção e provas isoladas em 23/12/2026
+
+Na base `670260c`, a reprodução da A03 selecionou o recorte da página em vez do comentário na posição 51. As duas interfaces agora percorrem os metadados por UUID antes de aplicar a prioridade global. A lista geral mantém paginação manual. A busca dirigida interrompe uma consulta incompleta sem selecionar um resultado parcial. O orçamento local é de 20 chamadas de evidências e 12 segundos por busca, com consulta adicional de visibilidade da pesquisa quando o conjunto final é vazio. Uma resposta cheia na vigésima chamada não prova o fim da lista.
+
+Os [testes isolados](../../../tests/satisfaction-evidence.test.ts) cobrem posições 51 e 101, limite exato, ausência autorizada, perda de visibilidade, falha de sessão simulada, cancelamento, cursor repetido, limite de consultas e rótulos. As 11 suítes locais de Satisfação passaram (60 testes). O [teste do adaptador](../../../tests/satisfaction-legacy.test.ts) preserva o PDF sem página com zero páginas e um formulário. A aba Importar da interface principal oferece o original por documento. A rota de digitalização não é um inventário de originais. Nenhuma alteração no contrato histórico, nas reservas, nas políticas de acesso ou no banco.
+
+### Ambiente e limites
+
+No DEV pessoal, consulta somente leitura confirmou ledger 95 até `20261223025341`, runtime ativo, dois consumidores habilitados com sessões vinculadas e 71 jobs concluídos, sem outros estados. No diário do Docker, os reinícios 1–6 do Auth ocorreram entre 10:33:35 e 10:34:08 UTC. Cada saída foi precedida por erro fatal de conexão ao banco (uma falha de resolução e cinco recusas). O PostgreSQL registrou prontidão às 10:34:12 UTC. Auth saudável na conferência. A sequência delimita o incidente à inicialização, sem determinar a causa raiz da indisponibilidade inicial.
+
+Sem criação de pesquisas persistentes, homologação humana do Bloco A ou ensaios de capacidade. Antes de enfileirar volume alto, demonstrar pausa e retomada seguras em ambiente descartável. A revogação do consumidor invalida sua geração e a suspensão de novos ingressos não pausa a fila. Permanecem pendentes o processamento integral de 1.000 páginas e a carga concorrente sustentada. **PROD NO-GO.**
