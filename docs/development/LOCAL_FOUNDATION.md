@@ -43,6 +43,8 @@ npm audit --audit-level=moderate
 
 Confira os 11 jobs da revisão. Em Fundação, `browser-integration` renderiza diagramas, verifica a exportação e os PDFs de Vendas e testa Comunicados com transporte interceptado. Ele roda em paralelo com `action-plans-integration`, que mantém o Chromium e as integrações com Supabase. Nesse job, o [script de preparação](../../scripts/ci/prepare-parallel.sh) instala o Playwright e inicia o Supabase descartável em paralelo, com logs e durações por preparação. As integrações só começam se as duas passarem. No cancelamento, o script encerra os grupos de processos, e o passo `always()` descarta o Supabase. Encerramento forçado do runner não garante essa limpeza. Após alterar o script, execute `npx vitest run tests/ci-parallel-preparation.test.ts`. Também rodam `validate` e as cinco suítes de `sales-integration`. Em Infraestrutura, confira `infra-validate`, `identity-integration` e `satisfaction-python`.
 
+Em `identity-integration`, as linhas `[tempo]` do log medem os ensaios de identidade e SAT-05 com relógio monotônico. Some apenas linhas `etapa=`; `grupo=` é o agregado. `build-wait` reúne download, build, partida e espera do Compose, que os comandos não separam. Os rótulos são fixos e não carregam dados. Após alterar a instrumentação, execute `npx vitest run tests/ci-identity-timing.test.ts`.
+
 Uma nova revisão cancela execuções anteriores apenas no mesmo workflow da mesma PR. Cada push tem grupo próprio, inclusive na `main`. Laboratórios descartáveis de `scripts/ops` não autorizam deploy nem intervenção no STAGING persistente.
 
 ### Observação documental da CI-03A
