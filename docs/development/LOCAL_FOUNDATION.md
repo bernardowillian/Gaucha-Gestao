@@ -41,7 +41,9 @@ npm run verify:build
 npm audit --audit-level=moderate
 ```
 
-Confira os jobs da revisão. O fluxo inclui `validate`, integração real em `action-plans-integration` e infraestrutura em `infra-validate`. Laboratórios descartáveis de `scripts/ops` não autorizam deploy nem intervenção no STAGING persistente.
+Confira os 11 jobs da revisão. Em Fundação, `browser-integration` renderiza diagramas, verifica a exportação e os PDFs de Vendas e testa Comunicados com transporte interceptado. Ele roda em paralelo com `action-plans-integration`, que mantém o Chromium e as integrações com Supabase. Também rodam `validate` e as cinco suítes de `sales-integration`. Em Infraestrutura, confira `infra-validate`, `identity-integration` e `satisfaction-python`.
+
+Uma nova revisão cancela execuções anteriores apenas no mesmo workflow da mesma PR. Cada push tem grupo próprio, inclusive na `main`. Laboratórios descartáveis de `scripts/ops` não autorizam deploy nem intervenção no STAGING persistente.
 
 ## Concorrência em testes locais
 
