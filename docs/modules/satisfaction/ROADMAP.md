@@ -151,6 +151,7 @@ Os registros acima são históricos. Prevalecem o aceite integral e os [adiament
 ## SAT-09 — homologação integral e capacidade
 
 - **Estado:** primeira frente, com as [correções da revisão da SAT-07](VALIDATION.md#sat-09--correções-da-revisão-da-sat-07), em validação. A homologação integral não foi iniciada.
+- **Pendência A03:** a RPC de evidências ordena por identificador e devolve 50 itens por vez, e a prioridade do recorte é aplicada dentro de cada conjunto. Em página com muitas tentativas e leituras arquivadas, o recorte do comentário pode ficar fora do primeiro. Avaliar antes de encerrar a homologação integral.
 - **Objetivo:** executar homologação integral no notebook, prova de campo autorizada, revisão de segurança e critérios de capacidade e liberação aplicáveis.
 - **Metas:** jornada ponta a ponta autorizada; prova de processamento integral de 1.000 páginas e carga concorrente sustentada (herdadas do aceite da SAT-05B); revisão de segurança; critérios P1–P9/O1–O8 conforme aplicáveis.
 - **Critérios de aceite:** evidências registradas para a jornada, segurança, desempenho/capacidade e gates de liberação; nenhum gate humano fechado por inferência.

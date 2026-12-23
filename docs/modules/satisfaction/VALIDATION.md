@@ -284,7 +284,100 @@ Em `f42bf62`, o mantenedor **aprovou a v2** e **reprovou a v1** em um ponto: o P
 Primeira frente, autorizada em 22/12/2026 para os achados R01, R03, R04, R05 e R06 da [#159](https://github.com/bernardowillian/Gaucha-Gestao/issues/159). R02 fica para a preparação da migração oficial. A leitura do legado em `aee5f9b` foi somente leitura.
 
 - **Regras:** [vínculo de leituras, comentários, datas e reservas](CONTRACT.md#origem-e-invariantes), com a migration [`20261223025341`](../../../supabase/migrations/20261223025341_sat09_history_review_fixes.sql). Ela não altera dados gravados.
-- **Testes puros:** [`test_sat07_transfer.py`](../../../apps/satisfaction/tests/test_sat07_transfer.py) cobre proveniência ambígua e estados de comentário.
-- **CI descartável:** [`sat07_runtime_proof.py`](../../../infra/local/sat07_runtime_proof.py) cobre disputa de nome entre duas origens, reserva sem nome, plano divergente e datas das evidências.
-- **Compatibilidade:** os planos das fixtures v1/v2 são idênticos antes e depois. Pacote cujo vínculo mude com a regra nova recebe prévia divergente se já tiver sido importado.
-- **Pendente:** sincronização e homologação no notebook. **PROD NO-GO.**
+- **Testes puros:** [`test_sat07_transfer.py`](../../../apps/satisfaction/tests/test_sat07_transfer.py) cobre proveniência ambígua, contradição de algoritmo e de horário, estados e sequência de comentários.
+- **CI descartável:** [`sat07_runtime_proof.py`](../../../infra/local/sat07_runtime_proof.py) cobre disputa de nome, reserva sem nome, plano alterado sobre reserva, revisão alterada ou omitida recusada sem resíduo publicado, publicação de `pending`, `removed` e comentário sem revisões, e datas das evidências.
+- **Compatibilidade:** os planos das fixtures v1/v2 são idênticos aos da `main`, e o gerador produz os mesmos bytes. Pacote cujo vínculo mude com a regra nova recebe prévia divergente se já tiver sido importado.
+- **Migration:** a `20261223025341` foi ajustada na própria PR após a revisão independente. Antes do ajuste, ela não estava na `main`, e o ledger do DEV pessoal tinha 94 versões, sem ela. A CI descartável é a única aplicação conhecida.
+- **Pendente:** sincronização e homologação no notebook. A03 está no [roadmap](ROADMAP.md#sat-09--homologação-integral-e-capacidade). **PROD NO-GO.**
+
+### Homologação da SAT-09 no DEV pessoal
+
+Exige GO do mantenedor. Executar em Bash, na raiz do checkout que serve o localhost. Qualquer resultado diferente do esperado suspende o roteiro, sem correção manual no banco ou no Storage.
+
+**1. Identificar o destino.** `docker context inspect --format '{{.Endpoints.docker.Host}}'` deve mostrar `unix:///var/run/docker.sock`. Em `docker compose ls`, `gaucha-gestao-local` deve listar os arquivos `compose*.yaml` deste checkout. Em `docker ps`, os serviços com healthcheck devem estar saudáveis, inclusive Identity e os de SAT-05B.
+
+**2. Conferir a ausência de operações.** Consulta somente leitura:
+
+```bash
+docker exec -i gaucha-gestao-local-db-1 psql -X -U postgres -d postgres -At -v ON_ERROR_STOP=1 <<'SQL'
+begin transaction read only;
+select 'login_importador', rolcanlogin from pg_roles where rolname='satisfaction_history_login';
+select 'conexoes_importador', count(*) from pg_stat_activity where usename='satisfaction_history_login';
+select 'transacoes_abertas', count(*) from pg_stat_activity where datname=current_database() and pid<>pg_backend_pid() and xact_start is not null;
+select 'reservas_pendentes', count(*) from satisfaction_history.transfers where published_at is null;
+select 'recibos', count(*) from satisfaction_history.transfers where published_at is not null;
+select 'debitos_abertos', count(*) from satisfaction_history.debits where finished is null and expires>clock_timestamp();
+select 'trabalhos_abertos', count(*) from satisfaction_control.jobs where state<>'complete';
+select 'exclusoes_pendentes', count(*) from satisfaction_control.deletions where completed_at is null;
+commit;
+SQL
+```
+
+Esperado: `login_importador|f` e zero nas demais linhas, exceto `recibos`, que informa as importações existentes (anotar o número). Havendo reserva pendente, não aplicar a migration: a anterior à SAT-09 não tem nome e, se o plano não puder ser reproduzido, bloqueia a unidade.
+
+**3. Parar o Vite** antes de trocar o checkout, para que nenhuma navegação use frontend e banco de versões diferentes.
+
+**4. Sincronizar** a branch `claude/sat-09-revisao-sat07` por `git fetch`, `git switch` e `git pull --ff-only`. Conferir `git status` limpo e `git rev-parse HEAD` igual ao SHA informado na PR.
+
+**5. Comparar o ledger inteiro** com a base, antes de aplicar. A saída deve ser vazia (94 versões):
+
+```bash
+diff <(git ls-tree --name-only origin/main supabase/migrations/ | sed 's|.*/||; s|\.sql$||') <(docker exec gaucha-gestao-local-db-1 psql -X -U postgres -d postgres -At -c "select version||'_'||name from supabase_migrations.schema_migrations order by version")
+```
+
+**6. Aplicar somente o incremento**, com o registro no ledger na mesma transação:
+
+```bash
+python3 -B - <<'PY' | docker exec -i gaucha-gestao-local-db-1 psql -X -q -U postgres -d postgres -v ON_ERROR_STOP=1
+import importlib.util
+spec = importlib.util.spec_from_file_location("local_dev", "infra/local/local-dev.py")
+local_dev = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(local_dev)
+name = "20261223025341_sat09_history_review_fixes"
+print(local_dev.migration_batch(local_dev.ROOT / f"supabase/migrations/{name}.sql", *name.split("_", 1)))
+PY
+```
+
+**7. Conferir o resultado.** A comparação abaixo deve ser vazia (95 versões), e a consulta seguinte deve devolver `t`:
+
+```bash
+diff <(ls supabase/migrations | sed 's|\.sql$||') <(docker exec gaucha-gestao-local-db-1 psql -X -U postgres -d postgres -At -c "select version||'_'||name from supabase_migrations.schema_migrations order by version")
+```
+
+```bash
+docker exec gaucha-gestao-local-db-1 psql -X -U postgres -d postgres -At -c "select position('page_comment' in pg_get_functiondef('public.sat06_evidence(uuid,uuid,integer,uuid)'::regprocedure))>0"
+```
+
+**8. Subir o Vite** com `npm run dev` neste checkout. Com ele ativo, o comando abaixo deve imprimir um número maior que zero. Abrir [Satisfação](http://127.0.0.1:5173/satisfaction).
+
+```bash
+curl -s http://127.0.0.1:5173/src/modules/satisfaction/Review.tsx | grep -c page_comment
+```
+
+**9. Regressão das pesquisas existentes (H08, H10).** Sem reimportar nem excluir: repetir a conferência do [passo 5 do contrato](CONTRACT.md#operação-e-homologação-no-notebook) para v1 e v2, incluindo o PDF sem página, os originais, os JPEG, os totais, a transcrição e o painel. Evidência sem data aparece como **Data original não registrada**, sem falha de tela.
+
+**10. Recibo anterior (H06).** Gerar novamente os pacotes pelo [passo 3 do contrato](CONTRACT.md#operação-e-homologação-no-notebook) e executar somente a primeira chamada do importador, sem `--confirmar`, para v1 e v2, com o login habilitado apenas durante esta janela. Esperado: o recibo existente, sem publicação, e o número de `recibos` inalterado. Os hashes dos ZIPs, com o nome de unidade do roteiro, começam por `7eb94034` (v1) e `86fce127` (v2). Se a pesquisa tiver sido alterada depois de importada, a recusa `Estado incorporado divergente` é esperada: preservar e registrar.
+
+**11. Pacote novo (H07, H09), com autorização própria.** Cria uma terceira pesquisa persistente, **Histórica sintética SAT-09**, sem tocar nas anteriores. No diretório privado e no ambiente virtual do passo 3 do contrato:
+
+```bash
+(cd "$pasta" && PYTHONPATH="$raiz" python "$raiz/tests/test_sat07_transfer.py" sat09)
+```
+
+Importar `sat09-sintetico.zip` com prévia e confirmação. Esperado: três formulários, quinze válidos, nove brancos e uma transcrição. No formulário com comentário, o resumo mostra o recorte do registro, e a conferência da página lista **Recorte do comentário** e **Recorte do comentário na página**, com imagens diferentes. A tentativa e a leitura arquivada da página 1 mostram 02/01/2026, e os demais recortes, **Data original não registrada**. O histórico do comentário tem três revisões: transcrição `Antes`, pendente e transcrição `Teste`.
+
+**12. Encerrar (H12).** `ALTER ROLE satisfaction_history_login NOLOGIN PASSWORD NULL;`, sair da aplicação e repetir a consulta do passo 2.
+
+| Casos | Onde são verificados |
+|---|---|
+| H01, H02 | Testes puros |
+| H03, H04, H05 | CI descartável |
+| H06 | Plano e bytes estáveis nos testes locais, consulta do recibo no passo 10 |
+| H07, H09 | CI descartável (RPC e datas), tela no passo 11 |
+| H08, H10 | Passo 9 |
+| H11 | CI descartável. No DEV, não há ensaio de acesso fora do escopo |
+| H12 | Passo 12 |
+
+Não produzir no DEV reservas, adulterações ou concorrência para demonstrar recusas.
+
+**Rollback:** não há reversão da migration. Falha na aplicação desfaz a transação inteira. Defeito posterior exige correção adiante em migration nova.

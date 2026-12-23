@@ -10,8 +10,13 @@ from .transfer_records import canonical, identity, reconciliation
 from .transfer_schema import KEYS
 
 
-def reading_attempt(page, candidates, answer):
+def reading_attempt(page, attempts, candidates, answer):
     """Tentativa que sustenta a leitura vigente, ou None quando a evidência não basta."""
+    # O legado escolhe a tentativa pelo ID e grava processed_at na inclusão. Horários que
+    # recuam contra a ordem dos IDs não permitem identificar a última nem separar a auditoria.
+    times = [datetime.fromisoformat(item["processed_at"]) for item in attempts]
+    if times != sorted(times):
+        return None
     if page["recovery_state"] not in (None, "automatic"):
         # A releitura de auditoria só ocorre após a primeira decisão de recuperação.
         # Antes dela, a tentativa não depende da marca de auditoria para ser descartada.
@@ -25,11 +30,12 @@ def reading_attempt(page, candidates, answer):
         return None
     number, attempt = candidates[-1]
     algorithm = attempt["algorithm_version"]
-    # O voto guarda o algoritmo da leitura. A página o confirma se continua reconhecida.
-    recorded = answer["algorithm_version"] or (
-        page["algorithm_version"] if page["status"] == "recognized" else None
-    )
-    if not algorithm or recorded not in (None, algorithm):
+    # O voto guarda o algoritmo da leitura e a página reconhecida também o registra.
+    # Cada valor disponível é conferido em separado.
+    recorded = [answer["algorithm_version"]]
+    if page["status"] == "recognized":
+        recorded.append(page["algorithm_version"])
+    if not algorithm or any(value and value != algorithm for value in recorded):
         return None
     return number
 
@@ -283,20 +289,21 @@ def build_plan(manifest, digest, rows, unit):
                     decided_at=r["at"],
                 )
             )
-    attempts = Counter()
+    attempts = defaultdict(list)
     candidates = defaultdict(list)
     for r in sorted(rows["page_attempts"], key=lambda x: x["id"]):
         k = r["document_id"], r["page_number"]
-        attempts[k] += 1
+        attempts[k].append(r)
+        number = len(attempts[k])
         audit = "recovery_audit_rows" in (r["geometry_details"] or {})
         if r["status"] == "recognized" and not audit:
-            candidates[k].append((attempts[k], r))
+            candidates[k].append((number, r))
         if r["algorithm_version"]:
             plan["page_attempts"].append(
                 dict(
                     document_id=doc(k[0]),
                     page_number=k[1],
-                    attempt=attempts[k],
+                    attempt=number,
                     status=r["status"],
                     algorithm_version=r["algorithm_version"],
                     reason_code=r["reason_code"],
@@ -308,7 +315,9 @@ def build_plan(manifest, digest, rows, unit):
         s = forms[r["survey_id"]]
         k = s["source_document_id"], s["source_page"]
         answer = answers[s["id"], r["indicator_code"]]
-        number = reading_attempt(pages[k], candidates[k], answer) if k in pages else None
+        number = (
+            reading_attempt(pages[k], attempts[k], candidates[k], answer) if k in pages else None
+        )
         if number is None:
             continue  # A leitura sem vínculo inequívoco permanece íntegra em records.
         option = answer["automatic_option"]

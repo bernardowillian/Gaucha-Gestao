@@ -382,6 +382,31 @@ def page_algorithm_differs(rows):
     original(rows).update(algorithm_version="omr-2.1.0")
 
 
+def only_page_algorithm_differs(rows):
+    # Voto e tentativa coincidem. Só a página reconhecida contradiz (A01).
+    rows["survey_answers"][8].update(algorithm_version="omr-2.2.0")
+    rows["import_pages"][0].update(algorithm_version="omr-2.1.0")
+
+
+def algorithms_agree(rows):
+    rows["survey_answers"][8].update(algorithm_version="omr-2.2.0")
+
+
+def time_against_id(rows):
+    rows["page_attempts"].append(attempt(3, day=1))
+
+
+def same_time(rows):
+    rows["page_attempts"].append(attempt(3, day=2))
+
+
+def clock_back_after_recovery(rows):
+    """A auditoria sem marca recebe horário anterior à decisão que já a precedia."""
+    recovery(rows, "rescan")
+    rows["page_attempts"].append(attempt(3, None, day=5, status="geometry"))
+    rows["page_attempts"].append(attempt(4, day=3))
+
+
 def disregarded(rows):
     rows["import_pages"][0].update(disposition="disregarded")
 
@@ -419,6 +444,11 @@ def only_attempt_after_recovery(rows):
         (only_without_algorithm, []),
         (vote_algorithm_differs, []),
         (page_algorithm_differs, []),
+        (only_page_algorithm_differs, []),
+        (algorithms_agree, [1]),
+        (time_against_id, []),
+        (same_time, [2]),
+        (clock_back_after_recovery, []),
         (disregarded, [1]),
         (disregarded_ambiguous, []),
         (marked_audit, [1]),
@@ -459,6 +489,19 @@ def test_legitimate_comment_states(state):
     assert plan["comment_revisions"][-1]["state"] == state
 
 
+def test_comment_sequence_and_evidence_fixture():
+    from satisfaction_domain.historical import build_plan
+
+    plan = build_plan(*checked_package(package(change=evidences)), UNIT)[1]
+    assert [(r["version"], r["state"], r["body"]) for r in plan["comment_revisions"]] == [
+        (1, "transcribed", "Antes"),
+        (2, "pending", None),
+        (3, "transcribed", "Teste"),
+    ]
+    crops = [a["hash"] for a in plan["assets"] if a["page"] == 1 and a["kind"] == "comment"]
+    assert len(set(crops)) == 2
+
+
 @pytest.mark.parametrize(
     "extra",
     [
@@ -482,7 +525,21 @@ def test_invalid_comment_history(extra):
         build_plan(*checked_package(package(change=change)), UNIT)
 
 
+def evidences(rows):
+    """SAT-09: histórico de três revisões e dois recortes diferentes na primeira página."""
+    image = form(comment=True)
+    crop = base64.b64encode(cv2.imencode(".jpg", image[24:96, :160])[1]).decode()
+    rows["import_pages"][0].update(comment_crop=crop)
+    original(rows).update(comment_crop=crop)
+    rows["comment_revisions"][0].update(id=30)
+    rows["comment_revisions"] += [
+        revision(10, "transcribed", "Antes"),
+        revision(20, "pending"),
+    ]
+
+
 if __name__ == "__main__":
+    import sys
     from pathlib import Path
 
     def notebook(rows):
@@ -490,6 +547,24 @@ if __name__ == "__main__":
             name="SAT-06 Unidade sintética A", name_key="sat-06 unidade sintética a"
         )
 
-    for version in (1, 2):
-        with Path(f"sat07-sintetico-v{version}.zip").open("xb") as target:
-            target.write(package(version, change=notebook).getvalue())
+    def homologation(rows):
+        notebook(rows)
+        evidences(rows)
+        name = "Histórica sintética SAT-09"
+        rows["survey_campaigns"][0].update(name=name, name_key=name.casefold(), closed_at=None)
+
+    def origin(manifest, _files):
+        manifest["provenance"]["origin"]["installation"] = "9" * 32
+
+    if sys.argv[1:] == ["sat09"]:
+        # Nome, origem e PDF distintos dos pacotes já homologados.
+        packages = {
+            "sat09-sintetico.zip": package(
+                change=homologation, alter=origin, suffix=b"\n%SAT-09\n%%EOF\n"
+            )
+        }
+    else:
+        packages = {f"sat07-sintetico-v{v}.zip": package(v, change=notebook) for v in (1, 2)}
+    for name, content in packages.items():
+        with Path(name).open("xb") as target:
+            target.write(content.getvalue())

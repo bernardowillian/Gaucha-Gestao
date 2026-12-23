@@ -93,6 +93,30 @@ begin
     where h.research_id=t.id and h.source_table='survey_comments'
      and (case when v.state is null then null when v.state='transcribed' then 'transcribed' else 'dismissed' end,v.body)
        is distinct from (h.payload->>'state',h.payload->>'text'))
+ -- A sequência publicada reproduz as revisões originais preservadas, na ordem dos
+ -- IDs do legado. Comentário sem revisão anterior gera uma, do registro corrente.
+ or exists(
+   with original as (
+     select form_id,row_number() over(partition by form_id order by (payload->>'id')::bigint) version,
+       payload->>'state' state,payload->>'text' body,(payload->>'at')::timestamptz decided_at
+     from satisfaction_history.records where research_id=t.id and source_table='comment_revisions'
+   ), current_comment as (
+     select form_id,(payload->>'detected')::boolean detected,payload->>'state' state,payload->>'text' body,
+       (payload->>'updated_at')::timestamptz decided_at
+     from satisfaction_history.records where research_id=t.id and source_table='survey_comments'
+   ), expected as (
+     select o.form_id,o.version,o.state,o.body,c.detected,o.decided_at
+     from original o left join current_comment c on c.form_id=o.form_id
+     union all
+     select c.form_id,1,c.state,c.body,c.detected,c.decided_at
+     from current_comment c where not exists(select from original o where o.form_id=c.form_id)
+   ), published as (
+     select form_id,version,state,body,detected,decided_at
+     from satisfaction.comment_revisions where research_id=t.id
+   )
+   (select * from expected except select * from published)
+   union all
+   (select * from published except select * from expected))
  then raise exception 'Divergência na reconciliação'; end if;
  snapshot_hash:=satisfaction_history.snapshot(t.id);
  result:=jsonb_build_object('research',t.id,'unit',t.unit_id,'origin',t.origin,'campaign',t.campaign,
