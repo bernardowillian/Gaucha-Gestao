@@ -365,6 +365,23 @@ begin
 end $$;
 \echo PASS SAT-05 ACLs: três perfis efetivos, sem grants de dados, escrita de Large Objects ou emissão no WAL.
 select satisfaction_control.bind_consumer(:'technical',:'technical_session',1) as bound \gset
+-- SAT-09: um consumidor de outra unidade, com vínculo válido, não alcança o trabalho.
+select gen_random_uuid() as foreign_unit, gen_random_uuid() as foreign_technical,
+  gen_random_uuid() as foreign_session,
+  'satisfaction_consumer_' || left(replace(gen_random_uuid()::text, '-', ''), 16) as foreign_worker \gset
+insert into core.units(id,code,name) values (:'foreign_unit','SAT09-'||left(:'foreign_technical',12),'Unidade alheia sintética');
+insert into private.technical_provision_intents(user_id) values (:'foreign_technical');
+insert into auth.users(id,raw_app_meta_data) values (:'foreign_technical','{"gg_identity_kind":"technical"}');
+insert into auth.sessions(id,user_id) values (:'foreign_session',:'foreign_technical');
+select satisfaction_control.register_consumer(:'foreign_technical',:'foreign_worker',:'foreign_unit') as foreign_registered \gset
+select satisfaction_control.bind_consumer(:'foreign_technical',:'foreign_session',1) as foreign_bound \gset
+set session authorization :"foreign_worker";
+select count(*)=0 as isolated from satisfaction_work.claim() \gset
+reset session authorization;
+\if :isolated
+\else
+  do $$ begin raise exception 'Consumidor de outra unidade adquiriu trabalho'; end $$;
+\endif
 set session authorization :"worker";
 select attempt_id, fence from satisfaction_work.claim() \gset
 select satisfaction_work.renew(:'attempt_id',:fence) is not null as renewed \gset
@@ -373,6 +390,15 @@ select satisfaction_work.renew(:'attempt_id',:fence) is not null as renewed \gse
   do $$ begin raise exception 'Lease inicial indisponível'; end $$;
 \endif
 reset session authorization;
+set session authorization :"foreign_worker";
+select satisfaction_work.renew(:'attempt_id',:fence) is null
+  and not satisfaction_work.fail(:'attempt_id',:fence,'processing') as foreign_denied \gset
+reset session authorization;
+\if :foreign_denied
+\else
+  do $$ begin raise exception 'Consumidor alheio atuou no lease de outra unidade'; end $$;
+\endif
+\echo PASS SAT-09 isolamento: consumidor de outra unidade não adquire, renova nem encerra o trabalho.
 select satisfaction_control.disable_consumer(:'technical',1) = 2 as disabled \gset
 \if :disabled
 \else

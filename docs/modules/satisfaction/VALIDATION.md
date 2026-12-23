@@ -514,3 +514,85 @@ O mantenedor aprovou expressamente D1 a D5 e concluiu os 12 itens. SHA homologad
 | H-A01 e H-A02 | Aceitos como limitações das fixtures |
 
 A mensagem de busca incompleta fica comprovada somente pelos testes automatizados. Sem segunda revisão humana. O aceite encerra somente o Bloco A e não cobre capacidade nem os demais blocos. **PROD NO-GO.**
+
+## SAT-09 — pausa segura, segurança e preparação de capacidade
+
+Frente autorizada em 23/12/2026 sobre `ccc6c32`. Sem migration, grant, mudança de runtime ou escrita no DEV persistente. **PROD NO-GO.**
+
+### Pausa, drenagem e retomada
+
+O consumidor abre uma conexão SQL por trabalho. `NOLOGIN` no papel do consumidor impede a próxima conexão e mantém a atual, sem avançar a geração nem encerrar a sessão técnica. Nenhuma função de produto foi criada.
+
+| Mecanismo existente | Novas aquisições | Trabalho em andamento | Retomada | Uso |
+| --- | --- | --- | --- | --- |
+| `NOLOGIN` no papel do consumidor | Cessam ao fim da conexão atual | Conclui | `LOGIN`, com a mesma sessão | **Pausa operacional** |
+| `disable_consumer` e `drain_consumer` | Cessam | Perde a autoridade e espera o lease vencer | Exige novo vínculo | Revogação |
+| `settings.enabled=false` | Cessam, inclusive o ingresso | Perde a autoridade | Reabilitação | Desligamento do perfil |
+| Parar o contêiner sem drenar | Cessam | Abandonado. Lease vence em 120 s e consome uma das três tentativas | Exige novo vínculo | Evitar |
+
+Procedimento, com `psql` e o papel administrativo. No DEV persistente ou em qualquer ambiente além da CI descartável, exige GO específico.
+
+1. Interromper o `gg-sat05.timer`, quando ativo. A retomada automática de um contêiner reiniciado refaz o vínculo e devolve o `LOGIN`. Não executar `bind_consumer` durante a pausa.
+2. Pausar:
+
+```sql
+select format('alter role %I nologin', sql_role) from satisfaction_control.consumers where enabled
+\gexec
+```
+
+3. Aguardar até a consulta abaixo retornar `0 | 0`. Antes disso, o trabalho em curso ainda pode estar executando.
+
+```sql
+select
+  (select count(*) from pg_stat_activity s join satisfaction_control.consumers c on c.role_oid = s.usesysid) as conexoes,
+  (select count(*) from satisfaction_control.attempts where state = 'leased' and expires_at > clock_timestamp()) as leases;
+```
+
+4. Retomar somente consumidores que continuam habilitados:
+
+```sql
+select format('alter role %I login', sql_role) from satisfaction_control.consumers where enabled
+\gexec
+```
+
+Limites: o ingresso continua aceitando envios, que ficam na fila. A drenagem dura o tempo do trabalho em curso, que pode ser um PDF longo. Uma conexão aberta imediatamente antes do `NOLOGIN` ainda pode adquirir um trabalho, concluído antes de a contagem zerar. Contêiner reiniciado perde os tokens em memória e exige o fluxo de vínculo já existente.
+
+A [prova ponta a ponta](../../../infra/local/sat05_runtime_proof.py), somente na CI descartável, usa cinco PDFs sintéticos com 20 páginas. Pausa com um trabalho em curso, confirma a conclusão dele, a ausência de lease e de conexão, o ingresso de um quinto PDF sem aquisição durante três ciclos ociosos e a retomada com o mesmo vínculo. No fim exige cinco tentativas para cinco trabalhos, 20 formulários, 160 respostas e nenhum lote em processamento.
+
+### Matriz de segurança
+
+| Área | Evidência reaproveitada | Acréscimo desta frente |
+| --- | --- | --- |
+| Sessão humana, papéis, escopo e perfil inativo | [SAT-04](#autorização-integridade-e-concorrência), [SAT-06-R04](#sat-06-r04--carregamento-e-autorização) e jornadas homologadas | Nenhum |
+| Identidade técnica, revogação, fence e lease | [SAT-05B](SAT05B_IMPLEMENTATION.md#r04--corridas-e-limites-da-prova), ledger e prova R01 | Consumidor de outra unidade não adquire, renova nem encerra trabalho ([ledger](../../../tests/integration/sat05-ledger.sql)) |
+| Privilégios SQL | Listas por etapa: SAT-02, SAT-04 e logins SAT-05/07 | [Invariantes sobre todo o catálogo](../../../tests/integration/sat09-catalog.sql): `anon`, `PUBLIC`, `service_role`, `search_path`, RLS, schemas, atributos de papéis e buckets |
+| Storage, ingresso privado, cotas, rede e HBA | SAT-05B, ensaio de rede e jornada | Nenhum |
+| PDF hostil, subprocesso e limites de entrada | Testes de `isolated_pdf`, `upload_spool` e dependências auditadas na CI | Nenhum |
+| Exclusões e recuperação | SAT-06-R05/R06-B/R07 | Nenhum |
+| Importação histórica | [SAT-07](#provas-de-execução-acrescentadas) e [H01–H12](#resultado-da-homologação--23122026) | Nenhum |
+| Seleção de evidências | [Bloco A](#resultado-do-bloco-a--23122026) | Nenhum |
+
+A invariante de catálogo também passou em transação somente leitura no DEV pessoal. A única rotina executável por `anon` é `satisfaction.sat02_can_read_document`, predicado da política de Storage SAT-02.
+
+Riscos residuais mantidos: inferência de existência de PDF pela deduplicação global; credencial técnica válida usada em leases posteriores do mesmo consumidor; limites de revogação de streams em curso; recortes de dados reais do legado não verificados; nenhuma revisão humana independente; ambiente C30 não avaliado.
+
+### Capacidade: preparação
+
+Nenhuma carga pesada foi executada e o executor das provas abaixo ainda não foi escrito. Ele deve rodar em job manual próprio da CI descartável, pois o job de identidade tem teto de 15 minutos e já consome parte dele.
+
+Medições de 23/12/2026 em contêiner efêmero sem rede (2 CPUs, 1 GiB), com 20 páginas sintéticas: 0,53 s de OMR por página e até 204.310 bytes de recortes por página. Extrapolação, sem medição integral: cerca de 204 MB de recortes em 1.000 páginas, abaixo da cota de 512 MiB por tentativa, e ao menos 9 minutos somente de OMR.
+
+Pontos a tratar antes da execução:
+
+- Um PDF sintético de 1.000 páginas preenchidas mede 11.681.044 bytes, acima do padrão de 10 MiB do perfil. Definir `SAT05_MAX_PDF_BYTES=67108864` somente no job.
+- Digitalizações reais podem gerar recortes maiores. A partir de cerca de 536 KB por página, um PDF de 1.000 páginas excede a cota de evidências e termina em falha após três tentativas.
+- O limite de 60 aquisições por 10 minutos por consumidor restringe a vazão de muitos PDFs pequenos. O ensaio deve medir com o limite vigente.
+
+| Prova | Carga proposta | Critérios de aprovação |
+| --- | --- | --- |
+| C1: PDF longo | Um PDF sintético de 1.000 páginas, um consumidor | Trabalho `complete` em uma tentativa; 1.000 páginas e formulários, 8.000 respostas; recortes abaixo de 512 MiB; nenhum lease vencido; pico de memória do worker abaixo de 1 GiB sem OOM |
+| C2: concorrência | 60 PDFs de 10 páginas, dois consumidores, com leituras de `sat06_overview` a cada 15 s | Todos concluídos em uma tentativa; zero duplicidade, suspensão ou falha; nenhum erro 5xx; p95 das leituras até 2 s |
+| C3: pausa sob carga | Pausa e retomada durante C2 | Drenagem até o fim dos dois trabalhos em curso; nenhuma aquisição na pausa; invariantes de C2 preservadas |
+
+Os tetos de tempo total ficam para depois da primeira medição. Os números de C2 são proposta e dependem de aceite do mantenedor. A CI mede correção e limites, sem representar o desempenho do hardware da C30. A concorrência da visão focada, registrada no Bloco A, pode entrar em C2.
+
