@@ -253,7 +253,7 @@ def verify_history(project, manager_token):
             manifest["provenance"]["origin"]["installation"] = uuid4().hex
 
         return package(
-            2, change=distinct, alter=origin, suffix=b"\n%" + uuid4().hex.encode()
+            2, change=distinct, alter=origin, suffix=b"\n%" + uuid4().hex.encode() + b"\n%%EOF\n"
         ).getvalue()
 
     def prepared(importer, data):

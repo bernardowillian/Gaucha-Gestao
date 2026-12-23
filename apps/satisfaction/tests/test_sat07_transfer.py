@@ -62,7 +62,7 @@ def package(version=2, change=None, alter=None, compression=0, suffix=b""):
         created_at=AT if version == 2 else None,
     )
     image = form(comment=version == 2)
-    # O sufixo após o fim do PDF distingue o hash entre pacotes sintéticos.
+    # O sufixo distingue o hash entre pacotes e precisa terminar em %%EOF.
     pdf = pdf_bytes([image, form()] if version == 2 else [image]) + suffix
     crop = base64.b64encode(cv2.imencode(".jpg", image[:24, :50])[1]).decode()
     add(
