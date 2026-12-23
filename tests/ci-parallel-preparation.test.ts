@@ -9,8 +9,8 @@ let root: string;
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), "ci04a-")); });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-function start(first: string, second: string, env: NodeJS.ProcessEnv = {}) {
-  const child = spawn("bash", [script, "playwright", first, "supabase", second], {
+function start(first: string, second: string, env: NodeJS.ProcessEnv = {}, path = script) {
+  const child = spawn("bash", [path, "playwright", first, "supabase", second], {
     cwd: root, env: { ...process.env, GITHUB_ACTIONS: "", ...env },
   });
   let output = "";
@@ -74,6 +74,21 @@ describe.runIf(process.platform === "linux")("preparação paralela da CI", () =
     child.kill(signal);
     expect((await done).code).toBe(expected);
     await until(() => !running("neto1") && !running("neto2"));
+  }, 15000);
+
+  it.each(["playwright", "supabase"])("sinal antes de registrar o PGID de %s não deixa o processo vivo", async label => {
+    // Cópia com o sinal injetado entre o `&` e o registro, para tornar a janela determinística.
+    const anchor = '  labels+=("$1")\n';
+    const source = readFileSync(script, "utf8").replaceAll("\r\n", "\n");
+    expect(source.split(anchor)).toHaveLength(2);
+    const injected = `  if [[ $1 == ${label} ]]; then until [[ -s $1 ]]; do sleep 0.02; done; kill -TERM $$; fi\n`;
+    writeFileSync(file("injetado.sh"), source.replace(anchor, () => injected + anchor));
+    const command = (name: string) => `echo $$ > ${name}; exec sleep 30`;
+    const { code } = await start(command("playwright"), command("supabase"), {}, file("injetado.sh")).done;
+    expect(code).toBe(143);
+    await until(() => !running("playwright") && !running("supabase"));
+    // No primeiro caso o sinal chega antes de a segunda preparação existir.
+    expect(existsSync(file("supabase"))).toBe(label === "supabase");
   }, 15000);
 
   it("no runner do GitHub encerra os grupos pelo kill externo via sudo", async () => {

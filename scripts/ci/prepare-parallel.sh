@@ -35,6 +35,8 @@ terminate_groups() {
 
 interrupted() {
   trap '' INT TERM HUP
+  # Recupera grupos já criados que o sinal impediu de registrar; duplicatas são inofensivas.
+  mapfile -t -O "${#pgids[@]}" pgids < <(jobs -p)
   echo "Preparação interrompida por SIG$1; encerrando os processos."
   terminate_groups
   exit "$2"
