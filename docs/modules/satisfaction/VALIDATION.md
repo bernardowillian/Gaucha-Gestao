@@ -428,3 +428,89 @@ GO do mantenedor. SHA funcional homologado: `cc4eafa7395eb7cfe2c59cc640b11e7f232
 - O contêiner Auth registrava seis reinicializações na pré-verificação. Os logs tinham falhas de conexão com o banco recusada. A causa das seis reinicializações não foi confirmada. O serviço estava saudável.
 
 Sem segunda revisão humana. **PROD NO-GO.**
+
+## SAT-09 — Bloco A da segunda frente
+
+Em 23/12/2026, a [PR #162](https://github.com/bernardowillian/Gaucha-Gestao/pull/162) integrou a primeira frente em `b6616f13f8b03cc9f9e7ac0dc3c03b0ae5f61a39`. A homologação H01–H12 acima e a CI pós-merge de [fundação](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/51328564482) e [infraestrutura](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/51328564374) encerram essa frente. A [#159](https://github.com/bernardowillian/Gaucha-Gestao/issues/159) segue aberta. R02 fica para a preparação da migração oficial.
+
+### Correção e provas isoladas em 23/12/2026
+
+Na base `670260c`, a reprodução da A03 selecionou o recorte da página em vez do comentário na posição 51. As duas interfaces agora percorrem os metadados por UUID antes de aplicar a prioridade global. A lista geral mantém paginação manual. A busca dirigida interrompe uma consulta incompleta sem selecionar um resultado parcial. O orçamento local é de 20 chamadas de evidências e 12 segundos por busca, com consulta adicional de visibilidade da pesquisa quando o conjunto final é vazio. Uma resposta cheia na vigésima chamada não prova o fim da lista.
+
+Os [testes isolados](../../../tests/satisfaction-evidence.test.ts) cobrem posições 51 e 101, limite exato, ausência autorizada, perda de visibilidade, falha de sessão simulada, cancelamento, cursor repetido, limite de consultas e rótulos. As 11 suítes locais de Satisfação passaram (60 testes). O [teste do adaptador](../../../tests/satisfaction-legacy.test.ts) preserva o PDF sem página com zero páginas e um formulário. A aba Importar da interface principal oferece o original por documento. A rota de digitalização não é um inventário de originais. Nenhuma alteração no contrato histórico, nas reservas, nas políticas de acesso ou no banco.
+
+### Ambiente e limites
+
+No DEV pessoal, consulta somente leitura confirmou ledger 95 até `20261223025341`, runtime ativo, dois consumidores habilitados com sessões vinculadas e 71 jobs concluídos, sem outros estados. No diário do Docker, os reinícios 1–6 do Auth ocorreram entre 10:33:35 e 10:34:08 UTC. Cada saída foi precedida por erro fatal de conexão ao banco (uma falha de resolução e cinco recusas). O PostgreSQL registrou prontidão às 10:34:12 UTC. Auth saudável na conferência. A sequência delimita o incidente à inicialização, sem determinar a causa raiz da indisponibilidade inicial.
+
+Sem criação de pesquisas persistentes, homologação humana do Bloco A ou ensaios de capacidade. Antes de enfileirar volume alto, demonstrar pausa e retomada seguras em ambiente descartável. A revogação do consumidor invalida sua geração e a suspensão de novos ingressos não pausa a fila. Permanecem pendentes o processamento integral de 1.000 páginas e a carga concorrente sustentada. **PROD NO-GO.**
+
+### Refinamento após revisão independente
+
+Uma sessão separada do Claude Code revisou `6d6de81b995d0fc85865005c1c29ab576d547371` e o considerou apto para homologação, sem bloqueantes. Os refinamentos focais autorizados pelo mantenedor são:
+
+- **Prazo:** o esgotamento dos 12 segundos, durante uma consulta ou entre consultas, é relatado como busca incompleta. Cancelamento por troca de contexto, falha de conexão, sessão e autorização continuam distintos, sem resultado parcial.
+- **Orientação:** a mensagem indica nova tentativa ou a página de origem, sem citar a lista paginada.
+- **Campanhas:** o recorte distingue busca incompleta, falha de consulta e ausência, com **Tentar novamente**.
+- **Visão focada:** sem recorte elegível, não afirma que a página não tem evidências.
+
+A visão focada repete a busca completa a cada 12 segundos de intervalo. Observar essa amplificação no futuro ensaio de concorrência sustentada. Em rede lenta, um prazo esgotado na atualização periódica retira os recortes já exibidos até uma nova consulta completar.
+
+### Divergências da homologação humana · 23/12/2026
+
+No SHA `294fcac02a3da8bb221cbdc7693ba7e4a6f82733`, o mantenedor observou, no Formulário 2 da **Histórica sintética SAT-09** (`657615df-b8fa-5b72-b37a-9a40ee4ff0c8`, `teste.pdf`, página 1), dois recortes inteiramente brancos, sem mensagem de erro, também após **Ampliar recorte**. Nada foi salvo.
+
+| Divergência | Observado | Objeto selecionado |
+|---|---|---|
+| H-A01 | Voto de pratos do dia, validado como Muito satisfeito | `answer`, JPEG de 50×24 com todos os pixels brancos |
+| H-A02 | Comentário "Teste", com rabisco azul visível na página | `comment`, idêntico ao anterior |
+
+**Investigação, somente leitura.** As evidências estão associadas à pesquisa, ao documento e à página corretos. Os três objetos baixados do Storage (os dois acima e o `page_comment`) são JPEGs válidos. O `page_comment`, de 160×72, tem menor prioridade e mostra apenas o topo do título, sem o rabisco. O quadro com **Ampliar** indica imagem carregada, pois ausência ou erro exibem texto. A RPC não foi chamada como usuário autenticado: a seleção foi deduzida da sua definição, das tabelas e das regras do código.
+
+**Causa.** O gerador em [`test_sat07_transfer.py`](../../../apps/satisfaction/tests/test_sat07_transfer.py) recorta `image[:24, :50]`, canto branco do formulário sintético, e `image[24:96, :160]`, que não alcança a área de comentário. A v2 tem o mesmo hash branco nos recortes.
+
+**Comparação com `main`.** Somente estática: a leitura de `origin/main` (`2f8758b`) mostra a mesma regra de seleção. A `main` não foi executada.
+
+**Classificação.** Limitação comprovada das fixtures históricas, sem evidência de regressão da [PR #165](https://github.com/bernardowillian/Gaucha-Gestao/pull/165), aceita pelo mantenedor. Os recortes de dados reais do legado não foram verificados.
+
+**Melhoria futura, não implementada:** corrigir as coordenadas da fixture e recusar recorte branco no teste. Isso muda os bytes dos pacotes, não corrige pesquisas já importadas e qualquer reimportação exige autorização.
+
+### Homologação humana do Bloco A
+
+Concluída em 23/12/2026, ver [resultado](#resultado-do-bloco-a--23122026). No localhost, com as pesquisas existentes, sem criar dados e **sem salvar**: sair de cada editor por **Cancelar**. As posições 51 e 101 ficam comprovadas pelos testes automatizados.
+
+- **Recortes visuais:** **OMR sintético R06 antes**, com evidências do processamento. Na ficha do item 1, os dois objetos foram abertos no diagnóstico: o voto mostra **Indicador sintetico 1** com um X, e o comentário, o rabisco azul. As telas não foram abertas autenticadas.
+- **Históricas:** v1, v2 e SAT-09 ficam para proveniência, datas, rótulos e documentos originais. Recorte branco nelas é esperado.
+
+| # | Caminho | Ação | Esperado |
+|---|---|---|---|
+| 1 | [Ficha R06](http://127.0.0.1:5173/satisfaction/researches/067b43e3-2746-4c9c-87d9-e96f1690996d/forms/41bfb639-d775-4cf0-8b6f-9d08b74b9b8b) | **Revisar** pratos do dia e **Cancelar**. Depois **Revisar comentário** e **Cancelar** | X no indicador 1 e, no comentário, rabisco azul. Ao cancelar, volta a lista completa de evidências |
+| 2 | [Revisão de votos](http://127.0.0.1:5173/satisfaction#pesquisas/067b43e3-2746-4c9c-87d9-e96f1690996d/revisao?visao=all) | Em **Ocorrências**, manter **Todas as leituras** e percorrer itens | Recorte do indicador do item selecionado |
+| 3 | [Comentários](http://127.0.0.1:5173/satisfaction#pesquisas/067b43e3-2746-4c9c-87d9-e96f1690996d/comentarios) | Selecionar itens e manter **Recorte do comentário** aberto | Rabisco e página do item selecionado |
+| 4 | [Importar PDFs](http://127.0.0.1:5173/satisfaction#pesquisas/067b43e3-2746-4c9c-87d9-e96f1690996d/importar) | No lote, abrir **Detalhes por página** e usar **Ver imagem original** e **Ver área de comentário** | Página e área de comentário corretas |
+| 5 | [Comentários nativos](http://127.0.0.1:5173/satisfaction/comments) | No comentário da SAT-09, **Ver origem** e **Ocultar origem** | Contexto do formulário escolhido, com recorte branco. A R06 não tem transcrições e não aparece aqui |
+| 6 | Itens 1 a 3 | Trocar rapidamente de formulário, indicador e item | Nenhum recorte do item anterior |
+| 7 | Item 1, editor aberto | Manter por mais de 30 segundos | Conteúdo estável, sem erro nem perda do recorte |
+| 8 | Item 1, com rede lenta no navegador | Reabrir o recorte | Carregamento e depois o recorte, ou busca incompleta com **Tentar novamente**. Nunca ausência |
+| 9 | Item 1 e outra aba | Encerrar a sessão e consultar um recorte | Falha de sessão ou retorno ao acesso, sem imagem nova |
+| 10 | Ficha R06 | **Abrir página de origem** | **Original e evidências** com lista paginada e **Consultar PDF original** |
+| 11 | [Importar SAT-09](http://127.0.0.1:5173/satisfaction#pesquisas/9ae26909-852a-5021-8025-49cf1ddf4b61/importar) e [Importar v1](http://127.0.0.1:5173/satisfaction#pesquisas/4a65014c-ef7a-5194-8ac0-d14b6016ddc1/importar) | **Visualizar PDF** e, depois, **Abrir PDF original**, inclusive no PDF sem página da v1 | Documento original disponível |
+| 12 | [Ficha SAT-09](http://127.0.0.1:5173/satisfaction/researches/9ae26909-852a-5021-8025-49cf1ddf4b61/forms/657615df-b8fa-5b72-b37a-9a40ee4ff0c8) | Conferir **Original e evidências** | **Evidência da tentativa de leitura** e **Evidência da leitura arquivada** com 02/01/2026, demais recortes com **Data original não registrada** |
+
+### Resultado do Bloco A · 23/12/2026
+
+O mantenedor aprovou expressamente D1 a D5 e concluiu os 12 itens. SHA homologado: `235db3a288a498ff3416ffd170b84f71fea7e014`. Parte dos resultados foi confirmada por capturas e parte verbalmente. Não constitui review formal `APPROVED`.
+
+| Verificação | Resultado |
+|---|---|
+| Itens 1 a 12 | Aprovados pelo mantenedor |
+| Recortes de voto e comentário na R06 | Corretos |
+| Troca de indicadores | Sem divergência observada |
+| Visão focada | Estável por mais de 30 segundos |
+| Rede Regular 3G, cache desativado | Imagem carregada corretamente. **Timeout não provocado** |
+| Logout em outra aba | Retorno automático ao login |
+| PDF original e PDF histórico sem página | Acessíveis |
+| Rótulos e datas históricas | Corretos |
+| H-A01 e H-A02 | Aceitos como limitações das fixtures |
+
+A mensagem de busca incompleta fica comprovada somente pelos testes automatizados. Sem segunda revisão humana. O aceite encerra somente o Bloco A e não cobre capacidade nem os demais blocos. **PROD NO-GO.**

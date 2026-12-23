@@ -1,3 +1,4 @@
+import { evidenceLabel, focusedEvidence } from "./evidence";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../core/auth/AuthProvider";
@@ -154,10 +155,16 @@ function ObjectPreview({ bucket, objectKey, name, page, show = false }: {
 }
 
 export function PageFiles({ research, document, page, focus }: { focus?: string; research: string; document: string; page: number }) {
+  return <FileList key={JSON.stringify([research, document, page, focus])} {...{research, document, page, focus}}/>;
+}
+
+function FileList({ research, document, page, focus }: Parameters<typeof PageFiles>[0]) {
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1);
-  const query = useData(`${document}:${page}:${cursor}`, signal =>
-    rpc("sat06_evidence", { p_research: research, p_document: document, p_page: page, p_after: cursor ?? null }, signal), 12000);
+  const target = { p_research: research, p_document: document, p_page: page };
+  const query = useData(`${document}:${page}:${cursor}`, signal => focus
+    ? focusedEvidence(target, focus, signal)
+    : rpc("sat06_evidence", { ...target, p_after: cursor ?? null }, signal), 12000);
   const custody = useData(`custody:${document}`, async signal => {
     const response = await rpc("sat05_progress", { p_bucket: "satisfaction-originals", p_key: `${document}.pdf` }, signal);
     return !!response.allowed;
@@ -172,13 +179,15 @@ export function PageFiles({ research, document, page, focus }: { focus?: string;
       const latest = matches[0];
       const visible = focus ? [...matches, ...items.filter(item => item.kind === "page")] : items;
       return <>
-      {!visible.length && <p className="muted">Nenhuma evidência disponível nesta página.</p>}
+      {!visible.length && <p className="muted">{focus
+        ? "Nenhum recorte ou imagem de página para esta consulta. Outras evidências, se houver, aparecem na página de origem."
+        : "Nenhuma evidência disponível nesta página."}</p>}
       {focus && !latest && visible.length > 0 && <p>Recorte indisponível. Consulte a imagem da página.</p>}
-      <div className="sat-fields">{visible.map(item => <ObjectPreview key={item.id} show={item.id === latest?.id || item.kind === "page_comment" && focus === "comment"}
+      <div className="sat-fields">{visible.map(item => <ObjectPreview key={item.id} show={item.id === latest?.id}
         bucket={item.object_key.endsWith(".jpg") ? "satisfaction-history" : "satisfaction-evidence"} objectKey={item.object_key}
-        name={`${item.kind === "answer" ? indicatorLabel(item.indicator ?? "") : item.kind === "comment" ? "Recorte do comentário" : item.kind === "page_comment" ? "Recorte do comentário na página" : "Imagem da página"} · ${item.recorded_at ? formatTimestamp(item.recorded_at) : "Data original não registrada"}`}/>)}</div>
-      <PageButtons previous={cursors.length ? () => setCursors(cursors.slice(0, -1)) : undefined}
-        next={items.length === 50 ? () => setCursors([...cursors, items[49].id]) : undefined}/>
+        name={`${item.kind === "answer" ? indicatorLabel(item.indicator ?? "") : item.kind === "comment" ? "Recorte do comentário" : item.kind === "page_comment" ? "Recorte do comentário na página" : evidenceLabel(item.kind)} · ${item.recorded_at ? formatTimestamp(item.recorded_at) : "Data original não registrada"}`}/>)}</div>
+      {!focus && <PageButtons previous={cursors.length ? () => setCursors(cursors.slice(0, -1)) : undefined}
+        next={items.length === 50 ? () => setCursors([...cursors, items[49].id]) : undefined}/>}
     </>;}}</Result>
   </section>;
 }
