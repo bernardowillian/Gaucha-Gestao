@@ -8,10 +8,6 @@ on:
         type: choice
         options: [ensaio, completa]
         default: ensaio
-  # Temporário: registra o workflow antes de ele existir na main. Remover antes da revisão final.
-  push:
-    branches: [claude/sat-09-capacidade]
-    paths: [.github/workflows/sat09-capacity.yml]
 permissions:
   contents: read
 concurrency:

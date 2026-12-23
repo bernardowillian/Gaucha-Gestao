@@ -203,12 +203,19 @@ class Environment:
                      "restarts": int(command(["docker", "inspect", "-f", "{{.RestartCount}}", name])),
                      "memory_limit": int(command(["docker", "inspect", "-f", "{{.HostConfig.Memory}}", name]))}
             if state["Running"]:
-                entry["memory_peak"] = int(command(["docker", "exec", name, "cat", "/sys/fs/cgroup/memory.peak"]))
-                events = command(["docker", "exec", name, "cat", "/sys/fs/cgroup/memory.events"])
-                entry["oom_kill"] = int(dict(line.split() for line in events.splitlines())["oom_kill"])
+                entry.update(self.cgroup_memory(name))
             entry["cpu_percent"] = percentiles([sample[service] for sample in samples if service in sample])
             result[service] = entry
         return result
+
+    def cgroup_memory(self, name):
+        """A imagem do PostgREST não tem utilitários; nela ficam só o estado e o limite."""
+        try:
+            peak = int(command(["docker", "exec", name, "cat", "/sys/fs/cgroup/memory.peak"]))
+            events = command(["docker", "exec", name, "cat", "/sys/fs/cgroup/memory.events"])
+        except subprocess.CalledProcessError:
+            return {"memory_peak": None, "oom_kill": None}
+        return {"memory_peak": peak, "oom_kill": int(dict(line.split() for line in events.splitlines())["oom_kill"])}
 
     def cpu_sample(self):
         lines = command(["docker", "stats", "--no-stream", "--format", "{{.Name}} {{.CPUPerc}}",
