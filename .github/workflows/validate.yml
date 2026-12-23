@@ -13,10 +13,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+      - name: Observar impacto documental da revisão
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          node scripts/ci/observe-docs.mjs || echo 'CI-03A · Completa — falha na observação. Validação integral mantida.' >> "$GITHUB_STEP_SUMMARY"
       - run: npm ci
       - name: Validar documentação
         run: npm run verify:docs

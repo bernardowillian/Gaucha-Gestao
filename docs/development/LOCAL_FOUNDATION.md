@@ -45,6 +45,14 @@ Confira os 11 jobs da revisão. Em Fundação, `browser-integration` renderiza d
 
 Uma nova revisão cancela execuções anteriores apenas no mesmo workflow da mesma PR. Cada push tem grupo próprio, inclusive na `main`. Laboratórios descartáveis de `scripts/ops` não autorizam deploy nem intervenção no STAGING persistente.
 
+### Observação documental da CI-03A
+
+O job `validate` registra no resumo de Fundação a classificação e o motivo. A decisão é informativa. Os 11 jobs continuam habilitados, inclusive em pushes na `main`. Só o checkout de `validate` em PRs pede o histórico completo. O [classificador](../../scripts/ci/observe-docs.mjs) compara o ancestral comum único da base e da ponta indicadas pelo evento com a ponta da PR. Assim, considera todas as alterações acumuladas, sem usar título, labels ou mensagem de commit.
+
+A lista inicial admite apenas edições de texto em arquivos regulares sem mudança de modo nos guias de operador de [ABC](../modules/abc/OPERATOR_GUIDE_V1.md) e [Auditoria](../modules/audit/OPERATOR_GUIDE_V1.md), no [roadmap](../modules/satisfaction/ROADMAP.md) e no [registro de validação](../modules/satisfaction/VALIDATION.md) de Satisfação. A classificação não comprova o conteúdo. Links, contratos, navegação e diagramas continuam sujeitos a `verify:docs` e à renderização SVG.
+
+Qualquer outro caminho, inclusive Markdown consumido pelo [catálogo de Vendas](../../tests/integration/sales-catalog-sources.mjs), mantém a classificação completa. O mesmo vale para adição, exclusão, renomeação, alteração mista, diff vazio, histórico incompleto ou falha de leitura. Antes de ampliar a lista, confira consumidores e regras canônicas e execute `npx vitest run tests/ci-docs-observation.test.ts`.
+
 ## Concorrência em testes locais
 
 Para repetir uma suíte com timeouts intermitentes, reduza a concorrência local e registre SHA, comando, falha e resultado da repetição. Exemplo verificado no notebook:
