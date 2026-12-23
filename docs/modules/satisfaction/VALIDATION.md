@@ -578,23 +578,125 @@ A invariante de catálogo também passou em transação somente leitura no DEV p
 
 Riscos residuais mantidos: inferência de existência de PDF pela deduplicação global; credencial técnica válida usada em leases posteriores do mesmo consumidor; limites de revogação de streams em curso; recortes de dados reais do legado não verificados; nenhuma revisão humana independente; ambiente C30 não avaliado.
 
-### Capacidade: preparação
+### Capacidade: resultados de C1, C2 e C3
 
-Nenhuma carga pesada foi executada e o executor das provas abaixo ainda não foi escrito. Ele deve rodar em job manual próprio da CI descartável, pois o job de identidade tem teto de 15 minutos e já consome parte dele.
+Medidos em 23/12/2026 no SHA `28d85d5`, na [execução 51392966892](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/51392966892) do [workflow manual](../../../.github/workflows/sat09-capacity.yml), com o [executor](../../../infra/local/sat09_capacity.py). Runner descartável de 4 vCPUs e 15,6 GiB, dados sintéticos, limites vigentes do perfil, sem mudança de produto, migration ou grant. Os relatórios JSON ficam como artefatos da execução, sujeitos à retenção do GitHub. As três provas passaram. **PROD NO-GO.**
 
-Medições de 23/12/2026 em contêiner efêmero sem rede (2 CPUs, 1 GiB), com 20 páginas sintéticas: 0,53 s de OMR por página e até 204.310 bytes de recortes por página. Extrapolação, sem medição integral: cerca de 204 MB de recortes em 1.000 páginas, abaixo da cota de 512 MiB por tentativa, e ao menos 9 minutos somente de OMR.
+#### C1: um PDF de 1.000 páginas, um consumidor
 
-Pontos a tratar antes da execução:
+O PDF único mede 9.304.174 bytes, dentro do padrão de 10 MiB, e por isso não foi preciso dividir a carga.
 
-- Um PDF sintético de 1.000 páginas preenchidas mede 11.681.044 bytes, acima do padrão de 10 MiB do perfil. Definir `SAT05_MAX_PDF_BYTES=67108864` somente no job.
-- Digitalizações reais podem gerar recortes maiores. A partir de cerca de 536 KB por página, um PDF de 1.000 páginas excede a cota de evidências e termina em falha após três tentativas.
-- O limite de 60 aquisições por 10 minutos por consumidor restringe a vazão de muitos PDFs pequenos. O ensaio deve medir com o limite vigente.
+| Medida | Resultado |
+| --- | --- |
+| Reconciliação | 1 trabalho e 1 tentativa concluídos; 1.000 páginas reconhecidas e 1.000 formulários; 8.000 respostas iguais aos votos marcados; nenhum lease ativo |
+| Evidências | 9.000 recortes verificados, 203.746.225 bytes (cota de 536.870.912); todos baixados pela fronteira humana com SHA-256 igual, além do original |
+| Tempo | 806 s no total: 793 s de processamento, 1,26 página/s. O download dos 9.001 objetos levou mais 270 s |
+| Memória de pico | Worker 163 MB de 1 GiB; upload 89 MB; transferência 65 MB; Storage 596 MB; banco 305 MB |
+| Falhas | Nenhum OOM nem reinício |
 
-| Prova | Carga proposta | Critérios de aprovação |
-| --- | --- | --- |
-| C1: PDF longo | Um PDF sintético de 1.000 páginas, um consumidor | Trabalho `complete` em uma tentativa; 1.000 páginas e formulários, 8.000 respostas; recortes abaixo de 512 MiB; nenhum lease vencido; pico de memória do worker abaixo de 1 GiB sem OOM |
-| C2: concorrência | 60 PDFs de 10 páginas, dois consumidores, com leituras de `sat06_overview` a cada 15 s | Todos concluídos em uma tentativa; zero duplicidade, suspensão ou falha; nenhum erro 5xx; p95 das leituras até 2 s |
-| C3: pausa sob carga | Pausa e retomada durante C2 | Drenagem até o fim dos dois trabalhos em curso; nenhuma aquisição na pausa; invariantes de C2 preservadas |
+#### C2: dois consumidores e duas pesquisas
 
-Os tetos de tempo total ficam para depois da primeira medição. Os números de C2 são proposta e dependem de aceite do mantenedor. A CI mede correção e limites, sem representar o desempenho do hardware da C30. A concorrência da visão focada, registrada no Bloco A, pode entrar em C2.
+194 PDFs de 10 páginas (1.940 páginas) em 45 envios. A referência de 60 PDFs foi ampliada para manter a fila ocupada por 30 minutos.
 
+| Medida | Resultado |
+| --- | --- |
+| Carga | 1.803 s de ingresso efetivo, 2.036 s no total com pausa (132 s) e esvaziamento. Os dois consumidores estavam com lease em 99% das 315 amostras. Fila p50 10, máximo 12 |
+| Reconciliação | 194 trabalhos em uma tentativa; 1.940 formulários e 15.520 respostas iguais aos votos; 17.460 recortes verificados; 500 amostrados e os 194 originais baixados com SHA-256 igual |
+| Vazão | 1,02 página/s fora da pausa; 97 trabalhos por consumidor; no máximo 32 aquisições em 10 minutos (cota 60) |
+| Processamento por PDF | p50 19,1 s, p95 22,1 s, p99 24,2 s |
+| Espera na fila, fora da pausa | p50 96 s, p95 122 s, p99 145 s. Reflete a fila de cerca de 10 PDFs mantida pelo ensaio |
+| Memória de pico | Cada worker 142 MB de 1 GiB; Storage 892 MB; banco 397 MB; nenhum OOM nem reinício |
+| Erros | Todas as leituras HTTP 200; nenhum 5xx, falha, suspensão ou duplicidade |
+
+| Leitura concorrente | n | p50 | p95 | p99 |
+| --- | ---: | ---: | ---: | ---: |
+| `sat06_overview` | 270 | 0,05 s | 0,10 s | 0,19 s |
+| `sat04_dashboard` | 270 | 0,04 s | 0,08 s | 0,11 s |
+| `sat05_progress` | 812 | 0,01 s | 0,03 s | 0,04 s |
+| `sat06_pages` | 287 | 1,29 s | **2,76 s** | 3,07 s |
+| `sat06_evidence` (cada parte) | 281 | 0,29 s | **2,15 s** | 3,00 s |
+| Recorte (objeto) | 281 | 0,21 s | 0,85 s | 1,25 s |
+
+`sat06_pages` e `sat06_evidence` passaram da referência inicial de 2 s no p95. Não houve medição dessas leituras sem carga, e a causa não foi investigada.
+
+O segundo consumidor não aumentou a vazão observada: 1,02 página/s com dois, contra 1,26 com um em C1. As cargas são diferentes (C2 tem PDFs pequenos, leituras e ingresso simultâneos), então a comparação não isola o efeito. O banco usou p50 de 150% de CPU nas duas provas, um indício a investigar antes de dimensionar consumidores.
+
+#### C3: pausa dentro de C2
+
+| Verificação | Resultado |
+| --- | --- |
+| No momento do `NOLOGIN` | 2 trabalhos em andamento e 10 na fila |
+| Drenagem | 7,9 s até zero conexões dos consumidores e nenhum lease |
+| Pausa mantida | 124 s, com envio de 2 PDFs; nenhuma aquisição; fila preservada |
+| Vínculos | Mesma sessão e geração |
+| Retomada | Primeira aquisição em 0,7 s; todos os trabalhos concluídos em uma tentativa |
+
+A drenagem dura o resto do trabalho em curso. Com PDFs de 10 páginas são segundos; um PDF de 1.000 páginas levou 13 minutos em C1.
+
+#### Limites destas provas
+
+- A CI não representa a C30: CPU, disco, rede e concorrência com outros serviços são diferentes. Não há estimativa de capacidade para aquele hardware.
+- O PDF sintético tem cerca de 9 KB por página. Digitalizações reais são maiores: um lote real de 1.000 páginas provavelmente excede os 10 MiB por PDF e precisa ser dividido, e recortes acima de cerca de 536 KB por página estouram a cota de evidências de um PDF de 1.000 páginas.
+- Uma execução completa de cada prova. Não há medida de variação entre execuções.
+- Banco, Storage e PostgREST não têm limite de memória no Compose. A memória do PostgREST não foi medida, pois a imagem não tem utilitários.
+- Sem usuários reais, pico de logins, arquivos hostis sob carga ou execução de várias horas.
+
+#### Critérios recomendados
+
+Aceitos pelo mantenedor em 23/12/2026, junto com as limitações operacionais acima. Na C30, repetir a medição antes de tratar os critérios de desempenho como bloqueantes.
+
+| Critério | Aceito |
+| --- | --- |
+| Integridade | 100% reconciliado, uma tentativa por trabalho, nenhum lease órfão, OOM ou 5xx. Bloqueante |
+| PDF de 1.000 páginas | Concluir em até 30 minutos (ao menos 0,56 página/s) |
+| Vazão sustentada | Ao menos 0,5 página/s no total |
+| Painel, progresso e recorte | p95 até 2 s |
+| Lista de páginas e evidências focadas | p95 até 4 s sob carga. Candidatas a otimização, sem alteração agora |
+| Memória por worker | Pico abaixo de 512 MiB |
+| Pausa | Drenagem até o fim do PDF em curso. Para pausa rápida, preferir PDFs de até 50 páginas |
+
+### Jornada funcional humana final
+
+Meta de 15 minutos no localhost. **Executada e aprovada integralmente pelo mantenedor em 23/12/2026**, ver [resultado](#resultado-da-jornada-final--23122026). Cria uma pesquisa sintética persistente no DEV pessoal e a exclui no fim. Não repete o que já foi homologado na [SAT-06](#fechamento-da-sat-06), no [histórico](#resultado-da-homologação--23122026) e no [Bloco A](#resultado-do-bloco-a--23122026); confere o percurso integrado de ponta a ponta.
+
+Antes, o agente confirma o SHA servido, o ledger e os dois consumidores e gera o arquivo, sem contar no tempo:
+
+```bash
+pasta=$(mktemp -d) && docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD":/repo:ro -v "$pasta":/saida gaucha-gestao-local-satisfaction-worker python -B -c 'import sys; sys.path[:0]=["/repo/infra/local","/repo/apps/satisfaction","/repo/apps/satisfaction/tests"]; import sat09_capacity as c; open("/saida/sat09-final.pdf","wb").write(c.document(1,10)[0])' && echo "$pasta/sat09-final.pdf"
+```
+
+| # | Ação | Esperado | Meta |
+| --- | --- | --- | --- |
+| 1 | Entrar, abrir as [pesquisas da unidade sintética A](http://127.0.0.1:5173/satisfaction#unidades/b0c68e52-b0e9-4c4f-af02-5f2ea8eb1b69/pesquisas) e criar uma **Nova pesquisa** de nome **SAT-09 final sintética** | Pesquisa vazia | 2 min |
+| 2 | Aba **Importar PDFs**: enviar `sat09-final.pdf` e acompanhar | 10 páginas reconhecidas, sem recarregar a tela | 3 min |
+| 3 | Aba **Visão geral** | 10 formulários; 8 votos "satisfeito", um por indicador, e 2 "razoável", em pratos do dia e apresentação; demais em branco | 2 min |
+| 4 | Aba **Revisão de votos**, todas as leituras: corrigir um voto, abrir o formulário e o **Histórico do formulário** | Total atualizado e alteração registrada com autor | 3 min |
+| 5 | Abrir o PDF original e o recorte do voto corrigido | Documento e recorte correspondentes à página | 2 min |
+| 6 | Abrir a [Histórica sintética v2](http://127.0.0.1:5173/satisfaction#pesquisas/efcd4909-026d-5fd1-b717-1e4fe647798f/visao-geral) | 3 formulários, sem mudança | 1 min |
+| 7 | Voltar à pesquisa criada, **Excluir pesquisa** e sair da aplicação | Pesquisa ausente; o endereço dela volta ao login | 2 min |
+
+A pausa operacional não se repete na jornada: está coberta por C3 e pela prova ponta a ponta.
+
+### Resultado da jornada final · 23/12/2026
+
+O mantenedor aprovou integralmente os sete passos no localhost, com o checkout no SHA `e746dc403c408f241272a8efd1960c3efe241100`. O resultado abaixo é o declarado pelo mantenedor. Não constitui review formal `APPROVED`.
+
+| Passo | Resultado |
+| --- | --- |
+| Criação da pesquisa sintética | Aprovado |
+| Processamento das 10 páginas | Aprovado |
+| Resultado inicial | 80% de satisfação, com 8 votos "satisfeito" e 2 "razoável" |
+| Correção de voto e histórico | Aprovado |
+| Recorte ampliado e PDF original | Aprovado |
+| Consulta à histórica v2 | 3 formulários |
+| Exclusão da pesquisa e encerramento da sessão | Aprovado |
+
+**Limpeza conferida no DEV pessoal, somente leitura.** A exclusão da pesquisa `5ebb8c7e-037b-4be6-9e5d-58abdaa5ac07` concluiu às 19:42:21 UTC, com 1 lote, 1 documento, 10 páginas, 10 formulários, 80 votos e 91 arquivos. Não restam linhas dela nas tabelas do módulo com `research_id`, salvo o registro da própria exclusão, mantido por desenho. Não há recortes órfãos, lease ativo nem trabalho não concluído.
+
+**Preservação.** Permanecem 19 pesquisas, entre elas as históricas v1, v2 e SAT-09, com 2, 3 e 3 formulários. Uma pesquisa vazia, **Dezembro de 2026 - dois** (unidade **Matriz - TESTE**), criada às 19:33 UTC, não é a da jornada excluída e foi preservada.
+
+**Ressalva sobre a sessão.** O encerramento foi declarado pelo mantenedor. Na conferência das 19:43 UTC restava no banco uma sessão da conta que excluiu a pesquisa, criada às 14:01 UTC e renovada às 19:32 UTC. Os logs do Auth não estavam disponíveis para confirmar o `/logout`, e nenhuma sessão foi revogada pelo agente.
+
+### Encerramento da SAT-09
+
+Encerrada por decisão do mantenedor, com efeito na integração da [#169](https://github.com/bernardowillian/Gaucha-Gestao/pull/169). Não foram executados e continuam pendentes, sem GO: a prova de campo prevista no [contrato](CONTRACT.md#planejamento-aprovado), a medição na C30 e a revisão humana independente. O encerramento não libera piloto, dados reais nem deploy. **PROD NO-GO.**

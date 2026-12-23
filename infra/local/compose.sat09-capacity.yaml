@@ -1,0 +1,4 @@
+# Somente CI descartável: o segundo consumidor usa a imagem construída no próprio projeto.
+services:
+  satisfaction-secondary:
+    image: "${SAT09_WORKER_IMAGE:?imagem do consumidor construída pelo ensaio}"
