@@ -8,15 +8,19 @@ import secrets
 import subprocess
 import sys
 
+from ci_timing import group, step
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 
 
+@group("identity")
 def main():
     project = os.environ.get("GG_IDENTITY_CI_PROJECT", "")
     if (os.environ.get("CI") != "true" or os.environ.get("GITHUB_ACTIONS") != "true"
             or not re.fullmatch(r"gg-identity-ci-\d+-\d+", project)):
         raise SystemExit("Use exclusivamente o runner de CI descartável.")
+    step("preparacao")
     temporary = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
     credentials = temporary / "gg-identity-ci.env"
     identity = temporary / "gg-identity-runtime-ci.env"
@@ -30,15 +34,20 @@ def main():
             "-f", str(HERE / "compose.yaml")]
     strict = base + ["--env-file", str(identity), "-f", str(HERE / "compose.identity.yaml")]
     subprocess.run(strict + ["config", "--quiet"], check=True)
+    step("compose-base-build-wait")
     subprocess.run(base + ["up", "-d", "--build", "--wait", "db", "storage", "auth"], check=True)
+    step("migrations")
     for migration in local["migrations"]():
         local["sql"](credentials, project, migration.read_text())
+    step("acl-sat05")
     subprocess.run([sys.executable, "-B", str(HERE / "apply-sat05-acl.py"), "--project", project], check=True)
+    step("compose-identidade-build-wait")
     local["sql"](credentials, project, f"alter role gg_identity login password '{db_password}';")
     subprocess.run(strict + ["up", "-d", "--build", "--wait", "kong"], check=True)
     local["sql"](credentials, project, "update private.identity_settings set enabled=true;")
     env = {**os.environ, "GG_IDENTITY_TEST_ANON_KEY": local["private_values"](credentials)["ANON_KEY"]}
     for suite in ("gg05b-identity.mjs", "action-plans-delegation.mjs"):
+        step("prova-" + suite.removesuffix(".mjs"))
         subprocess.run(["node", str(ROOT / "tests/integration" / suite), project], env=env, check=True)
 
 

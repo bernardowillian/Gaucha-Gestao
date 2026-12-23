@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
+from ci_timing import end, group, step
 from sat05_r01_proof import verify_r01
 from sat05_runtime_proof import verify_runtime
 
@@ -40,11 +41,13 @@ except OSError:
         raise SystemExit(f"SAT-05 rede: {name}, porta {port}, conectividade inesperada.")
 
 
+@group("sat05")
 def main():
     project = os.environ.get("GG_IDENTITY_CI_PROJECT", "")
     if (os.environ.get("CI") != "true" or os.environ.get("GITHUB_ACTIONS") != "true"
             or not re.fullmatch(r"gg-identity-ci-\d+-\d+", project)):
         raise SystemExit("Ensaio de rede permitido somente no Compose descartável da CI.")
+    step("preparacao")
     temporary = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
     credentials = temporary / "gg-identity-ci.env"
     runtime = temporary / "gg-identity-runtime-ci.env"
@@ -68,9 +71,11 @@ def main():
     anon_line = next(line for line in credentials.read_text().splitlines() if line.startswith("ANON_KEY="))
     passwords["anon"] = anon_line.partition("=")[2]
     try:
+        step("compose-build-wait")
         run(compose + ["config", "--quiet"])
         run(compose + ["up", "-d", "--build", "--wait", "--wait-timeout", "150", "db", "kong",
                         "satisfaction-upload", "satisfaction-transfer", "satisfaction-worker"])
+        step("disponibilidade-ingresso")
         for _ in range(12):
             try:
                 probe(project, "satisfaction-upload", "satisfaction-transfer", 8080, True)
@@ -79,6 +84,7 @@ def main():
                 time.sleep(0.5)
         else:
             raise SystemExit("Ingresso privado SAT-05 indisponível.")
+        step("isolamento-rede")
         probe(project, "satisfaction-worker", "satisfaction-transfer", 8080, True)
         probe(project, "satisfaction-transfer", "auth", 9999, True)
         probe(project, "satisfaction-transfer", "storage", 5000, True)
@@ -99,8 +105,10 @@ def main():
             if ports.strip():
                 raise SystemExit("Uma porta SAT-05 foi publicada.")
         print("PASS SAT-05 rede: conexões necessárias acessíveis, Auth/REST/Storage brutos isolados por DNS e IP, sem portas novas.")
+        step("prova-r01")
         verify_r01(project)
-        verify_runtime(project, passwords, (technical_id, technical_email))
+        with group("runtime"):
+            verify_runtime(project, passwords, (technical_id, technical_email))
     except subprocess.CalledProcessError:
         result = subprocess.run(["docker", "logs", "--tail", "35", f"{project}-db-1"], capture_output=True, text=True)
         for line in (result.stdout + result.stderr).splitlines():
@@ -108,9 +116,11 @@ def main():
                 print(line)
         raise
     finally:
+        step("descarte")
         run(compose + ["down", "-v", "--remove-orphans"])
         for kind in ("ingest", "transfer", "worker"):
             (temporary / f"sat05-{kind}.secret").unlink(missing_ok=True)
+        end()
 
 
 if __name__ == "__main__":

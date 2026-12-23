@@ -507,6 +507,9 @@ def verify_runtime(project, credentials, technical):
     if (os.environ.get("CI") != "true" or os.environ.get("GITHUB_ACTIONS") != "true"
             or not re.fullmatch(r"gg-identity-ci-\d+-\d+", project)):
         raise SystemExit("Ensaio funcional permitido somente no Compose descartável da CI.")
+    # Import tardio: o notebook instala este arquivo sem o ci_timing.
+    from ci_timing import end, step
+    step("fixtures")
     technical_id, technical_email = technical
     technical_password = secrets.token_hex(20)
     account(project, technical_id, technical_email, technical_password, technical=True)
@@ -536,7 +539,9 @@ def verify_runtime(project, credentials, technical):
         }), 200, "sessão humana")
         token = json.loads(result)["access_token"]
         pdf = fixture_pdf(project)
+        step("hba")
         assert_hba(project, credentials)
+        step("upload")
         key = str(uuid4())
         result, _ = upload(research, token, [pdf], key)
         if result[0] != 200:
@@ -555,7 +560,9 @@ def verify_runtime(project, credentials, technical):
         if sql(project, f"""select original_name='sintetico.pdf' and object_key='{doc}.pdf'
           from satisfaction.documents where id='{doc}'""") != "t":
             raise SystemExit("SAT-05 runtime: nome de origem ou chave do objeto divergente.")
+        step("disputa-fila")
         assert_claim_race(project, doc)
+        step("processamento")
         attachment = subprocess.Popen(["docker", "attach", "--sig-proxy=false", f"{project}-satisfaction-worker-1"],
                                       stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         attachment.stdin.write(worker_tokens + b"\n")
@@ -593,16 +600,24 @@ def verify_runtime(project, credentials, technical):
         if not evidence.startswith(b"\x89PNG\r\n\x1a\n"):
             raise SystemExit("SAT-05 runtime: evidência fora do formato PNG.")
         print("PASS SAT-05 runtime: PDF integral, deduplicação, fila, worker, oito respostas e evidência PNG autorizada.")
+        step("fronteira-humana")
         assert_human_boundary(project, manager, unit, research, doc, token, pdf)
+        step("debito-duravel")
         assert_durable_debit(project, research, token)
+        step("capacidade")
         assert_capacity(project, research, token, pdf)
+        step("sat06-fixtures")
         from sat06_browser_fixtures import verify_ci_browser
         verify_ci_browser(project, credentials, unit)
+        step("sat07")
         from sat07_runtime_proof import verify_history
         verify_history(project, token)
+        step("pausa")
         assert_safe_pause(project, unit, token, technical_id)
+        step("revogacao")
         assert_revocation(project, technical_id, session)
     finally:
+        step("encerramento")
         if attachment is not None and attachment.poll() is None:
             # Encerra o cliente attach local. O Compose descarta o worker no fim do ensaio.
             attachment.kill()
@@ -615,3 +630,4 @@ def verify_runtime(project, credentials, technical):
           alter role satisfaction_transfer_login nologin;
           commit;""")
         sql(project, f"select satisfaction_control.drain_consumer('{technical_id}',2)")
+        end()
