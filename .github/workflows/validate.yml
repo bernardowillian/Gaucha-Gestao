@@ -3,6 +3,9 @@ on:
   push:
     branches: [main]
   pull_request:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -67,7 +70,7 @@ jobs:
       # Sessões independentes observam pg_blocking_pids, sem mocks de concorrência.
       - if: matrix.suite == 'operations'
         run: node tests/integration/sales-concurrency.mjs
-  action-plans-integration:
+  browser-integration:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -100,6 +103,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
       - run: node tests/integration/announcements-browser.mjs
+  action-plans-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
       # Disposable local services only; no linked project or deployment credentials.
       # Storage API is required by the evidence suite; imgproxy stays excluded.
       - run: npx --yes supabase@2.117.0 start -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
