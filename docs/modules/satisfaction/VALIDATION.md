@@ -559,6 +559,8 @@ Limites: o ingresso continua aceitando envios, que ficam na fila. A drenagem dur
 
 A [prova ponta a ponta](../../../infra/local/sat05_runtime_proof.py), somente na CI descartável, usa cinco PDFs sintéticos com 20 páginas. Pausa com um trabalho em curso, confirma a conclusão dele, a ausência de lease e de conexão, o ingresso de um quinto PDF sem aquisição durante três ciclos ociosos e a retomada com o mesmo vínculo. No fim exige cinco tentativas para cinco trabalhos, 20 formulários, 160 respostas e nenhum lote em processamento.
 
+No SHA `7866306`, os 11 checks passaram. Na [execução de infraestrutura](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/51378382792), o trabalho em curso terminou em 7,0 s após o `NOLOGIN`, sem aquisição durante a pausa, com 5 trabalhos, 20 formulários e 5 tentativas. Passaram também o isolamento entre unidades e a invariante de catálogo.
+
 ### Matriz de segurança
 
 | Área | Evidência reaproveitada | Acréscimo desta frente |
