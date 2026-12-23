@@ -121,10 +121,15 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      # CI-04A: preparações independentes em paralelo; falha em qualquer uma bloqueia
+      # as integrações. `exec` entrega os sinais de cancelamento ao script.
       # Disposable local services only; no linked project or deployment credentials.
       # Storage API is required by the evidence suite; imgproxy stays excluded.
-      - run: npx --yes supabase@2.117.0 start -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+      - name: Preparar Playwright e Supabase descartável em paralelo
+        run: |
+          exec bash scripts/ci/prepare-parallel.sh \
+            playwright 'npx playwright install --with-deps chromium' \
+            supabase 'npx --yes supabase@2.117.0 start -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor'
       - run: node tests/integration/action-plans.mjs
       - run: node tests/integration/action-plans-delegation.mjs
       - run: node tests/integration/evidence.mjs
