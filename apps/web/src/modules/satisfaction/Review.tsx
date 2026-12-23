@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../core/auth/AuthProvider";
 import { fetchPrivateObject } from "../../core/auth/privateStorage";
 import { Badge, Confirm, Drawer, EmptyState, Notice, Table } from "../../shared/ui";
-import { errorText, isUuid, rpc, SAT_ROOT, SatisfactionError, type Answer, type Batch, type Event,
+import { errorText, focusEvidence, isUuid, rpc, SAT_ROOT, SatisfactionError, type Answer, type Batch, type Event,
   type FormDetail, type Page, type Research } from "./api";
 import { formatTimestamp } from "./format";
 import { indicatorLabel, indicators, stateLabel, voteLabel } from "./model";
@@ -168,15 +168,15 @@ export function PageFiles({ research, document, page, focus }: { focus?: string;
       <div><ObjectPreview bucket="satisfaction-originals" objectKey={`${document}.pdf`} page={page} name="Consultar PDF original"/></div> :
       <p className="muted">Original indisponível para consulta.</p>}</Result>
     <Result query={query} label="Verificando evidências…">{items => {
-      const matches = items.filter(item => focus && (focus === "comment" ? item.kind === "comment" : item.kind === "answer" && item.indicator === focus));
-      const latest = matches.sort((a,b) => b.recorded_at.localeCompare(a.recorded_at))[0];
+      const matches = focus ? focusEvidence(items, focus) : [];
+      const latest = matches[0];
       const visible = focus ? [...matches, ...items.filter(item => item.kind === "page")] : items;
       return <>
       {!visible.length && <p className="muted">Nenhuma evidência disponível nesta página.</p>}
       {focus && !latest && visible.length > 0 && <p>Recorte indisponível. Consulte a imagem da página.</p>}
-      <div className="sat-fields">{visible.map(item => <ObjectPreview key={item.id} show={item.id === latest?.id}
+      <div className="sat-fields">{visible.map(item => <ObjectPreview key={item.id} show={item.id === latest?.id || item.kind === "page_comment" && focus === "comment"}
         bucket={item.object_key.endsWith(".jpg") ? "satisfaction-history" : "satisfaction-evidence"} objectKey={item.object_key}
-        name={`${item.kind === "answer" ? indicatorLabel(item.indicator ?? "") : item.kind === "comment" ? "Recorte do comentário" : "Imagem da página"} · ${formatTimestamp(item.recorded_at)}`}/>)}</div>
+        name={`${item.kind === "answer" ? indicatorLabel(item.indicator ?? "") : item.kind === "comment" ? "Recorte do comentário" : item.kind === "page_comment" ? "Recorte do comentário na página" : "Imagem da página"} · ${item.recorded_at ? formatTimestamp(item.recorded_at) : "Data original não registrada"}`}/>)}</div>
       <PageButtons previous={cursors.length ? () => setCursors(cursors.slice(0, -1)) : undefined}
         next={items.length === 50 ? () => setCursors([...cursors, items[49].id]) : undefined}/>
     </>;}}</Result>

@@ -96,7 +96,7 @@ def verify_history(project, manager_token):
         raise SystemExit("SAT-07 exige CI descartável.")
     from sat07 import Importer, build_plan, checked_package, local_storage, sha
     from satisfaction_domain.transfer_records import canonical
-    from test_sat07_transfer import package
+    from test_sat07_transfer import evidences, package
 
     unit, actor = str(uuid4()), str(uuid4())
     email, password, secret = (
@@ -238,6 +238,198 @@ def verify_history(project, manager_token):
         wait_absent(groups)
         rpc(finish, args, 204)
         assert rpc(state, args)["completed"]
+
+    def fresh(name, change=None, transcribed=1):
+        """Pacote sintético de origem, nome e PDF próprios."""
+
+        def distinct(rows):
+            rows["survey_campaigns"][0].update(
+                name=name, name_key=name.casefold(), closed_at=None
+            )
+            if change:
+                change(rows)
+
+        def origin(manifest, _files):
+            manifest["provenance"]["origin"]["installation"] = uuid4().hex
+            manifest["summary"].update(transcribed=transcribed)
+
+        return package(
+            2, change=distinct, alter=origin, suffix=b"\n%" + uuid4().hex.encode() + b"\n%%EOF\n"
+        ).getvalue()
+
+    def prepared(importer, data):
+        rid, plan, content = build_plan(*checked_package(io.BytesIO(data)), unit)
+        confirm = importer.execute(io.BytesIO(data))["confirmation"]
+        scope = dict(id=rid, package=sha(data))
+        return dict(**scope, plan=plan, confirmation=confirm), scope, content
+
+    def conflict(call):
+        try:
+            call()
+        except psycopg.Error as error:
+            assert error.sqlstate == "PT409"
+            return
+        raise AssertionError("Conflito aceito")
+
+    def count(table, rid):
+        column = "id" if table == "transfers" else "transfer"
+        return sql(
+            project,
+            f"select count(*) from satisfaction_history.{table} where {column}='{rid}'",
+        )
+
+    def competing_names(db, other, client, importer):
+        """Duas origens disputam o mesmo nome. Só uma reserva, sem sobra da outra."""
+        name = "Histórica sintética disputa"
+        requests = [prepared(importer, fresh(name))[0] for _ in range(2)]
+        barrier = Barrier(2)
+
+        def reserve(pair):
+            conn, request = pair
+            barrier.wait(timeout=5)
+            try:
+                Importer(conn, client, importer.storage, unit).call("reserve", **request)
+            except psycopg.Error as error:
+                return error.sqlstate
+            return "reserved"
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(reserve, zip((db, other), requests, strict=True)))
+        assert sorted(outcomes) == ["PT409", "reserved"]
+        winner = requests[outcomes.index("reserved")]
+        loser = requests[outcomes.index("PT409")]
+        assert count("transfers", loser["id"]) == "0" and count("assets", loser["id"]) == "0"
+        for asset in loser["plan"]["assets"]:
+            key = {asset["bucket"]: [asset["name"]]}
+            assert not any(physical_files(project, key).values())
+        conflict(lambda: importer.call("preview", **loser))
+        assert importer.call("reserve", **winner) == {"reserved": True}
+        # Plano diferente para a mesma reserva é recusado e a reserva permanece.
+        row = f"select plan_hash||name_key from satisfaction_history.transfers where id='{winner['id']}'"
+        before = sql(project, row)
+        changed = {**winner, "plan": {**winner["plan"], "published": []}}
+        try:
+            importer.call("reserve", **changed)
+        except psycopg.errors.RaiseException as error:
+            assert "Prévia divergente" in str(error)
+        else:
+            raise AssertionError("Plano divergente retomado")
+        assert sql(project, row) == before
+
+        # Reserva anterior à SAT-09: sem nome, bloqueia novas reservas na unidade.
+        sql(
+            project,
+            f"update satisfaction_history.transfers set name_key=null where id='{winner['id']}'",
+        )
+        conflict(lambda: prepared(importer, fresh("Histórica sintética outro nome")))
+        assert importer.call("reserve", **winner) == {"reserved": True}
+        conflict(lambda: importer.call("preview", **loser))
+        prepared(importer, fresh("Histórica sintética outro nome"))
+
+    def tampered_comments(importer):
+        """Plano divergente das revisões originais não publica coisa alguma."""
+
+        def last(revisions):
+            revisions[-1]["body"] = "Outro"
+
+        def middle_body(revisions):
+            revisions[0]["body"] = "Outro"
+
+        def middle_state(revisions):
+            revisions[1]["state"] = "removed"
+
+        def middle_time(revisions):
+            revisions[1]["decided_at"] = "2026-01-01T00:00:00"
+
+        def middle_omitted(revisions):
+            del revisions[1]
+            revisions[1]["version"] = 2
+
+        for tamper in (last, middle_body, middle_state, middle_time, middle_omitted):
+            data = fresh("Histórica sintética " + tamper.__name__, evidences)
+            request, scope, content = prepared(importer, data)
+            plan = request["plan"]
+            assert len(plan["comment_revisions"]) == 3
+            tamper(plan["comment_revisions"])
+            request["confirmation"] = importer.call(
+                "preview", **{**request, "confirmation": None}
+            )["confirmation"]
+            importer.call("reserve", **request)
+            with ZipFile(io.BytesIO(data)) as archive:
+                for asset in plan["assets"]:
+                    importer.transfer(archive, asset, content[asset["id"]], scope)
+            try:
+                importer.call("publish", **request)
+            except psycopg.errors.RaiseException as error:
+                assert "reconciliação" in str(error), tamper.__name__
+            else:
+                raise AssertionError("Publicação divergente: " + tamper.__name__)
+            rid = scope["id"]
+            assert (
+                sql(
+                    project,
+                    f"""select (select count(*) from satisfaction.researches where id='{rid}')
+                  +(select count(*) from satisfaction.comment_revisions where research_id='{rid}')
+                  +(select count(*) from satisfaction_history.records where research_id='{rid}')
+                  +(select count(*) from core.system_audit_log where entity_id='{rid}')
+                  +(select count(*) from satisfaction_history.transfers where id='{rid}'
+                      and (published_at is not null or receipt is not null))""",
+                )
+                == "0"
+            ), tamper.__name__
+
+    def legitimate_comments(importer):
+        """pending e removed são publicados. Sem revisões, vale o registro corrente."""
+
+        def dismissed(state):
+            def change(rows):
+                rows["survey_comments"][0].update(state="dismissed", text=None)
+                rows["comment_revisions"].append(
+                    dict(id=2, survey_id=2, at="2026-01-03T12:00:00", state=state)
+                    | dict(text=None, classification=None)
+                )
+
+            return change
+
+        def without_revisions(rows):
+            rows["comment_revisions"].clear()
+
+        for name, change, transcribed, expected in (
+            ("pending", dismissed("pending"), 0, "1:transcribed,2:pending"),
+            ("removed", dismissed("removed"), 0, "1:transcribed,2:removed"),
+            ("sem revisões", without_revisions, 1, "1:transcribed"),
+            ("sequência", evidences, 1, "1:transcribed,2:pending,3:transcribed"),
+        ):
+            data = fresh("Histórica sintética " + name, change, transcribed)
+            confirm = importer.execute(io.BytesIO(data))["confirmation"]
+            receipt = importer.execute(io.BytesIO(data), confirm)["receipt"]
+            assert (
+                sql(
+                    project,
+                    f"""select string_agg(version||':'||state,',' order by version)
+                  from satisfaction.comment_revisions where research_id='{receipt["research"]}'""",
+                )
+                == expected
+            ), name
+
+        # Última publicação: dois recortes na página e datas conhecidas da tentativa.
+        items = rpc(
+            "evidence",
+            {
+                "p_research": receipt["research"],
+                "p_document": receipt["map"]["source_documents"]["[1]"],
+                "p_page": 1,
+            },
+        )
+        at = "2026-01-02T12:00:00+00:00"
+        dates = {x["kind"]: x["recorded_at"] for x in items}
+        assert len(dates) == len(items) and dates == {
+            "answer": None,
+            "comment": None,
+            "page_comment": None,
+            "attempt": at,
+            "archive": at,
+        }
 
     def revoked_authority(db, client, importer):
         """Prova e débito emitidos antes perdem efeito com revogação e logout."""
@@ -497,6 +689,18 @@ def verify_history(project, manager_token):
                     items = rpc(
                         "evidence", {"p_research": rid, "p_document": doc, "p_page": 1}
                     )
+                    second = rpc(
+                        "evidence", {"p_research": rid, "p_document": doc, "p_page": 2}
+                    )
+                    dates = {x["kind"]: x["recorded_at"] for x in items}
+                    assert dates == {
+                        "answer": None,
+                        "comment": None,
+                        "archive": "2026-01-02T12:00:00+00:00",
+                    }
+                    assert [(x["kind"], x["recorded_at"]) for x in second] == [
+                        ("page_comment", None)
+                    ]
                     key = items[0]["object_key"]
                     url = "/storage/v1/object/authenticated/satisfaction-history/" + key
                     denied(http(url, token=manager_token), "JPEG fora do escopo")
@@ -554,6 +758,17 @@ def verify_history(project, manager_token):
                             imported["research"], kind, imported["map"][table]["[1]"]
                         )
 
+            with psycopg.connect(
+                host="127.0.0.1",
+                port=54322,
+                dbname="postgres",
+                user="satisfaction_history_login",
+                password=secret,
+                autocommit=True,
+            ) as other:
+                competing_names(db, other, client, importer)
+            tampered_comments(importer)
+            legitimate_comments(importer)
             revoked_authority(db, client, importer)
             print(
                 "PASS SAT-07 v1/v2: autorização, prévia, concorrência, conflito, interrupção, retomada, hashes, recibo, inventários de lote/PDF, exclusão física interrompida e retomada, login sem acesso direto, revogação, logout e zero OMR."

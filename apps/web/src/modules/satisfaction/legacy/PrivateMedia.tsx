@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { fetchPrivateObject } from '../../../core/auth/privateStorage'
-import { rpc } from '../api'
+import { focusEvidence, rpc } from '../api'
 import { EvidenceCrop } from './EvidenceCrop'
 
 async function original(id: string, signal: AbortSignal) {
@@ -49,11 +49,7 @@ async function evidence(form: string, indicator: string, signal: AbortSignal) {
     { p_research: f.research_id, p_document: f.document_id, p_page: f.page_number },
     signal,
   )
-  const match = items
-    .filter((e) =>
-      indicator === 'comment' ? e.kind === 'comment' : e.kind === 'answer' && e.indicator === indicator,
-    )
-    .sort((a, b) => b.recorded_at.localeCompare(a.recorded_at))[0]
+  const match = focusEvidence(items, indicator)[0]
   if (!match) return
   const response = await fetchPrivateObject(match.object_key.endsWith('.jpg') ? 'satisfaction-history' : 'satisfaction-evidence', match.object_key, signal)
   if (response.ok) return response.blob()

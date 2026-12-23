@@ -324,13 +324,18 @@ def validate_scope(rows):
             for code, option in page["recovery_log"]["events"][-1]["selected"].items():
                 if voted[fid, code] != ("valid" if option else "blank", option):
                     raise ValueError("Voto divergente da recuperação.")
-    for r in rows["survey_comments"]:
-        if (
-            r["state"] not in ("dismissed", "transcribed")
-            or (r["state"] == "transcribed") != (r["text"] is not None)
-            or r["classification"] not in (None, "elogio", "reclamacao", "sugestao")
-        ):
-            raise ValueError("Comentário inválido.")
+    for table, states in (
+        ("survey_comments", ("dismissed", "transcribed")),
+        ("comment_revisions", ("dismissed", "transcribed", "removed", "pending")),
+    ):
+        for r in rows[table]:
+            if (
+                r["state"] not in states
+                or (r["state"] == "transcribed") != (r["text"] is not None)
+                or (r["text"] is not None and not 1 <= len(r["text"]) <= 8000)
+                or r["classification"] not in (None, "elogio", "reclamacao", "sugestao")
+            ):
+                raise ValueError("Comentário inválido.")
     if any(r["kind"] not in ("batch", "document") for r in rows["import_deletions"]):
         raise ValueError("Recibo inválido.")
 
