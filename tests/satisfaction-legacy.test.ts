@@ -1,7 +1,7 @@
 import { records } from "../apps/web/src/modules/satisfaction/legacy/records";
 import { describe, expect, it, vi } from "vitest";
 import { dispatch } from "../apps/web/src/modules/satisfaction/legacy/bridge";
-import { rpc } from "../apps/web/src/modules/satisfaction/api";
+import { focusEvidence, rpc } from "../apps/web/src/modules/satisfaction/api";
 import { campaignTabs } from "../apps/web/src/modules/satisfaction/legacy/campaign";
 
 vi.mock("../apps/web/src/modules/satisfaction/api", async (original) => ({ ...await original<object>(), rpc: vi.fn() }));
@@ -111,4 +111,21 @@ it("lista o PDF histórico sem registro de página, sem criar páginas", async (
   vi.mocked(rpc).mockClear();
   expect(await call("/campaigns/r/page-audit/batches/b")).toEqual([]);
   expect(rpc).not.toHaveBeenCalledWith("sat07_documents", expect.anything(), expect.anything());
+});
+
+describe("SAT-09 · recortes históricos", () => {
+  const item = (id: string, kind: string, recorded_at: string | null, indicator: string | null = null) =>
+    ({ id, object_key: `${id}.jpg`, kind, indicator, recorded_at });
+
+  it("prefere o recorte do registro do comentário e mantém o da página, mesmo sem data", () => {
+    const items = [item("a", "page_comment", null), item("b", "comment", null), item("c", "attempt", "2026-01-02T12:00:00+00:00")];
+    expect(focusEvidence(items, "comment").map((e) => e.id)).toEqual(["b", "a"]);
+    expect(focusEvidence(items.slice(0, 1), "comment").map((e) => e.id)).toEqual(["a"]);
+  });
+
+  it("ordena recortes datados pela data original e deixa sem data por último", () => {
+    const items = [item("a", "answer", null, "sabor"), item("b", "answer", "2026-01-02T12:00:00+00:00", "sabor"),
+      item("c", "answer", "2026-01-03T12:00:00+00:00", "sabor"), item("d", "answer", null, "cheiro")];
+    expect(focusEvidence(items, "sabor").map((e) => e.id)).toEqual(["c", "b", "a"]);
+  });
 });

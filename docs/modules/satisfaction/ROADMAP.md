@@ -28,7 +28,7 @@ Estados usados nas etapas: **concluída** (etapa de análise, decisão ou propos
 | SAT-06 | Frontend e jornadas operacionais na SPA | Homologada integralmente e integrada em `d88b552` | [PR #151](https://github.com/bernardowillian/Gaucha-Gestao/pull/151), [SAT-06](SAT06_NATIVE_FRONTEND.md), [Paridade](SAT06_PARIDADE.md) |
 | SAT-07 | Migração das pesquisas históricas | Concluída, homologada com ZIPs sintéticos e integrada pela [PR #160](https://github.com/bernardowillian/Gaucha-Gestao/pull/160) | [Contrato](CONTRACT.md#planejamento-aprovado), [Paridade](SAT06_PARIDADE.md) |
 | SAT-08 | Arquivamento, restauração e continuidade | Postergada integralmente | [Contrato](CONTRACT.md#storage-arquivamento-e-transferência), [Paridade](SAT06_PARIDADE.md) |
-| SAT-09 | Homologação integral e capacidade | Próxima prioridade funcional | [Contrato](CONTRACT.md#planejamento-aprovado), [Guia Mestre](../../planning/GUIA_MESTRE_PREPARACAO_USO_GAUCHA_GESTAO_2026-11-04.md) |
+| SAT-09 | Homologação integral e capacidade | Primeira frente (correções da SAT-07) em validação; homologação integral não iniciada | [Contrato](CONTRACT.md#planejamento-aprovado), [Guia Mestre](../../planning/GUIA_MESTRE_PREPARACAO_USO_GAUCHA_GESTAO_2026-11-04.md) |
 | SAT-10 | Piloto e transição operacional | Preparação e execução condicionadas aos gates aplicáveis | [Contrato](CONTRACT.md#planejamento-aprovado), [Guia Mestre](../../planning/GUIA_MESTRE_PREPARACAO_USO_GAUCHA_GESTAO_2026-11-04.md) |
 | SAT-11 | Exportações Excel, PDF e evoluções | Postergada | [Contrato](CONTRACT.md#planejamento-aprovado), [Paridade](SAT06_PARIDADE.md) |
 
@@ -150,7 +150,7 @@ Os registros acima são históricos. Prevalecem o aceite integral e os [adiament
 
 ## SAT-09 — homologação integral e capacidade
 
-- **Estado:** próxima etapa prioritária para a conclusão funcional do módulo, ainda não iniciada.
+- **Estado:** primeira frente, com as [correções da revisão da SAT-07](VALIDATION.md#sat-09--correções-da-revisão-da-sat-07), em validação. A homologação integral não foi iniciada.
 - **Objetivo:** executar homologação integral no notebook, prova de campo autorizada, revisão de segurança e critérios de capacidade e liberação aplicáveis.
 - **Metas:** jornada ponta a ponta autorizada; prova de processamento integral de 1.000 páginas e carga concorrente sustentada (herdadas do aceite da SAT-05B); revisão de segurança; critérios P1–P9/O1–O8 conforme aplicáveis.
 - **Critérios de aceite:** evidências registradas para a jornada, segurança, desempenho/capacidade e gates de liberação; nenhum gate humano fechado por inferência.

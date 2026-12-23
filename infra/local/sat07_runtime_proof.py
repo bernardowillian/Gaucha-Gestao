@@ -239,6 +239,108 @@ def verify_history(project, manager_token):
         rpc(finish, args, 204)
         assert rpc(state, args)["completed"]
 
+    def fresh(name, change=None):
+        """Pacote sintético de origem, nome e PDF próprios."""
+
+        def distinct(rows):
+            rows["survey_campaigns"][0].update(
+                name=name, name_key=name.casefold(), closed_at=None
+            )
+            if change:
+                change(rows)
+
+        def origin(manifest, _files):
+            manifest["provenance"]["origin"]["installation"] = uuid4().hex
+
+        return package(
+            2, change=distinct, alter=origin, suffix=b"\n%" + uuid4().hex.encode()
+        ).getvalue()
+
+    def prepared(importer, data):
+        rid, plan, content = build_plan(*checked_package(io.BytesIO(data)), unit)
+        confirm = importer.execute(io.BytesIO(data))["confirmation"]
+        scope = dict(id=rid, package=sha(data))
+        return dict(**scope, plan=plan, confirmation=confirm), scope, content
+
+    def conflict(call):
+        try:
+            call()
+        except psycopg.Error as error:
+            assert error.sqlstate == "PT409"
+            return
+        raise AssertionError("Conflito aceito")
+
+    def count(table, rid):
+        column = "id" if table == "transfers" else "transfer"
+        return sql(
+            project,
+            f"select count(*) from satisfaction_history.{table} where {column}='{rid}'",
+        )
+
+    def competing_names(db, other, client, importer):
+        """Duas origens disputam o mesmo nome. Só uma reserva, sem sobra da outra."""
+        name = "Histórica sintética disputa"
+        requests = [prepared(importer, fresh(name))[0] for _ in range(2)]
+        barrier = Barrier(2)
+
+        def reserve(pair):
+            conn, request = pair
+            barrier.wait(timeout=5)
+            try:
+                Importer(conn, client, importer.storage, unit).call("reserve", **request)
+            except psycopg.Error as error:
+                return error.sqlstate
+            return "reserved"
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(reserve, zip((db, other), requests, strict=True)))
+        assert sorted(outcomes) == ["PT409", "reserved"]
+        winner = requests[outcomes.index("reserved")]
+        loser = requests[outcomes.index("PT409")]
+        assert count("transfers", loser["id"]) == "0" and count("assets", loser["id"]) == "0"
+        for asset in loser["plan"]["assets"]:
+            key = {asset["bucket"]: [asset["name"]]}
+            assert not any(physical_files(project, key).values())
+        conflict(lambda: importer.call("preview", **loser))
+        assert importer.call("reserve", **winner) == {"reserved": True}
+
+        # Reserva anterior à SAT-09: sem nome, bloqueia novas reservas na unidade.
+        sql(
+            project,
+            f"update satisfaction_history.transfers set name_key=null where id='{winner['id']}'",
+        )
+        conflict(lambda: prepared(importer, fresh("Histórica sintética outro nome")))
+        assert importer.call("reserve", **winner) == {"reserved": True}
+        conflict(lambda: importer.call("preview", **loser))
+        prepared(importer, fresh("Histórica sintética outro nome"))
+
+    def tampered_comments(importer):
+        """Um plano divergente do registro corrente não é publicado."""
+        data = fresh("Histórica sintética comentário")
+        request, scope, content = prepared(importer, data)
+        plan = request["plan"]
+        plan["comment_revisions"][-1]["body"] = "Outro"
+        request["confirmation"] = importer.call(
+            "preview", **{**request, "confirmation": None}
+        )["confirmation"]
+        importer.call("reserve", **request)
+        with ZipFile(io.BytesIO(data)) as archive:
+            for asset in plan["assets"]:
+                importer.transfer(archive, asset, content[asset["id"]], scope)
+        try:
+            importer.call("publish", **request)
+        except psycopg.errors.RaiseException as error:
+            assert "reconciliação" in str(error)
+        else:
+            raise AssertionError("Comentário divergente publicado")
+        assert (
+            sql(
+                project,
+                f"select count(*) from satisfaction.researches where id='{scope['id']}'",
+            )
+            == "0"
+        )
+
     def revoked_authority(db, client, importer):
         """Prova e débito emitidos antes perdem efeito com revogação e logout."""
 
@@ -497,6 +599,18 @@ def verify_history(project, manager_token):
                     items = rpc(
                         "evidence", {"p_research": rid, "p_document": doc, "p_page": 1}
                     )
+                    second = rpc(
+                        "evidence", {"p_research": rid, "p_document": doc, "p_page": 2}
+                    )
+                    dates = {x["kind"]: x["recorded_at"] for x in items}
+                    assert dates == {
+                        "answer": None,
+                        "comment": None,
+                        "archive": "2026-01-02T12:00:00+00:00",
+                    }
+                    assert [(x["kind"], x["recorded_at"]) for x in second] == [
+                        ("page_comment", None)
+                    ]
                     key = items[0]["object_key"]
                     url = "/storage/v1/object/authenticated/satisfaction-history/" + key
                     denied(http(url, token=manager_token), "JPEG fora do escopo")
@@ -554,6 +668,16 @@ def verify_history(project, manager_token):
                             imported["research"], kind, imported["map"][table]["[1]"]
                         )
 
+            with psycopg.connect(
+                host="127.0.0.1",
+                port=54322,
+                dbname="postgres",
+                user="satisfaction_history_login",
+                password=secret,
+                autocommit=True,
+            ) as other:
+                competing_names(db, other, client, importer)
+            tampered_comments(importer)
             revoked_authority(db, client, importer)
             print(
                 "PASS SAT-07 v1/v2: autorização, prévia, concorrência, conflito, interrupção, retomada, hashes, recibo, inventários de lote/PDF, exclusão física interrompida e retomada, login sem acesso direto, revogação, logout e zero OMR."

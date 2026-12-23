@@ -277,4 +277,14 @@ Em `f42bf62`, o mantenedor **aprovou a v2** e **reprovou a v1** em um ponto: o P
 
 **DEV pessoal.** Sem operação ativa, foi aplicada somente a `20261222195118`. O ledger passou de 93 para 94. Vite servindo os módulos corrigidos, `sat07_documents` anônimo com HTTP 401 e login SQL do importador desabilitado. Sem reimportação, exclusão ou finalização de lote.
 
-**PENDENTE:** o mantenedor confirmar na interface a abertura do `teste.pdf` da v1. **PROD NO-GO.**
+**Aceite final em 22/12/2026.** O mantenedor [confirmou](https://github.com/bernardowillian/Gaucha-Gestao/pull/160#issuecomment-7966212899) a v1 com `teste.pdf` listado e o original aberto, além da v2, no HEAD `3df18403212768efa4002b117a13c118ffdff787`, integrado em `7a4a64a`. Sem segunda revisão humana. **PROD NO-GO.**
+
+## SAT-09 — correções da revisão da SAT-07
+
+Primeira frente, autorizada em 22/12/2026 para os achados R01, R03, R04, R05 e R06 da [#159](https://github.com/bernardowillian/Gaucha-Gestao/issues/159). R02 fica para a preparação da migração oficial. A leitura do legado em `aee5f9b` foi somente leitura.
+
+- **Regras:** [vínculo de leituras, comentários, datas e reservas](CONTRACT.md#origem-e-invariantes), com a migration [`20261223025341`](../../../supabase/migrations/20261223025341_sat09_history_review_fixes.sql). Ela não altera dados gravados.
+- **Testes puros:** [`test_sat07_transfer.py`](../../../apps/satisfaction/tests/test_sat07_transfer.py) cobre proveniência ambígua e estados de comentário.
+- **CI descartável:** [`sat07_runtime_proof.py`](../../../infra/local/sat07_runtime_proof.py) cobre disputa de nome entre duas origens, reserva sem nome, plano divergente e datas das evidências.
+- **Compatibilidade:** os planos das fixtures v1/v2 são idênticos antes e depois. Pacote cujo vínculo mude com a regra nova recebe prévia divergente se já tiver sido importado.
+- **Pendente:** sincronização e homologação no notebook. **PROD NO-GO.**

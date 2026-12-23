@@ -18,7 +18,7 @@ AT = "2026-01-02T12:00:00"
 MONTH = "2026-01-01"
 
 
-def package(version=2, change=None, alter=None, compression=0):
+def package(version=2, change=None, alter=None, compression=0, suffix=b""):
     rows = {name: [] for name in COLUMNS}
 
     def add(table, **fields):
@@ -62,7 +62,8 @@ def package(version=2, change=None, alter=None, compression=0):
         created_at=AT if version == 2 else None,
     )
     image = form(comment=version == 2)
-    pdf = pdf_bytes([image, form()] if version == 2 else [image])
+    # O sufixo após o fim do PDF distingue o hash entre pacotes sintéticos.
+    pdf = pdf_bytes([image, form()] if version == 2 else [image]) + suffix
     crop = base64.b64encode(cv2.imencode(".jpg", image[:24, :50])[1]).decode()
     add(
         "source_documents",
@@ -319,6 +320,166 @@ def test_mapping_and_receipts():
     _, legacy, _ = build_plan(*checked_package(package(1)), unit)
     assert legacy["forms"][1]["missing_page"] and legacy["pages"] == []
     assert legacy["forms"][0]["created_at"] is None
+
+
+UNIT = "aa1f3afe-26a5-4e03-b1be-397eb305745a"
+
+
+def attempt(number, algorithm="omr-2.2.0", day=3, **fields):
+    record = dict.fromkeys(COLUMNS["page_attempts"])
+    record.update(
+        id=number,
+        document_id=1,
+        page_number=1,
+        status="recognized",
+        elapsed_ms=50,
+        algorithm_version=algorithm,
+        processed_at=f"2026-01-0{day}T12:00:00",
+    )
+    record.update(fields)
+    return record
+
+
+def original(rows):
+    return next(r for r in rows["page_attempts"] if r["id"] == 1)
+
+
+def recovery(rows, state):
+    """A página 1 falha depois da leitura e entra em recuperação no dia 4."""
+    event = dict(
+        action="pending",
+        at="2026-01-04T12:00:00+00:00",
+        request_id="22345678-abcd-4def-8888-0123456789ab",
+    )
+    log = {"events": [event]}
+    rows["import_pages"][0].update(status="geometry", recovery_state=state, recovery_log=log)
+
+
+AUDIT = {"recovery_audit_rows": []}
+
+
+def unchanged(rows):
+    pass
+
+
+def later_reading(rows):
+    rows["page_attempts"].append(attempt(3))
+
+
+def latest_without_algorithm(rows):
+    rows["page_attempts"].append(attempt(3, None))
+
+
+def only_without_algorithm(rows):
+    original(rows).update(algorithm_version=None)
+
+
+def vote_algorithm_differs(rows):
+    rows["survey_answers"][8].update(algorithm_version="omr-2.1.0")
+
+
+def page_algorithm_differs(rows):
+    original(rows).update(algorithm_version="omr-2.1.0")
+
+
+def disregarded(rows):
+    rows["import_pages"][0].update(disposition="disregarded")
+
+
+def disregarded_ambiguous(rows):
+    later_reading(rows)
+    disregarded(rows)
+
+
+def marked_audit(rows):
+    rows["page_attempts"].append(attempt(3, geometry_details=AUDIT))
+
+
+def marked_audit_after_recovery(rows):
+    recovery(rows, "pending")
+    rows["page_attempts"].append(attempt(3, day=5, geometry_details=AUDIT))
+
+
+def unmarked_audit_after_recovery(rows):
+    recovery(rows, "rescan")
+    rows["page_attempts"].append(attempt(3, day=5))
+
+
+def only_attempt_after_recovery(rows):
+    recovery(rows, "pending")
+    original(rows).update(processed_at="2026-01-05T12:00:00")
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        (unchanged, [1]),
+        (later_reading, [2]),
+        (latest_without_algorithm, []),
+        (only_without_algorithm, []),
+        (vote_algorithm_differs, []),
+        (page_algorithm_differs, []),
+        (disregarded, [1]),
+        (disregarded_ambiguous, []),
+        (marked_audit, [1]),
+        (marked_audit_after_recovery, [1]),
+        (unmarked_audit_after_recovery, [1]),
+        (only_attempt_after_recovery, []),
+    ],
+)
+def test_reading_provenance(change, expected):
+    from satisfaction_domain.historical import build_plan
+
+    manifest, digest, rows = checked_package(package())
+    change(rows)
+    plan = build_plan(manifest, digest, rows, UNIT)[1]
+    assert [r["attempt"] for r in plan["answer_readings"]] == expected
+    assert sum(r["source_table"] == "answer_readings" for r in plan["records"]) == 1
+
+
+def revision(number, state, text=None, classification=None):
+    return dict(
+        id=number, survey_id=2, at=AT, state=state, text=text, classification=classification
+    )
+
+
+@pytest.mark.parametrize("state", ["removed", "pending"])
+def test_legitimate_comment_states(state):
+    from satisfaction_domain.historical import build_plan
+
+    def change(rows):
+        rows["survey_comments"][0].update(state="dismissed", text=None, classification="elogio")
+        rows["comment_revisions"].append(revision(2, state))
+
+    def summary(manifest, _files):
+        manifest["summary"].update(transcribed=0)
+
+    raw = checked_package(package(change=change, alter=summary))
+    plan = build_plan(*raw, UNIT)[1]
+    assert plan["comment_revisions"][-1]["state"] == state
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        revision(5, "invented"),
+        revision(5, "transcribed"),
+        revision(5, "pending", "texto"),
+        revision(5, "transcribed", "x" * 8001),
+        revision(5, "transcribed", "Teste", "invented"),
+        revision(11, "removed"),
+        revision(11, "transcribed", "Outro"),
+    ],
+)
+def test_invalid_comment_history(extra):
+    from satisfaction_domain.historical import build_plan
+
+    def change(rows):
+        rows["comment_revisions"][0].update(id=10)
+        rows["comment_revisions"].append(extra)
+
+    with pytest.raises(ValueError):
+        build_plan(*checked_package(package(change=change)), UNIT)
 
 
 if __name__ == "__main__":

@@ -63,7 +63,14 @@ export type Job = {
   id: string; batch_id: string; document_id: string; page_number: number | null;
   state: string; version: number; attempt_count: number; accepted_at: string;
 };
-export type Evidence = { id: string; object_key: string; kind: string; indicator: string | null; recorded_at: string };
+export type Evidence = { id: string; object_key: string; kind: string; indicator: string | null; recorded_at: string | null };
+// Recortes de um voto ou do comentário, o do resumo primeiro. O do registro do
+// comentário precede o da página. Entre datados, vale o mais recente.
+export const focusEvidence = (items: Evidence[], focus: string) =>
+  items
+    .filter((e) => focus === "comment" ? e.kind === "comment" || e.kind === "page_comment" : e.kind === "answer" && e.indicator === focus)
+    .sort((a, b) => Number(a.kind === "page_comment") - Number(b.kind === "page_comment")
+      || (b.recorded_at ?? "").localeCompare(a.recorded_at ?? "") || a.id.localeCompare(b.id));
 export type Receipt = { metadata?: import("./upload").Metadata; batch_id: string; ordinal: number | null; state: "confirmed" | "duplicate" | "unresolved" };
 type Args = Record<string, unknown>;
 
