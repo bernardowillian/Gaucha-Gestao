@@ -444,3 +444,31 @@ Os [testes isolados](../../../tests/satisfaction-evidence.test.ts) cobrem posiç
 No DEV pessoal, consulta somente leitura confirmou ledger 95 até `20261223025341`, runtime ativo, dois consumidores habilitados com sessões vinculadas e 71 jobs concluídos, sem outros estados. No diário do Docker, os reinícios 1–6 do Auth ocorreram entre 10:33:35 e 10:34:08 UTC. Cada saída foi precedida por erro fatal de conexão ao banco (uma falha de resolução e cinco recusas). O PostgreSQL registrou prontidão às 10:34:12 UTC. Auth saudável na conferência. A sequência delimita o incidente à inicialização, sem determinar a causa raiz da indisponibilidade inicial.
 
 Sem criação de pesquisas persistentes, homologação humana do Bloco A ou ensaios de capacidade. Antes de enfileirar volume alto, demonstrar pausa e retomada seguras em ambiente descartável. A revogação do consumidor invalida sua geração e a suspensão de novos ingressos não pausa a fila. Permanecem pendentes o processamento integral de 1.000 páginas e a carga concorrente sustentada. **PROD NO-GO.**
+
+### Refinamento após revisão independente
+
+Uma sessão separada do Claude Code revisou `6d6de81b995d0fc85865005c1c29ab576d547371` e o considerou apto para homologação, sem bloqueantes. Os refinamentos focais autorizados pelo mantenedor são:
+
+- **Prazo:** o esgotamento dos 12 segundos, durante uma consulta ou entre consultas, é relatado como busca incompleta. Cancelamento por troca de contexto, falha de conexão, sessão e autorização continuam distintos, sem resultado parcial.
+- **Orientação:** a mensagem indica nova tentativa ou a página de origem, sem citar a lista paginada.
+- **Campanhas:** o recorte distingue busca incompleta, falha de consulta e ausência, com **Tentar novamente**.
+- **Visão focada:** sem recorte elegível, não afirma que a página não tem evidências.
+
+A visão focada repete a busca completa a cada 12 segundos de intervalo. Observar essa amplificação no futuro ensaio de concorrência sustentada. Em rede lenta, um prazo esgotado na atualização periódica retira os recortes já exibidos até uma nova consulta completar.
+
+### Homologação humana do Bloco A
+
+No localhost, com as pesquisas sintéticas existentes, sem criar dados. As posições 51 e 101 ficam comprovadas pelos testes automatizados. Os endereços das duas interfaces estão no [passo 8](#homologação-da-sat-09-no-dev-pessoal).
+
+| # | Ação | Esperado |
+|---|---|---|
+| 1 | Ficha (`/satisfaction/researches/<pesquisa>/forms/<ficha>`): **Revisar** um voto e, depois, o comentário | Recorte aberto corresponde ao alvo. Cancelar volta à lista completa de evidências |
+| 2 | Interface principal (`#pesquisas/<pesquisa>/…`): filas de votos e comentários e, na aba Importar, **Ver imagem original** e **Ver área de comentário** | Recorte ou página corretos |
+| 3 | Interface nativa (`/satisfaction/comments`): **Ver origem** e **Ocultar origem** | Recorte do comentário do formulário escolhido |
+| 4 | Trocar rapidamente de formulário, indicador e item da fila | Nenhum recorte do item anterior |
+| 5 | Manter a visão focada aberta por mais de 30 segundos | Conteúdo estável, sem erro nem perda do recorte |
+| 6 | Repetir o item 1 com rede lenta no navegador | Carregamento e depois o recorte, ou busca incompleta com **Tentar novamente**. Nunca ausência |
+| 7 | Encerrar a sessão em outra aba e consultar um recorte | Falha de sessão ou retorno ao acesso, sem imagem nova |
+| 8 | Na ficha, seguir **Abrir página de origem** | Lista paginada com todas as evidências e **Consultar PDF original** |
+| 9 | Aba Importar principal, PDF sem página | **Abrir PDF original** disponível |
+| 10 | **Histórica sintética SAT-09**, ficha da página 1 | **Evidência da tentativa de leitura** e **Evidência da leitura arquivada** |

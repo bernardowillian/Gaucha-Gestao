@@ -179,7 +179,9 @@ function FileList({ research, document, page, focus }: Parameters<typeof PageFil
       const latest = matches[0];
       const visible = focus ? [...matches, ...items.filter(item => item.kind === "page")] : items;
       return <>
-      {!visible.length && <p className="muted">Nenhuma evidência disponível nesta página.</p>}
+      {!visible.length && <p className="muted">{focus
+        ? "Nenhum recorte ou imagem de página para esta consulta. Outras evidências, se houver, aparecem na página de origem."
+        : "Nenhuma evidência disponível nesta página."}</p>}
       {focus && !latest && visible.length > 0 && <p>Recorte indisponível. Consulte a imagem da página.</p>}
       <div className="sat-fields">{visible.map(item => <ObjectPreview key={item.id} show={item.id === latest?.id}
         bucket={item.object_key.endsWith(".jpg") ? "satisfaction-history" : "satisfaction-evidence"} objectKey={item.object_key}

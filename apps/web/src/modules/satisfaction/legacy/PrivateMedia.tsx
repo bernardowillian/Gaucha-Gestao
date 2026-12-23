@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { fetchPrivateObject } from '../../../core/auth/privateStorage'
-import { focusedEvidence } from '../evidence'
+import { EvidenceIncomplete, focusedEvidence } from '../evidence'
 import { rpc } from '../api'
 import { EvidenceCrop } from './EvidenceCrop'
 
@@ -55,8 +55,9 @@ async function evidence(form: string, indicator: string, signal: AbortSignal) {
 }
 
 export function useMedia(id: string, selector: number | string) {
-  const key = id + '/' + selector
-  const [result, setResult] = useState<{ key: string; url?: string; failed?: boolean }>()
+  const [revision, setRevision] = useState(0)
+  const key = id + '/' + selector + '/' + revision
+  const [result, setResult] = useState<{ key: string; url?: string; failed?: boolean; incomplete?: boolean }>()
   useEffect(() => {
     const controller = new AbortController()
     const signal = controller.signal
@@ -68,20 +69,26 @@ export function useMedia(id: string, selector: number | string) {
         url = blob && URL.createObjectURL(blob)
         setResult({ key, url })
       })
-      .catch(() => {
-        if (!signal.aborted) setResult({ key, failed: true })
+      .catch((error) => {
+        if (!signal.aborted) setResult({ key, failed: true, incomplete: error instanceof EvidenceIncomplete })
       })
     return () => {
       controller.abort()
       if (url) URL.revokeObjectURL(url)
     }
   }, [id, selector, key])
-  return result?.key === key ? result : undefined
+  const retry = () => setRevision((n) => n + 1)
+  return result?.key === key ? { ...result, retry } : undefined
 }
 
 export function PrivateCrop({ id, selector, alt }: { id: string; selector: string | number; alt: string }) {
   const media = useMedia(id, selector)
-  if (media?.failed) return <p role="alert">Não foi possível consultar a imagem.</p>
+  if (media?.failed) return <div role="alert">
+    <p>{media.incomplete
+      ? 'Busca do recorte incompleta. Tente novamente ou consulte a imagem original da página.'
+      : 'Não foi possível consultar a imagem.'}</p>
+    <button className="button button-secondary" type="button" onClick={media.retry}>Tentar novamente</button>
+  </div>
   return media ? (
     <EvidenceCrop src={media.url ?? null} alt={alt} unavailable="Recorte indisponível." />
   ) : (

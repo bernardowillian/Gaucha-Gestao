@@ -2,9 +2,26 @@ import { focusEvidence, rpc, SatisfactionError, type Evidence } from "./api";
 
 type Target = { p_research: string; p_document: string; p_page: number };
 
+export class EvidenceIncomplete extends SatisfactionError {
+  constructor() {
+    super("Busca de evidências incompleta. Tente novamente ou abra a página de origem pelo formulário.", "other");
+  }
+}
+
 // A ordem do cursor é por UUID, independente da prioridade e da data do recorte.
 export async function focusedEvidence(target: Target, focus: string, parent: AbortSignal) {
-  const signal = AbortSignal.any([parent, AbortSignal.timeout(12000)]);
+  const deadline = AbortSignal.timeout(12000);
+  try {
+    return await search(target, focus, AbortSignal.any([parent, deadline]));
+  } catch (error) {
+    parent.throwIfAborted();
+    // O prazo aborta a chamada em curso, que o cliente relata como falha de conexão.
+    if (deadline.aborted && (!(error instanceof SatisfactionError) || error.kind === "network")) throw new EvidenceIncomplete();
+    throw error;
+  }
+}
+
+async function search(target: Target, focus: string, signal: AbortSignal) {
   const matches: Evidence[] = [];
   const pages: Evidence[] = [];
   let after: string | null = null;
@@ -27,7 +44,7 @@ export async function focusedEvidence(target: Target, focus: string, parent: Abo
     if (after && next <= after) break;
     after = next;
   }
-  throw new SatisfactionError("Busca de evidências incompleta. Consulte a lista paginada.", "other");
+  throw new EvidenceIncomplete();
 }
 
 export function evidenceLabel(kind: string) {

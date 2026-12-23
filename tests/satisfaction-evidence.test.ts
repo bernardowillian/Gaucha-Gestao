@@ -1,6 +1,6 @@
 import { focusedEvidence, evidenceLabel } from "../apps/web/src/modules/satisfaction/evidence";
-import { expect, it, vi } from "vitest";
-import { rpc, type Evidence } from "../apps/web/src/modules/satisfaction/api";
+import { afterEach, expect, it, vi } from "vitest";
+import { rpc, SatisfactionError, type Evidence } from "../apps/web/src/modules/satisfaction/api";
 
 vi.mock("../apps/web/src/modules/satisfaction/api", async (original) => ({ ...await original<object>(), rpc: vi.fn() }));
 vi.mock("../apps/web/src/core/client", () => ({ client: null }));
@@ -69,4 +69,50 @@ it("distingue tentativa, leitura arquivada e imagem da página", () => {
   expect(["attempt", "archive", "page"].map(evidenceLabel)).toEqual([
     "Evidência da tentativa de leitura", "Evidência da leitura arquivada", "Imagem da página",
   ]);
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+function deadline() {
+  const controller = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+  return { timeout, expire: () => controller.abort(new DOMException("prazo", "TimeoutError")) };
+}
+const offline = () => new SatisfactionError("A conexão com o servidor falhou.", "network");
+const incomplete = { kind: "other", message: expect.stringContaining("incompleta") };
+
+it("relata busca incompleta quando o prazo de 12 s termina durante uma consulta", async () => {
+  const { timeout, expire } = deadline();
+  vi.mocked(rpc).mockReset().mockResolvedValueOnce([row(0, "comment"), ...first.slice(1)])
+    .mockImplementationOnce(async () => { expire(); throw offline(); });
+  await expect(focusedEvidence(target, "comment", signal)).rejects.toMatchObject(incomplete);
+  expect(timeout).toHaveBeenCalledWith(12000);
+});
+
+it("relata busca incompleta quando o prazo termina entre consultas e descarta a resposta tardia", async () => {
+  const { expire } = deadline();
+  const mock = vi.mocked(rpc).mockReset().mockImplementationOnce(async () => {
+    expire();
+    return [row(0, "comment"), ...first.slice(1)];
+  });
+  await expect(focusedEvidence(target, "comment", signal)).rejects.toMatchObject(incomplete);
+  expect(mock).toHaveBeenCalledTimes(1);
+});
+
+it("preserva o cancelamento do contexto mesmo com o prazo também esgotado", async () => {
+  const { expire } = deadline();
+  const context = new AbortController();
+  vi.mocked(rpc).mockReset().mockImplementationOnce(async () => { context.abort(); expire(); throw offline(); });
+  await expect(focusedEvidence(target, "comment", context.signal)).rejects.toMatchObject({ name: "AbortError" });
+});
+
+it.each(["network", "session", "access"] as const)("preserva a falha %s que não decorre do prazo", async kind => {
+  vi.mocked(rpc).mockReset().mockRejectedValueOnce(new SatisfactionError("falha", kind));
+  await expect(focusedEvidence(target, "comment", signal)).rejects.toMatchObject({ kind, message: "falha" });
+});
+
+it.each(["session", "access"] as const)("não encobre a falha %s com o esgotamento do prazo", async kind => {
+  const { expire } = deadline();
+  vi.mocked(rpc).mockReset().mockImplementationOnce(async () => { expire(); throw new SatisfactionError("falha", kind); });
+  await expect(focusedEvidence(target, "comment", signal)).rejects.toMatchObject({ kind });
 });
