@@ -28,7 +28,7 @@ Estados usados nas etapas: **concluída** (etapa de análise, decisão ou propos
 | SAT-06 | Frontend e jornadas operacionais na SPA | Homologada integralmente e integrada em `d88b552` | [PR #151](https://github.com/bernardowillian/Gaucha-Gestao/pull/151), [SAT-06](SAT06_NATIVE_FRONTEND.md), [Paridade](SAT06_PARIDADE.md) |
 | SAT-07 | Migração das pesquisas históricas | Concluída, homologada com ZIPs sintéticos e integrada pela [PR #160](https://github.com/bernardowillian/Gaucha-Gestao/pull/160) | [Contrato](CONTRACT.md#planejamento-aprovado), [Paridade](SAT06_PARIDADE.md) |
 | SAT-08 | Arquivamento, restauração e continuidade | Postergada integralmente | [Contrato](CONTRACT.md#storage-arquivamento-e-transferência), [Paridade](SAT06_PARIDADE.md) |
-| SAT-09 | Homologação integral e capacidade | Primeira frente integrada pela #162. Segunda frente em andamento, com homologação integral e capacidade pendentes | [Contrato](CONTRACT.md#planejamento-aprovado), [Guia Mestre](../../planning/GUIA_MESTRE_PREPARACAO_USO_GAUCHA_GESTAO_2026-11-04.md) |
+| SAT-09 | Homologação integral e capacidade | Primeira frente integrada pela #162. Bloco A da segunda frente homologado e encerrado. Homologação integral e capacidade pendentes | [Contrato](CONTRACT.md#planejamento-aprovado), [Guia Mestre](../../planning/GUIA_MESTRE_PREPARACAO_USO_GAUCHA_GESTAO_2026-11-04.md) |
 | SAT-10 | Piloto e transição operacional | Preparação e execução condicionadas aos gates aplicáveis | [Contrato](CONTRACT.md#planejamento-aprovado), [Guia Mestre](../../planning/GUIA_MESTRE_PREPARACAO_USO_GAUCHA_GESTAO_2026-11-04.md) |
 | SAT-11 | Exportações Excel, PDF e evoluções | Postergada | [Contrato](CONTRACT.md#planejamento-aprovado), [Paridade](SAT06_PARIDADE.md) |
 
@@ -151,7 +151,7 @@ Os registros acima são históricos. Prevalecem o aceite integral e os [adiament
 ## SAT-09 — homologação integral e capacidade
 
 - **Estado:** primeira frente encerrada após H01–H12, merge da [#162](https://github.com/bernardowillian/Gaucha-Gestao/pull/162) em `b6616f13f8b03cc9f9e7ac0dc3c03b0ae5f61a39` e CI pós-merge verde. Ver [evidências e Bloco A](VALIDATION.md#sat-09--bloco-a-da-segunda-frente).
-- **Segunda frente:** A03 reproduzida e corrigida no frontend. Tentativa e leitura arquivada têm rótulos distintos. O PDF sem página permanece na lista de documentos da interface principal. Aguardam homologação humana, autorização para dados persistentes e janelas específicas de capacidade.
+- **Segunda frente:** A03 reproduzida e corrigida no frontend. Tentativa e leitura arquivada têm rótulos distintos. O PDF sem página permanece na lista de documentos da interface principal. O [Bloco A foi homologado](VALIDATION.md#resultado-do-bloco-a--23122026) pelo mantenedor em 23/12/2026, na [PR #165](https://github.com/bernardowillian/Gaucha-Gestao/pull/165). Aguardam autorização a continuidade, os dados persistentes e as janelas de capacidade.
 - **Objetivo:** executar homologação integral no notebook, prova de campo autorizada, revisão de segurança e critérios de capacidade e liberação aplicáveis.
 - **Metas:** jornada ponta a ponta autorizada; prova de processamento integral de 1.000 páginas e carga concorrente sustentada (herdadas do aceite da SAT-05B); revisão de segurança; critérios P1–P9/O1–O8 conforme aplicáveis.
 - **Critérios de aceite:** evidências registradas para a jornada, segurança, desempenho/capacidade e gates de liberação; nenhum gate humano fechado por inferência.

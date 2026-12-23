@@ -477,7 +477,7 @@ No SHA `294fcac02a3da8bb221cbdc7693ba7e4a6f82733`, o mantenedor observou, no For
 
 ### Homologação humana do Bloco A
 
-Pendente. No localhost, com as pesquisas existentes, sem criar dados e **sem salvar**: sair de cada editor por **Cancelar**. As posições 51 e 101 ficam comprovadas pelos testes automatizados.
+Concluída em 23/12/2026, ver [resultado](#resultado-do-bloco-a--23122026). No localhost, com as pesquisas existentes, sem criar dados e **sem salvar**: sair de cada editor por **Cancelar**. As posições 51 e 101 ficam comprovadas pelos testes automatizados.
 
 - **Recortes visuais:** **OMR sintético R06 antes**, com evidências do processamento. Na ficha do item 1, os dois objetos foram abertos no diagnóstico: o voto mostra **Indicador sintetico 1** com um X, e o comentário, o rabisco azul. As telas não foram abertas autenticadas.
 - **Históricas:** v1, v2 e SAT-09 ficam para proveniência, datas, rótulos e documentos originais. Recorte branco nelas é esperado.
@@ -496,3 +496,21 @@ Pendente. No localhost, com as pesquisas existentes, sem criar dados e **sem sal
 | 10 | Ficha R06 | **Abrir página de origem** | **Original e evidências** com lista paginada e **Consultar PDF original** |
 | 11 | [Importar SAT-09](http://127.0.0.1:5173/satisfaction#pesquisas/9ae26909-852a-5021-8025-49cf1ddf4b61/importar) e [Importar v1](http://127.0.0.1:5173/satisfaction#pesquisas/4a65014c-ef7a-5194-8ac0-d14b6016ddc1/importar) | **Visualizar PDF** e, depois, **Abrir PDF original**, inclusive no PDF sem página da v1 | Documento original disponível |
 | 12 | [Ficha SAT-09](http://127.0.0.1:5173/satisfaction/researches/9ae26909-852a-5021-8025-49cf1ddf4b61/forms/657615df-b8fa-5b72-b37a-9a40ee4ff0c8) | Conferir **Original e evidências** | **Evidência da tentativa de leitura** e **Evidência da leitura arquivada** com 02/01/2026, demais recortes com **Data original não registrada** |
+
+### Resultado do Bloco A · 23/12/2026
+
+O mantenedor aprovou expressamente D1 a D5 e concluiu os 12 itens. SHA homologado: `235db3a288a498ff3416ffd170b84f71fea7e014`. Parte dos resultados foi confirmada por capturas e parte verbalmente. Não constitui review formal `APPROVED`.
+
+| Verificação | Resultado |
+|---|---|
+| Itens 1 a 12 | Aprovados pelo mantenedor |
+| Recortes de voto e comentário na R06 | Corretos |
+| Troca de indicadores | Sem divergência observada |
+| Visão focada | Estável por mais de 30 segundos |
+| Rede Regular 3G, cache desativado | Imagem carregada corretamente. **Timeout não provocado** |
+| Logout em outra aba | Retorno automático ao login |
+| PDF original e PDF histórico sem página | Acessíveis |
+| Rótulos e datas históricas | Corretos |
+| H-A01 e H-A02 | Aceitos como limitações das fixtures |
+
+A mensagem de busca incompleta fica comprovada somente pelos testes automatizados. Sem segunda revisão humana. O aceite encerra somente o Bloco A e não cobre capacidade nem os demais blocos. **PROD NO-GO.**
