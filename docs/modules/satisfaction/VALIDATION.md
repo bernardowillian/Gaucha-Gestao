@@ -657,7 +657,7 @@ Aceitos pelo mantenedor em 23/12/2026, junto com as limitações operacionais ac
 
 ### Jornada funcional humana final
 
-Meta de 15 minutos no localhost. Autorizada em 23/12/2026 e **aguardando execução e aceite**. Cria uma pesquisa sintética persistente no DEV pessoal e a exclui no fim. Não repete o que já foi homologado na [SAT-06](#fechamento-da-sat-06), no [histórico](#resultado-da-homologação--23122026) e no [Bloco A](#resultado-do-bloco-a--23122026); confere o percurso integrado de ponta a ponta.
+Meta de 15 minutos no localhost. **Executada e aprovada integralmente pelo mantenedor em 23/12/2026**, ver [resultado](#resultado-da-jornada-final--23122026). Cria uma pesquisa sintética persistente no DEV pessoal e a exclui no fim. Não repete o que já foi homologado na [SAT-06](#fechamento-da-sat-06), no [histórico](#resultado-da-homologação--23122026) e no [Bloco A](#resultado-do-bloco-a--23122026); confere o percurso integrado de ponta a ponta.
 
 Antes, o agente confirma o SHA servido, o ledger e os dois consumidores e gera o arquivo, sem contar no tempo:
 
@@ -676,3 +676,27 @@ pasta=$(mktemp -d) && docker run --rm --network none --user "$(id -u):$(id -g)" 
 | 7 | Voltar à pesquisa criada, **Excluir pesquisa** e sair da aplicação | Pesquisa ausente; o endereço dela volta ao login | 2 min |
 
 A pausa operacional não se repete na jornada: está coberta por C3 e pela prova ponta a ponta.
+
+### Resultado da jornada final · 23/12/2026
+
+O mantenedor aprovou integralmente os sete passos no localhost, com o checkout no SHA `e746dc403c408f241272a8efd1960c3efe241100`. O resultado abaixo é o declarado pelo mantenedor. Não constitui review formal `APPROVED`.
+
+| Passo | Resultado |
+| --- | --- |
+| Criação da pesquisa sintética | Aprovado |
+| Processamento das 10 páginas | Aprovado |
+| Resultado inicial | 80% de satisfação, com 8 votos "satisfeito" e 2 "razoável" |
+| Correção de voto e histórico | Aprovado |
+| Recorte ampliado e PDF original | Aprovado |
+| Consulta à histórica v2 | 3 formulários |
+| Exclusão da pesquisa e encerramento da sessão | Aprovado |
+
+**Limpeza conferida no DEV pessoal, somente leitura.** A exclusão da pesquisa `5ebb8c7e-037b-4be6-9e5d-58abdaa5ac07` concluiu às 19:42:21 UTC, com 1 lote, 1 documento, 10 páginas, 10 formulários, 80 votos e 91 arquivos. Não restam linhas dela nas tabelas do módulo com `research_id`, salvo o registro da própria exclusão, mantido por desenho. Não há recortes órfãos, lease ativo nem trabalho não concluído.
+
+**Preservação.** Permanecem 19 pesquisas, entre elas as históricas v1, v2 e SAT-09, com 2, 3 e 3 formulários. Uma pesquisa vazia, **Dezembro de 2026 - dois** (unidade **Matriz - TESTE**), criada às 19:33 UTC, não é a da jornada excluída e foi preservada.
+
+**Ressalva sobre a sessão.** O encerramento foi declarado pelo mantenedor. Na conferência das 19:43 UTC restava no banco uma sessão da conta que excluiu a pesquisa, criada às 14:01 UTC e renovada às 19:32 UTC. Os logs do Auth não estavam disponíveis para confirmar o `/logout`, e nenhuma sessão foi revogada pelo agente.
+
+### Encerramento da SAT-09
+
+Encerrada por decisão do mantenedor, com efeito na integração da [#169](https://github.com/bernardowillian/Gaucha-Gestao/pull/169). Não foram executados e continuam pendentes, sem GO: a prova de campo prevista no [contrato](CONTRACT.md#planejamento-aprovado), a medição na C30 e a revisão humana independente. O encerramento não libera piloto, dados reais nem deploy. **PROD NO-GO.**
