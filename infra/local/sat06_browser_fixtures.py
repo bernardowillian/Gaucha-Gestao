@@ -86,6 +86,8 @@ def verify_ci_browser(project, credentials, unit):
     screenshots = Path(os.environ["RUNNER_TEMP"]) / "sat06-screenshots"
     screenshots.mkdir(exist_ok=True)
     data["screenshots"] = str(screenshots)
+    from ci_timing import step
+    step("sat06-navegador-capturas")
     run_browser(project, data)
     if sql(project, f"""select count(*)=2 and bool_and(not a.active and a.granted_by='{data["admin"]["id"]}')
         and count(distinct r.key)=2 from core.user_role_assignments a join core.roles r on r.id=a.role_id
