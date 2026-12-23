@@ -288,7 +288,7 @@ Primeira frente, autorizada em 22/12/2026 para os achados R01, R03, R04, R05 e R
 - **CI descartável:** [`sat07_runtime_proof.py`](../../../infra/local/sat07_runtime_proof.py) cobre disputa de nome, reserva sem nome, plano alterado sobre reserva, revisão alterada ou omitida recusada sem resíduo publicado, publicação de `pending`, `removed` e comentário sem revisões, e datas das evidências.
 - **Compatibilidade:** os planos das fixtures v1/v2 são idênticos aos da `main`, e o gerador produz os mesmos bytes. Pacote cujo vínculo mude com a regra nova recebe prévia divergente se já tiver sido importado.
 - **Migration:** a `20261223025341` foi ajustada na própria PR após a revisão independente. Antes do ajuste, ela não estava na `main`, e o ledger do DEV pessoal tinha 94 versões, sem ela. A CI descartável é a única aplicação conhecida.
-- **Pendente:** sincronização e homologação no notebook. A03 está no [roadmap](ROADMAP.md#sat-09--homologação-integral-e-capacidade). **PROD NO-GO.**
+- **DEV pessoal:** resultado na [homologação de 23/12/2026](#resultado-da-homologação--23122026). A03 está no [roadmap](ROADMAP.md#sat-09--homologação-integral-e-capacidade). **PROD NO-GO.**
 
 ### Homologação da SAT-09 no DEV pessoal
 
@@ -309,11 +309,13 @@ select 'recibos', count(*) from satisfaction_history.transfers where published_a
 select 'debitos_abertos', count(*) from satisfaction_history.debits where finished is null and expires>clock_timestamp();
 select 'trabalhos_abertos', count(*) from satisfaction_control.jobs where state<>'complete';
 select 'exclusoes_pendentes', count(*) from satisfaction_control.deletions where completed_at is null;
+select 'operacoes_abertas', count(*) from satisfaction_control.operations where closed_at is null and expires_at>clock_timestamp();
+select 'runtime_enabled', satisfaction_control.runtime_enabled();
 commit;
 SQL
 ```
 
-Esperado: `login_importador|f` e zero nas demais linhas, exceto `recibos`, que informa as importações existentes (anotar o número). Havendo reserva pendente, não aplicar a migration: a anterior à SAT-09 não tem nome e, se o plano não puder ser reproduzido, bloqueia a unidade.
+Esperado: `login_importador|f`, `runtime_enabled|t` e zero nas demais linhas, exceto `recibos`, que informa as importações existentes (anotar o número). `operacoes_abertas` conta as operações de ingestão abertas e não expiradas. Qualquer divergência suspende a atualização (B01). Havendo reserva pendente, não aplicar a migration: a anterior à SAT-09 não tem nome e, se o plano não puder ser reproduzido, bloqueia a unidade.
 
 **3. Parar o Vite** antes de trocar o checkout, para que nenhuma navegação use frontend e banco de versões diferentes.
 
@@ -354,9 +356,18 @@ docker exec gaucha-gestao-local-db-1 psql -X -U postgres -d postgres -At -c "sel
 curl -s http://127.0.0.1:5173/src/modules/satisfaction/Review.tsx | grep -c page_comment
 ```
 
-**9. Regressão das pesquisas existentes (H08, H10).** Sem reimportar nem excluir: repetir a conferência do [passo 5 do contrato](CONTRACT.md#operação-e-homologação-no-notebook) para v1 e v2, incluindo o PDF sem página, os originais, os JPEG, os totais, a transcrição e o painel. Evidência sem data aparece como **Data original não registrada**, sem falha de tela.
+A conferência usa duas interfaces da mesma aplicação:
 
-**10. Recibo anterior (H06).** Gerar novamente os pacotes pelo [passo 3 do contrato](CONTRACT.md#operação-e-homologação-no-notebook) e executar somente a primeira chamada do importador, sem `--confirmar`, para v1 e v2, com o login habilitado apenas durante esta janela. Esperado: o recibo existente, sem publicação, e o número de `recibos` inalterado. Os hashes dos ZIPs, com o nome de unidade do roteiro, começam por `7eb94034` (v1) e `86fce127` (v2). Se a pesquisa tiver sido alterada depois de importada, a recusa `Estado incorporado divergente` é esperada: preservar e registrar.
+| Endereço | Finalidade na homologação |
+|---|---|
+| `/satisfaction#pesquisas/<pesquisa>/visao-geral`, `…/importar` e `…/comentarios` | Interface principal: totais, painel, lista de PDFs com **Abrir PDF original**, inclusive o PDF sem página, e resumo dos comentários com recorte |
+| `/satisfaction/researches/<pesquisa>/forms/<ficha>` | Ficha: votos, **Original e evidências** e **Histórico do formulário**. Não há lista de fichas na interface principal |
+
+A tela `/satisfaction/researches/<pesquisa>/digitization`, também chamada **Importar PDFs**, mostra lotes e processamento, sem lista de documentos.
+
+**9. Regressão das pesquisas existentes (H08, H10).** Sem reimportar nem excluir: repetir a conferência do [passo 5 do contrato](CONTRACT.md#operação-e-homologação-no-notebook) para v1 e v2. Na interface principal, conferir o PDF sem página, os originais, os totais, a transcrição e o painel. Nas fichas, os votos e os JPEG. A v1 não tem JPEG. Evidência sem data aparece como **Data original não registrada**, sem falha de tela.
+
+**10. Recibo anterior (H06).** Gerar novamente os pacotes pelo [passo 3 do contrato](CONTRACT.md#operação-e-homologação-no-notebook) e executar somente a primeira chamada do importador, sem `--confirmar`, para v1 e v2, com o login habilitado apenas durante esta janela. Esperado: o recibo existente, sem publicação, e o número de `recibos` inalterado. Os hashes dos ZIPs, com o nome de unidade do roteiro, começam por `7eb94034` (v1) e `86fce127` (v2). Diante de qualquer recusa inesperada, preservar o estado e suspender o caso até identificar a causa (B02). O importador mostra só um código, e a mensagem genérica não confirma divergência legítima. A recusa de recibo de uma pesquisa alterada depois de importada só é aceita quando a alteração for identificada.
 
 **11. Pacote novo (H07, H09), com autorização própria.** Cria uma terceira pesquisa persistente, **Histórica sintética SAT-09**, sem tocar nas anteriores. No diretório privado e no ambiente virtual do passo 3 do contrato:
 
@@ -367,6 +378,12 @@ curl -s http://127.0.0.1:5173/src/modules/satisfaction/Review.tsx | grep -c page
 Importar `sat09-sintetico.zip` com prévia e confirmação. Esperado: três formulários, quinze válidos, nove brancos e uma transcrição. No formulário com comentário, o resumo mostra o recorte do registro, e a conferência da página lista **Recorte do comentário** e **Recorte do comentário na página**, com imagens diferentes. A tentativa e a leitura arquivada da página 1 mostram 02/01/2026, e os demais recortes, **Data original não registrada**. O histórico do comentário tem três revisões: transcrição `Antes`, pendente e transcrição `Teste`.
 
 **12. Encerrar (H12).** `ALTER ROLE satisfaction_history_login NOLOGIN PASSWORD NULL;`, sair da aplicação e repetir a consulta do passo 2.
+
+O fechamento do login vale para toda janela dos passos 10 e 11, inclusive após falha ou interrupção (B03): desabilitar o login, remover a senha temporária e conferir que não restam conexões, com o resultado `f|f|0`:
+
+```bash
+docker exec gaucha-gestao-local-db-1 psql -X -U postgres -d postgres -At -c "select rolcanlogin, rolpassword is not null, (select count(*) from pg_stat_activity where usename=rolname) from pg_authid where rolname='satisfaction_history_login'"
+```
 
 | Casos | Onde são verificados |
 |---|---|
@@ -381,3 +398,33 @@ Importar `sat09-sintetico.zip` com prévia e confirmação. Esperado: três form
 Não produzir no DEV reservas, adulterações ou concorrência para demonstrar recusas.
 
 **Rollback:** não há reversão da migration. Falha na aplicação desfaz a transação inteira. Defeito posterior exige correção adiante em migration nova.
+
+### Resultado da homologação · 23/12/2026
+
+GO do mantenedor. SHA funcional homologado: `cc4eafa7395eb7cfe2c59cc640b11e7f232d203e`, com os dez checks verdes. O commit que registra este resultado altera somente documentação.
+
+- **Destino:** checkout `/hd/projetos-empresa/Gaucha-Gestao`, projeto `gaucha-gestao-local`, DEV pessoal Ubuntu.
+- **Ledger:** de 94 (`20261222195118`) para 95 (`20261223025341`), com aplicação transacional só do incremento.
+- **Antes da migration:** sem reservas pendentes, transações, jobs, exclusões, débitos ou operações de ingestão abertas, `runtime_enabled` verdadeiro e login do importador desabilitado.
+- **Preservação:** v1, v2 e as demais pesquisas existentes permaneceram iguais à linha de base, depois da migration, do recibo e do pacote novo.
+- **Pacote novo:** **Histórica sintética SAT-09** (`9ae26909-852a-5021-8025-49cf1ddf4b61`, ZIP `a63ac26f`), com três formulários, quinze válidos, nove brancos e sete objetos verificados. São três recibos íntegros.
+- **Smoke:** frontend do SHA servido, `/satisfaction` com HTTP 200 e RPCs `sat06_evidence`, `sat07_documents` e `sat07_ticket` recusadas a anônimo (401).
+
+| Caso | Evidência | Resultado |
+|---|---|---|
+| H01, H02 | Testes puros anteriores, sem repetição na janela | Aprovado |
+| H03, H04, H05 | CI descartável, sem repetição na janela | Aprovado |
+| H06 | Recibos v1 e v2 devolvidos, idênticos aos gravados e sem publicação | Aprovado |
+| H07 | CI, datas conferidas no banco e confirmação do mantenedor na tela | Aprovado |
+| H08, H10 | Mantenedor confirmou v1 e v2 | Aprovado |
+| H09 | CI e confirmação do mantenedor na tela | Aprovado |
+| H11 | CI descartável. Sem ensaio de acesso fora do escopo no DEV | Aprovado pela CI |
+| H12 | Login desabilitado, sem senha nem conexões. Logout do mantenedor confirmado (`/logout` 204 às 11:54:00 UTC e nenhuma sessão da conta) e consulta do passo 2 repetida sem pendências | Aprovado |
+
+**Ocorrências e observações.**
+
+- A primeira instrução da sessão apontou para a tela nativa de Importar PDFs, que não lista documentos. A conferência foi repetida na interface principal. O endereço de cada interface está no passo 8.
+- O PDF sem página não aparece na tela nativa de Importar PDFs, e a tentativa e a leitura arquivada têm o mesmo rótulo, **Imagem da página**. A SAT-09 não altera essa lista nem esse rótulo. Ambos seguem para o [roadmap](ROADMAP.md#sat-09--homologação-integral-e-capacidade), com A03.
+- O contêiner Auth registrava seis reinicializações na pré-verificação. Os logs tinham falhas de conexão com o banco recusada. A causa das seis reinicializações não foi confirmada. O serviço estava saudável.
+
+Sem segunda revisão humana. **PROD NO-GO.**
