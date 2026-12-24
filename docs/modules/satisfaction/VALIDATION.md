@@ -700,3 +700,7 @@ O mantenedor aprovou integralmente os sete passos no localhost, com o checkout n
 ### Encerramento da SAT-09
 
 Encerrada por decisão do mantenedor, com efeito na integração da [#169](https://github.com/bernardowillian/Gaucha-Gestao/pull/169). Não foram executados e continuam pendentes, sem GO: a prova de campo prevista no [contrato](CONTRACT.md#planejamento-aprovado), a medição na C30 e a revisão humana independente. O encerramento não libera piloto, dados reais nem deploy. **PROD NO-GO.**
+
+## SAT-M01 — PR 1
+
+**Estado: validação NÃO concluída**, interrompida em 24/12/2026 a pedido do mantenedor. Resultados, sementes e retomada estão em [sat-m01-validacao](sat-m01-validacao/RETOMADA.md). **PROD NO-GO.**

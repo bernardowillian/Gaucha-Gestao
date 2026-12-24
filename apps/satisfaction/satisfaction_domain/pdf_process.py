@@ -35,7 +35,7 @@ def open_document(path):
     return document
 
 
-def run(path: Path, page_number: int, original=False, rotation=0):
+def run(path: Path, page_number: int, original=False, rotation=0, model="modelo_01"):
     import pypdfium2 as pdf
 
     document = open_document(path)
@@ -59,7 +59,7 @@ def run(path: Path, page_number: int, original=False, rotation=0):
                     from .omr import encode_crop
 
                     return {"image": as_base64(encode_crop(bitmap.to_numpy()))}
-                return read_bitmap(bitmap)
+                return read_bitmap(bitmap, model)
 
 
 def page_dimensions(page):
@@ -83,9 +83,11 @@ def as_base64(content):
     return base64.b64encode(content).decode("ascii") if content else None
 
 
-def read_bitmap(bitmap):
+def read_bitmap(bitmap, model="modelo_01"):
     import cv2 as cv
 
+    from . import omr_model02
+    from .catalog import MODELS
     from .omr import GeometryError, read_grid
     from .omr_engine import algorithm_version, hybrid_enabled, read_hybrid, recognize_grid
 
@@ -93,13 +95,22 @@ def read_bitmap(bitmap):
     image = bitmap.to_numpy()
     digest = hashlib.sha256(f"{image.shape}:".encode())
     digest.update(image.tobytes())
+    if model not in MODELS:
+        raise ValueError("Modelo de formulário desconhecido.")
+    second = model == "modelo_02"
     result = {
         "raster_sha256": digest.hexdigest(),
-        "algorithm_version": algorithm_version(),
+        "algorithm_version": omr_model02.ALGORITHM if second else algorithm_version(),
     }
     try:
-        grid = recognize_grid(image)
-        rows, comment, comment_crop = (read_hybrid if hybrid_enabled() else read_grid)(grid)
+        # O modelo vem da pesquisa. Nenhuma das leituras escolhe o outro formulário.
+        if second:
+            grid = omr_model02.locate(image)
+            rows, comment, comment_crop = omr_model02.read(grid, hybrid_enabled())
+        else:
+            grid = recognize_grid(image)
+            omr_model02.guard_model01(image, grid)
+            rows, comment, comment_crop = (read_hybrid if hybrid_enabled() else read_grid)(grid)
     except GeometryError as error:
         return {
             **result,

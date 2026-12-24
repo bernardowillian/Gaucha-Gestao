@@ -1,0 +1,25 @@
+db348e368f4de4fadf8d084049e29c92bb2eb54fc1007e84a8f46c372e67f01b  /hd/projetos-empresa/Gaucha-Gestao/apps/satisfaction/satisfaction_domain/omr_engine.py
+53bdefa30e92c00073795debc4c56ca30de3fc93c419bbd84cc2548307534283  /hd/projetos-empresa/Gaucha-Gestao/apps/satisfaction/satisfaction_domain/omr_geometry.py
+616db2a5e0109f2d439b0335960ced977dcfc368149a03a47f4f6a1f7a63cec3  /hd/projetos-empresa/Gaucha-Gestao/apps/satisfaction/satisfaction_domain/omr_model02.py
+d608d5d18f7a6602528d29b847a9f374bf667a1086d1a33a68264e537749f0f8  /hd/projetos-empresa/Gaucha-Gestao/apps/satisfaction/satisfaction_domain/omr.py
+5ff3e049f8e3cdab29e902a8967f444855fce69f4651c1ccee0670f4617f9116  /hd/projetos-empresa/Gaucha-Gestao/apps/satisfaction/satisfaction_domain/omr_strokes.py
+== Modelo 02 no leitor 02: 592/600 lidas (98.67%) rejeições {'model02_grid': 8}
+  votos {'certo': 3828, 'branco_certo': 2005, 'pendente': 87} | comentário (escrito,status) {(True, 'possible'): 198, (False, 'none'): 393, (False, 'possible'): 1}
+  errados por marca {} tempo mediano/máx 1.11 2.91
+== Modelo 01 no leitor 01: 291/300 lidas (97.00%) rejeições {'continuity': 8, 'rows': 1}
+  votos {'certo': 1539, 'branco_certo': 789} | comentário (escrito,status) {(True, 'possible'): 98, (False, 'none'): 187, (False, 'unreadable'): 5, (True, 'unreadable'): 1}
+  errados por marca {} tempo mediano/máx 2.75 6.49
+== CRUZADO folha 02 no leitor 01: 0/200 lidas (0.00%) rejeições {'rows': 151, 'continuity': 11, 'label_border': 26, 'grid_extent': 12}
+== CRUZADO folha 01 no leitor 02: 0/200 lidas (0.00%) rejeições {'model02_grid': 200}
+folha m01 leitor modelo_01: casos 130 lidas 106 válidos 848 ERRADOS 0 []
+folha m01 leitor modelo_02: casos 130 lidas 0 válidos 0 PUBLICADOS EM INCOMPATÍVEL 0 []
+folha m02 leitor modelo_01: casos 130 lidas 0 válidos 0 PUBLICADOS EM INCOMPATÍVEL 0 []
+folha m02 leitor modelo_02: casos 130 lidas 112 válidos 1120 ERRADOS 0 []
+ambígua ('m01', 'dupla') {'valido_mais_favoravel': 96}
+ambígua ('m01', 'rasura_e_x') {'valido_opcao_descartada': 96}
+ambígua ('m01', 'ponto') {'pending': 96}
+ambígua ('m02', 'dupla') {'valido_mais_favoravel': 120}
+ambígua ('m02', 'rasura_e_x') {'valido_opcao_descartada': 110, 'pagina_rejeitada': 1}
+ambígua ('m02', 'ponto') {'valido_opcao_descartada': 103, 'pending': 17}
+
+[exited with code 0]

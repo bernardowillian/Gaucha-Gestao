@@ -635,7 +635,7 @@ def attribute_blue_strokes(grid, blue, dark):
         cell_rows = np.searchsorted(rows, y, side="right") - 1
         cell_cols = np.searchsorted(columns, x, side="right") - 1
         cells = cell_rows * 5 + cell_cols
-        counts = np.bincount(cells, minlength=40)
+        counts = np.bincount(cells, minlength=(len(rows) - 1) * 5)
         owner = int(np.argmax(counts))
         owner_row, owner_col = divmod(owner, 5)
         main = cells == owner
@@ -680,7 +680,7 @@ def aligned_neighbor(blue, grid, row, left, width, x, y):
     support = 0.0
     for step, depth in ((-1, y), (1, height - 1 - y)):
         neighbor = row + step
-        if not 0 <= neighbor < 8 or depth.min() > height * 0.16:
+        if not 0 <= neighbor < len(grid.ys) - 1 or depth.min() > height * 0.16:
             continue
         # Compara os pixels junto à divisa, tolerando uma pequena lacuna na captura.
         tips = x[depth <= height * 0.20]
@@ -717,7 +717,8 @@ def cell_features(grid, profile, masks=None):
     blue, dark = masks if masks is not None else writing_masks(grid)
     source_blue = blue
     blue, dark = attribute_blue_strokes(grid, blue, dark)
-    cells = np.zeros((8, 5, len(FEATURES)))
+    total = len(grid.ys) - 1
+    cells = np.zeros((total, 5, len(FEATURES)))
     min_area = max(6, round(median(np.diff(grid.xs)) * 0.036))
     # Recorta primeiro para evitar colar votos consecutivos em um mesmo componente.
     for row, (top, bottom) in enumerate(zip(grid.ys, grid.ys[1:])):
