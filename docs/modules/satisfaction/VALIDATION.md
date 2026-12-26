@@ -703,4 +703,28 @@ Encerrada por decisão do mantenedor, com efeito na integração da [#169](https
 
 ## SAT-M01 — PR 1
 
-**Estado: validação NÃO concluída**, interrompida em 24/12/2026 a pedido do mantenedor. Resultados, sementes e retomada estão em [sat-m01-validacao](sat-m01-validacao/RETOMADA.md). **PROD NO-GO.**
+Validação concluída em 26/12/2026 sobre amostras sintéticas; nenhum documento real. **A meta de detecção do Modelo 02 não foi atingida na semente final.** Scripts, saídas e reprodução em [sat-m01-validacao](sat-m01-validacao/README.md). Sem homologação manual e sem revisão independente. **PROD NO-GO.**
+
+| Critério | Resultado | Situação |
+| --- | --- | --- |
+| Detecção do Modelo 02 de pelo menos 98% (semente 70707) | 587/600 = 97,83% | **Não atendido** (falta 1 folha) |
+| Zero voto em célula errada na matriz | 0 em 3.776 votos (Modelo 02) e 0 em 1.544 (Modelo 01) | Atendido |
+| Zero voto publicado em modelo incompatível | 0/200 folhas lidas em cada sentido; 0 nos 130 casos adversariais de cada sentido | Atendido |
+| Referência determinística do Modelo 01 (384 amostras) | SHA-256 `a84172e0…a260`, igual à da `main` | Atendido |
+| Nenhuma nova rejeição no Modelo 01 | 900 folhas (sementes 70708, 31338 e 9002) idênticas à `main`, folha a folha | Atendido |
+| Riscos, dobras e cortes | Nenhum voto errado | Atendido |
+| Marcas ambíguas encaminhadas para revisão | Ponto solto e traço sobre divisória: revisão. Duas marcas e rasura: regra existente publica a mais favorável | **Parcial, depende de decisão** |
+| Comentários e evidências | 193/193 comentários detectados no Modelo 02; 1 falso "possível" em 394 folhas sem comentário | Atendido, com a ressalva |
+| Negativas de integridade, autorização e concorrência | Ledger SAT-05 nos dois modelos, catálogo SAT-09 e corrida de troca de modelo, em banco descartável | Atendido |
+| Compatibilidade com ZIPs históricos v1/v2 | Testes Python aprovados (204); integração SAT-07 pela CI | Conferir na CI |
+| Tempo por página, limite de 20 s | Modelo 02: mediana 1,26 s, máximo 3,71 s (8 leituras simultâneas) | Atendido |
+
+**Rejeições do Modelo 02.** As 13 são do estilo com todas as marcas rasuradas (13/70; 0/530 nos demais estilos). A página é retida sem publicar voto. O localizador não mudou desde a calibração; nas sementes 9001 e 31337 ele leu 592/600 e 593/600. Esses resultados são informativos e não substituem o da semente final.
+
+**Histórico das sementes finais.** A 9001 mostrou um ponto solto publicado como voto; a 31337, um voto errado por traço sobre a divisória. Cada achado gerou uma regra de revisão exclusiva do Modelo 02 antes da 70707.
+
+**Pendente de decisão.** Com uma opção rasurada mais favorável e um X na mesma linha, `best_marked_option_v1` publica a rasurada, nos dois modelos (96/96 no Modelo 01; 110 casos no Modelo 02). A regra não foi alterada.
+
+**Custo da guarda no Modelo 01.** Em série, mediana de 0,43 s na `main` e 0,62 s nesta branch.
+
+**Não executado.** Prova de campo com impressão e digitalização reais, medição na C30, revisão independente, migration no DEV persistente e homologação manual.

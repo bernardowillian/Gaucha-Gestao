@@ -1,0 +1,2 @@
+branch mediana 0.62 máx 0.90
+main mediana 0.43 máx 0.63
