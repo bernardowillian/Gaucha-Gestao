@@ -716,7 +716,7 @@ Validação concluída em 26/12/2026 sobre amostras sintéticas; nenhum document
 | Marcas ambíguas encaminhadas para revisão | Ponto solto e traço sobre divisória: revisão. Duas marcas e rasura: regra existente publica a mais favorável | **Parcial**. Limitação aceita (D2) |
 | Comentários e evidências | 193/193 comentários detectados no Modelo 02; 1 falso "possível" em 394 folhas sem comentário | Atendido, com a ressalva |
 | Negativas de integridade, autorização e concorrência | Ledger SAT-05 nos dois modelos, catálogo SAT-09 e corrida de troca de modelo, em banco descartável | Atendido |
-| Compatibilidade com ZIPs históricos v1/v2 | Testes Python aprovados (204); integração SAT-07 aprovada na CI de `cfa5aec` | Atendido para importação nova; ver achado R1 |
+| Compatibilidade com ZIPs históricos v1/v2 | Testes Python aprovados (204); integração SAT-07 aprovada na CI de `cfa5aec` | Atendido; R1 corrigido |
 | Tempo por página, limite de 20 s | Modelo 02: mediana 1,26 s, máximo 3,71 s (8 leituras simultâneas) | Atendido |
 
 **Rejeições do Modelo 02.** As 13 são do estilo com todas as marcas rasuradas (13/70; 0/530 nos demais estilos). A página é retida sem publicar voto. O localizador não mudou desde a calibração; nas sementes 9001 e 31337 ele leu 592/600 e 593/600. Esses resultados são informativos e não substituem o da semente final.
@@ -744,15 +744,30 @@ Revisão do próprio autor, sem segunda revisão independente. Banco descartáve
 - Abertura, confirmação e criação manual bloqueiam a linha da pesquisa; confirmação de operação vencida é recusada.
 - Ledger SAT-05 e catálogo SAT-09 aprovados.
 
-**R1, problema funcional aberto.** `satisfaction_history.snapshot` calcula o hash da linha inteira da pesquisa, e a coluna `form_model` muda esse hash (confirmado no descartável). Os recibos SAT-07 publicados antes da migration deixam de conferir, e repetir prévia, reserva ou publicação deles falha com "Estado incorporado divergente". O DEV tem 3 recibos nessa condição, todos conferindo hoje. Nenhum dado é alterado. A CI não cobre o caso porque importa já com a coluna. Correção proposta, **não implementada**: retirar `form_model` do hash quando for `modelo_01`, com negativa que importe antes e confira depois. **Não aplicar a migration antes de resolver R1.**
+**R1, hash histórico, corrigido em 26/12/2026.** `satisfaction_history.snapshot` calcula o hash da linha inteira da pesquisa, e a coluna `form_model` o mudava: os recibos SAT-07 publicados antes da migration passariam a falhar com "Estado incorporado divergente". A migration agora redefine a função e retira `form_model` somente quando é `modelo_01`, o que reproduz a representação anterior. Outro modelo entra no hash. Nenhum recibo é recalculado ou alterado. A migration não estava aplicada em ambiente persistente quando foi editada (DEV em `20261223025341`; nenhum projeto Supabase remoto; C30 documentada em uma base anterior de 18 migrations).
+
+Regressão em [`rehearse-sat07-migration.py`](../../../infra/local/rehearse-sat07-migration.py), último passo do job `identity-integration`, em Compose próprio: importa os ZIPs sintéticos v1 e v2 sem a migration, grava recibos e hashes, aplica-a e exige os mesmos valores; repete prévia, reserva e publicação sem mudança de dados; detecta alteração de nome, de resposta e de modelo; e recusa Modelo 02 no uso, no pacote e num plano adulterado. Em banco descartável local, o hash ficou igual antes e depois, com o mesmo dono, atributos e ACL da função.
 
 ### Condições para o DEV persistente
 
-Leitura em 26/12/2026: 95 migrations, só `20261224120000` pendente; 19 pesquisas (3 históricas), 567 formulários, todos com 8 respostas; nenhum job ativo, operação vigente ou transação em andamento; 47 MB. A migration é incremental, transacional e sem reversão própria: correção adiante ou restauração. Exige GO específico, R1 resolvido, cópia privada do banco, workers parados durante a aplicação e reconstrução dos dois workers, cujas imagens são de 21/12.
+Leitura em 26/12/2026: 95 migrations, só `20261224120000` pendente; 19 pesquisas (3 históricas), 567 formulários, todos com 8 respostas; nenhum job ativo, operação vigente ou transação em andamento; 47 MB. A migration é incremental, transacional e sem reversão própria: correção adiante ou restauração. Exige GO específico.
+
+### Procedimento no DEV, somente após GO
+
+1. Conferir o checkout no SHA aprovado, o ledger com 95 migrations e nenhum job ativo ou operação aberta.
+2. Anotar os totais da visão geral e conferir os recibos: `select count(*) filter (where receipt->'state' = satisfaction_history.snapshot(id)), count(*) from satisfaction_history.transfers where published_at is not null;` (leitura de 26/12: 3 de 3).
+3. Gravar cópia do banco com `pg_dump -Fc` em pasta privada, fora do repositório.
+4. Parar `satisfaction-worker` e `satisfaction-secondary`.
+5. Aplicar somente `20261224120000`, com a entrada no ledger na mesma transação (`migration_batch` de [`local-dev.py`](../../../infra/local/local-dev.py), enviado ao `psql -v ON_ERROR_STOP=1` do contêiner do banco).
+6. Repetir a consulta do passo 2, esperando o mesmo resultado, e conferir 96 migrations e `modelo_02` indisponível.
+7. Marcar a imagem atual dos workers, reconstruir e subir somente os dois, com os mesmos arquivos Compose e de ambiente em uso.
+8. Iniciar o frontend e seguir o roteiro abaixo.
+
+Se o passo 5 falhar, a transação não deixa efeito. Se o passo 6 divergir, parar e restaurar a cópia.
 
 ### Roteiro de homologação da PR 1
 
-Somente dados sintéticos, depois de R1 e do GO. Preparação: conferir SHA, ledger com 96 migrations, imagens reconstruídas e frontend em `http://localhost:5173` (parado nesta data).
+Somente dados sintéticos, depois do procedimento acima. Preparação: conferir SHA, ledger com 96 migrations, imagens reconstruídas e frontend em `http://localhost:5173` (parado nesta data).
 
 | # | Passo | Esperado |
 | --- | --- | --- |
@@ -762,6 +777,6 @@ Somente dados sintéticos, depois de R1 e do GO. Preparação: conferir SHA, led
 | H4 | Revisar e recuperar uma página; desfazer | 8 indicadores; histórico preservado |
 | H5 | Importar folha sintética do Modelo 02 numa pesquisa do Modelo 01 | Página retida com `incompatible_model`, nenhum voto |
 | H6 | Consultar `satisfaction.form_models` e pesquisas | `modelo_02` indisponível; toda pesquisa em `modelo_01` |
-| H7 | Repetir a prévia de um ZIP histórico já importado | Devolve o recibo, sem divergência (R1) |
+| H7 | Repetir a prévia de um ZIP histórico já importado | Devolve o recibo, sem divergência. Sem o ZIP original, vale a consulta do passo 2 |
 
 **Não executado.** Prova de campo com impressão e digitalização reais, medição na C30, revisão independente, migration no DEV persistente e homologação manual.

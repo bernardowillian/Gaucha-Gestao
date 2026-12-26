@@ -61,6 +61,45 @@ revoke all on function satisfaction.check_form_model() from public, anon, authen
 create trigger satm01_form_model before insert or update of form_model on satisfaction.researches
   for each row execute function satisfaction.check_form_model();
 
+-- SAT-07 compara o hash do estado publicado, que inclui a linha inteira da pesquisa. No
+-- Modelo 01 a coluna nova fica fora dele, e os recibos anteriores continuam valendo sem
+-- recálculo. Qualquer outro modelo entra no hash e aparece como divergência.
+create or replace function satisfaction_history.snapshot(target uuid) returns jsonb
+language sql stable set search_path='' set timezone='UTC' as $$
+ select jsonb_object_agg(kind,digest) from (
+  select kind,encode(sha256(convert_to(string_agg(encode(sha256(convert_to(v::text,'UTF8')),'hex'),'' order by v::text collate "C"),'UTF8')),'hex') digest from (
+   select 'researches' as kind,case when x.form_model='modelo_01' then to_jsonb(x)-'form_model' else to_jsonb(x) end as v
+   from satisfaction.researches x where id=target
+   union all
+   select 'batches' as kind,to_jsonb(x) as v from satisfaction.batches x where research_id=target
+   union all
+   select 'documents' as kind,to_jsonb(x) as v from satisfaction.documents x where research_id=target
+   union all
+   select 'pages' as kind,to_jsonb(x) as v from satisfaction.pages x where research_id=target
+   union all
+   select 'forms' as kind,to_jsonb(x) as v from satisfaction.forms x where research_id=target
+   union all
+   select 'answers' as kind,to_jsonb(x) as v from satisfaction.answers x where research_id=target
+   union all
+   select 'answer_revisions' as kind,to_jsonb(x) as v from satisfaction.answer_revisions x where research_id=target
+   union all
+   select 'comment_revisions' as kind,to_jsonb(x) as v from satisfaction.comment_revisions x where research_id=target
+   union all
+   select 'research_events' as kind,to_jsonb(x) as v from satisfaction.research_events x where research_id=target
+   union all
+   select 'records' as kind,to_jsonb(x) as v from satisfaction_history.records x where research_id=target
+   union all
+   select 'page_attempts' as kind,to_jsonb(x) as v from satisfaction.page_attempts x where document_id in (select id from satisfaction.documents where research_id=target)
+   union all
+   select 'page_decisions' as kind,to_jsonb(x) as v from satisfaction.page_decisions x where document_id in (select id from satisfaction.documents where research_id=target)
+   union all
+   select 'answer_readings' as kind,to_jsonb(x) as v from satisfaction.answer_readings x where document_id in (select id from satisfaction.documents where research_id=target)
+   union all
+   select 'document_fingerprints' as kind,to_jsonb(x) as v from satisfaction.document_fingerprints x where document_id in (select id from satisfaction.documents where research_id=target)
+  ) rows group by kind
+ ) digests
+$$;
+
 create or replace function satisfaction.check_form_answers() returns trigger
 language plpgsql security definer set search_path='' as $$
 declare

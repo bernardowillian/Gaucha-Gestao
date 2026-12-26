@@ -129,7 +129,7 @@ Decisões do mantenedor para os formulários "Modelo 01" (8 indicadores) e "Mode
 4. Folha de um modelo enviada à pesquisa do outro não publica votos.
 5. Em resultados mistos, o consolidado geral soma os votos válidos, com detalhamento separado por modelo e nomenclatura combinada.
 6. `satisfaction.form_models` controla a disponibilidade. O Modelo 02 permanece indisponível até a PR 2, que entrega a seleção na interface, a revisão humana e os resultados.
-7. A importação histórica SAT-07 (ZIP v1/v2) continua exclusiva do Modelo 01.
+7. A importação histórica SAT-07 (ZIP v1/v2) continua exclusiva do Modelo 01. No hash do estado publicado, `form_model` fica de fora quando é `modelo_01`, para preservar os recibos anteriores; outro modelo aparece como divergência.
 
 O leitor do Modelo 02 (`omr-m02-1.0`) localiza a grade pelas proporções impressas e recusa a página quando não a confirma. Com mais de uma marca confirmada na mesma linha, vale a regra existente `best_marked_option_v1`. Por decisão do mantenedor em 26/12/2026, ela permanece nos dois modelos, com a limitação conhecida de publicar uma opção rasurada quando ela é mais favorável que a marca mantida.
 
