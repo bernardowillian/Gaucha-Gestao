@@ -71,10 +71,11 @@ def verify(project, apply_rest):
             f"""select jsonb_build_object(
               'transfer',(select to_jsonb(t) from satisfaction_history.transfers t where id='{rid}'),
               'snapshot',satisfaction_history.snapshot('{rid}'),
-              'researches',(select count(*) from satisfaction.researches),
-              'forms',(select count(*) from satisfaction.forms),
-              'answers',(select count(*) from satisfaction.answers),
-              'objects',(select count(*) from storage.objects),
+              'researches',(select count(*) from satisfaction.researches where id='{rid}'),
+              'forms',(select count(*) from satisfaction.forms where research_id='{rid}'),
+              'answers',(select count(*) from satisfaction.answers where research_id='{rid}'),
+              'objects',(select count(*) from storage.objects o join satisfaction_history.assets a
+                on a.bucket=o.bucket_id and a.name=o.name where a.transfer='{rid}'),
               'audit',(select count(*) from core.system_audit_log where entity_id='{rid}'))""",
         )
 
