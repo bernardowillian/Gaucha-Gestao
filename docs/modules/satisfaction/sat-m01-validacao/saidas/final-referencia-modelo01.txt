@@ -1,0 +1,4 @@
+sha256 a84172e01b7794aa5685c13811bf6be3c538a5e6e0f03ed9d062af3a186aa260
+nativo amostras 192 aceitas 192 rejeições {} estados {'blank': 96, 'valid': 1415, 'pending': 25} perfis {'gaucha-colorido-v1': 96, 'gaucha-monocromatico-v2': 96}
+a4 amostras 192 aceitas 190 rejeições {'continuity': 2} estados {'blank': 96, 'valid': 1401, 'pending': 23} perfis {'gaucha-colorido-v1': 96, 'gaucha-monocromatico-v2': 94}
+IDENTICO à main

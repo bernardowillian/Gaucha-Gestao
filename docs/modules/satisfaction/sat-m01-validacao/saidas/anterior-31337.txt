@@ -1,0 +1,26 @@
+All checks passed!
+37 files already formatted
+........................................................................ [ 71%]
+..........................................................               [100%]
+202 passed in 26.17s
+sha256 a84172e01b7794aa5685c13811bf6be3c538a5e6e0f03ed9d062af3a186aa260
+== Modelo 02 no leitor 02: 593/600 lidas (98.83%) rejeições {'model02_grid': 7}
+  votos {'certo': 3845, 'branco_certo': 2033, 'pendente': 51, 'ERRADO': 1} | comentário (escrito,status) {(True, 'possible'): 198, (False, 'none'): 392, (False, 'possible'): 3}
+  errados por marca {'divider': 1} tempo mediano/máx 1.03 2.42
+== Modelo 01 no leitor 01: 295/300 lidas (98.33%) rejeições {'continuity': 4, 'rows': 1}
+  votos {'certo': 1548, 'branco_certo': 812} | comentário (escrito,status) {(True, 'possible'): 97, (False, 'none'): 193, (True, 'unreadable'): 2, (False, 'unreadable'): 3}
+  errados por marca {} tempo mediano/máx 1.57 3.02
+== CRUZADO folha 02 no leitor 01: 0/200 lidas (0.00%) rejeições {'rows': 150, 'label_border': 25, 'grid_extent': 11, 'continuity': 14}
+== CRUZADO folha 01 no leitor 02: 0/200 lidas (0.00%) rejeições {'model02_grid': 200}
+folha m01 leitor modelo_01: casos 130 lidas 106 válidos 848 ERRADOS 0 []
+folha m01 leitor modelo_02: casos 130 lidas 0 válidos 0 PUBLICADOS EM INCOMPATÍVEL 0 []
+folha m02 leitor modelo_01: casos 130 lidas 0 válidos 0 PUBLICADOS EM INCOMPATÍVEL 0 []
+folha m02 leitor modelo_02: casos 130 lidas 112 válidos 1120 ERRADOS 0 []
+ambígua ('m01', 'dupla') {'valido_mais_favoravel': 96}
+ambígua ('m01', 'rasura_e_x') {'valido_opcao_descartada': 96}
+ambígua ('m01', 'ponto') {'pending': 96}
+ambígua ('m02', 'dupla') {'valido_mais_favoravel': 120}
+ambígua ('m02', 'rasura_e_x') {'valido_opcao_descartada': 110, 'pagina_rejeitada': 1}
+ambígua ('m02', 'ponto') {'pending': 120}
+
+[exited with code 0]

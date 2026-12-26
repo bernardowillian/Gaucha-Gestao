@@ -119,6 +119,20 @@ A exclusão alcança somente os registros exclusivos do alvo. Permanecem a pesqu
 
 A homologação da D-SAT-03 cobre pesquisa, PDF e lote. A edição da pesquisa foi restaurada e a gestão de unidades permanece no Core. Os [adiamentos](SAT06_PARIDADE.md#escopo-homologado) não ampliam as permissões vigentes.
 
+## SAT-M01 — dois modelos de formulário
+
+Decisões do mantenedor para os formulários "Modelo 01" (8 indicadores) e "Modelo 02" (10 indicadores, mesma escala de cinco opções e campo de comentários). Ambos medem 210 × 105 mm, são impressos em preto e branco e digitalizados em A4.
+
+1. A pesquisa tem um único modelo, escolhido na criação. Ele só muda enquanto não houver formulários, lotes ou importação aberta. O modelo não é reconhecido automaticamente.
+2. O OMR lê apenas votos e comentários. Data, horário e identificação do respondente não são lidos.
+3. Cada modelo tem catálogo próprio. O Modelo 01 mantém os códigos existentes; o Modelo 02 usa códigos com prefixo `m02_`. O banco exige o conjunto exato do modelo em cada formulário.
+4. Folha de um modelo enviada à pesquisa do outro não publica votos.
+5. Em resultados mistos, o consolidado geral soma os votos válidos, com detalhamento separado por modelo e nomenclatura combinada.
+6. `satisfaction.form_models` controla a disponibilidade. O Modelo 02 permanece indisponível até a PR 2, que entrega a seleção na interface, a revisão humana e os resultados.
+7. A importação histórica SAT-07 (ZIP v1/v2) continua exclusiva do Modelo 01.
+
+O leitor do Modelo 02 (`omr-m02-1.0`) localiza a grade pelas proporções impressas e recusa a página quando não a confirma. Com mais de uma marca confirmada na mesma linha, vale a regra existente `best_marked_option_v1`.
+
 ## SAT-07 — importação administrativa
 
 Em 22/12/2026 o mantenedor autorizou na [#159](https://github.com/bernardowillian/Gaucha-Gestao/issues/159) a implementação e dois complementos exclusivos do DEV pessoal e da CI sintética. O [contrato privado](https://github.com/bernardowillian/Gaucha-Gestao/issues/159#issuecomment-7960969409) separa o login SQL do importador das autoridades SAT-05B. O [bucket de recortes](https://github.com/bernardowillian/Gaucha-Gestao/issues/159#issuecomment-7961011886) conserva os JPEG originais com leitura autenticada, inventário e exclusão SAT-06. A atualização local autorizada limita-se à recriação de Identity e ao reload do Kong, sem interromper os demais serviços. Nenhum dado ou componente do notebook é fonte para a C30. Migração real, corte e implantação exigem novas decisões. **PROD NO-GO.**

@@ -19,8 +19,8 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from satisfaction_domain.catalog import ANSWER_STATES, INDICATORS, OPTIONS
-from satisfaction_domain.isolated_pdf import ENGINE, IsolatedPdfError, read_isolated
+from satisfaction_domain.catalog import ANSWER_STATES, DEFAULT_MODEL, MODELS, OPTIONS
+from satisfaction_domain.isolated_pdf import ENGINES, IsolatedPdfError, read_isolated
 
 INGRESS = "http://satisfaction-transfer:8080/"
 PNG = b"\x89PNG\r\n\x1a\n"
@@ -183,7 +183,7 @@ def send_evidence(client, job, tokens, evidence_id, data, digest):
         raise WorkError("integrity") from None
 
 
-def plan_evidence(connection, job, page, crops):
+def plan_evidence(connection, job, page, crops, engine=ENGINES[DEFAULT_MODEL]):
     # Validar antes dos locks. O coordenador não aguarda HTTP dentro da transação.
     prepared = []
     for kind, indicator, encoded in crops:
@@ -196,7 +196,7 @@ def plan_evidence(connection, job, page, crops):
     with connection.transaction():
         renew(connection, job)
         for kind, indicator, data, digest in prepared:
-            args = (*lease_args(job), page, ENGINE, kind, indicator, len(data), digest)
+            args = (*lease_args(job), page, engine, kind, indicator, len(data), digest)
             evidence_id = scalar(connection, PLAN, args)
             if not isinstance(evidence_id, UUID):
                 raise WorkError("transport")
@@ -227,7 +227,7 @@ def send_plans(connection, client, job, tokens, plans, executor):
     return receipts
 
 
-def page_result(result, page):
+def page_result(result, page, model=DEFAULT_MODEL):
     rows = result.get("rows")
     reason = result.get("reason_code")
     raster = result.get("raster_sha256")
@@ -249,15 +249,15 @@ def page_result(result, page):
             raise WorkError("processing")
     else:
         if (
-            result.get("algorithm_version") != ENGINE
+            result.get("algorithm_version") != ENGINES[model]
             or not isinstance(rows, list)
-            or len(rows) != len(INDICATORS)
+            or len(rows) != len(MODELS[model])
         ):
             raise WorkError("malformed")
         state = "recognized"
     return {
         "page": page,
-        "algorithm": ENGINE,
+        "algorithm": ENGINES[model],
         "status": state,
         "reason": reason,
         "raster_sha256": raster,
@@ -297,30 +297,36 @@ def answer_result(row, indicator):
     }
 
 
-def document_plans(connection, client, job, tokens, path, pages, reader, output):
+def document_plans(connection, client, job, tokens, path, pages, reader, output, model):
     # Um único leitor confinado adianta no máximo uma folha do mesmo documento.
     refresh_if_due(client, tokens)
     renew(connection, job)
-    reading = reader.submit(read_isolated, path, pages[0], png_evidence=True)
+    reading = reader.submit(read_isolated, path, pages[0], png_evidence=True, model=model)
     for index, page in enumerate(pages):
         result = reading.result()
-        item = page_result(result, page)
+        item = page_result(result, page, model)
         crops = []
-        for row, (indicator, _) in zip(result.get("rows", []), INDICATORS):
+        for row, (indicator, _) in zip(result.get("rows", []), MODELS[model]):
             item["rows"].append(answer_result(row, indicator))
             crops.append(("answer", indicator, row.get("crop")))
         crops.append(("comment", None, result.get("comment_crop")))
-        plans = plan_evidence(connection, job, page, crops)
+        plans = plan_evidence(connection, job, page, crops, ENGINES[model])
         if index + 1 < len(pages):
             refresh_if_due(client, tokens)
             if not plans:  # Com recortes, o planejamento já renovou o lease.
                 renew(connection, job)
-            reading = reader.submit(read_isolated, path, pages[index + 1], png_evidence=True)
+            reading = reader.submit(
+                read_isolated, path, pages[index + 1], png_evidence=True, model=model
+            )
         yield from plans
         output["pages"].append(item)
 
 
 def process(connection, client, job, tokens):
+    # Ausente apenas num banco anterior à SAT-M01, onde só existe o Modelo 01.
+    model = job.get("form_model", DEFAULT_MODEL)
+    if model not in MODELS:
+        raise WorkError("malformed")
     output = {"pages": [], "evidence": []}
     with (
         tempfile.TemporaryDirectory(prefix="sat05-work-") as workdir,
@@ -344,7 +350,7 @@ def process(connection, client, job, tokens):
         if inspected.get("pages") != job["page_count"]:
             raise WorkError("integrity")
         pages = [job["page_number"]] if job["page_number"] else range(1, job["page_count"] + 1)
-        plans = document_plans(connection, client, job, tokens, path, pages, reader, output)
+        plans = document_plans(connection, client, job, tokens, path, pages, reader, output, model)
         output["evidence"] = send_plans(connection, client, job, tokens, plans, executor)
     return output
 

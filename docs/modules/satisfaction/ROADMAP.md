@@ -30,6 +30,7 @@ Estados usados nas etapas: **concluída** (etapa de análise, decisão ou propos
 | SAT-08 | Arquivamento, restauração e continuidade | Postergada integralmente | [Contrato](CONTRACT.md#storage-arquivamento-e-transferência), [Paridade](SAT06_PARIDADE.md) |
 | SAT-09 | Homologação integral e capacidade | Concluída (23/12/2026): frentes #162, #165, #167 e #169, com jornada final aprovada. Prova de campo, medição na C30 e revisão independente não executadas | [Contrato](CONTRACT.md#planejamento-aprovado), [Guia Mestre](../../planning/GUIA_MESTRE_PREPARACAO_USO_GAUCHA_GESTAO_2026-11-04.md) |
 | SAT-10 | Piloto e transição operacional | Preparação e execução condicionadas aos gates aplicáveis | [Contrato](CONTRACT.md#planejamento-aprovado), [Guia Mestre](../../planning/GUIA_MESTRE_PREPARACAO_USO_GAUCHA_GESTAO_2026-11-04.md) |
+| SAT-M01 | Dois modelos de formulário | PR 1 (fundação e processamento) em revisão; PR 2 (interface, resultados e homologação) não iniciada. Modelo 02 indisponível para uso | [Contrato](CONTRACT.md#sat-m01--dois-modelos-de-formulário), [validação](VALIDATION.md#sat-m01--pr-1) |
 | SAT-11 | Exportações Excel, PDF e evoluções | Postergada | [Contrato](CONTRACT.md#planejamento-aprovado), [Paridade](SAT06_PARIDADE.md) |
 
 ---

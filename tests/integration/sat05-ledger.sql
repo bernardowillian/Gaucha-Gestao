@@ -419,7 +419,7 @@ select jsonb_build_object(
   'pages',jsonb_build_array(jsonb_build_object('page',1,'status','recognized','algorithm','omr-2.5.0-hibrido-rc.2',
     'raster_sha256',repeat('cd',32),'comment_status','none','rows',
     (select jsonb_agg(jsonb_build_object('indicator',code,'state','blank','confirmed','[]'::jsonb) order by ordinal)
-      from satisfaction.indicators)),
+      from satisfaction.indicators where model='modelo_01')),
     jsonb_build_object('page',3,'status','geometry','algorithm','omr-2.5.0-hibrido-rc.2','reason','columns'),
     jsonb_build_object('page',2,'status','geometry','algorithm','omr-2.5.0-hibrido-rc.2','reason','columns')),
   'evidence','[]'::jsonb
@@ -447,7 +447,55 @@ select set_config('sat06_fixture.file',:'file',true) as fixture_file,
   set_config('sat06_fixture.payload',jsonb_build_object('comment','transcribe','text','Texto sintético',
     'comment_version',0,'marks',jsonb_object_agg(code,case when ordinal=1 then '[]'::jsonb
       else '["insatisfeito","satisfeito"]'::jsonb end))::text,true) as fixture_payload
-  from satisfaction.indicators \gset
+  from satisfaction.indicators where model='modelo_01' \gset
+-- SAT-M01: modelo indisponível, troca só com a pesquisa vazia e catálogo exato por modelo.
+savepoint sat_m01;
+do $$
+declare r uuid := current_setting('sat06_fixture.research')::uuid;
+  unit uuid; f uuid;
+begin
+  select unit_id into unit from satisfaction.researches where id=r;
+  begin
+    insert into satisfaction.researches(unit_id,name,competence,form_model) values (unit,'Indisponível','2086-08-01','modelo_02');
+    raise exception 'Modelo indisponível aceito';
+  exception when sqlstate '22023' then null; end;
+  update satisfaction.form_models set available=true where code='modelo_02';
+  begin
+    update satisfaction.researches set form_model='modelo_02' where id=r;
+    raise exception 'Troca com entradas aceita';
+  exception when sqlstate 'PT409' then null; end;
+  insert into satisfaction.researches(unit_id,name,competence,form_model)
+    values (unit,'Modelo 02 sintético','2086-09-01','modelo_02') returning id into r;
+  perform set_config('sat_m01.research',r::text,true);
+end $$;
+set local role authenticated;
+do $$
+declare r uuid := current_setting('sat_m01.research')::uuid;
+begin
+  begin
+    perform public.sat04_create_manual(r,'{"apresentacao":"satisfeito"}',null);
+    raise exception 'Indicador de outro modelo aceito';
+  exception when sqlstate '22023' then null; end;
+  perform public.sat04_create_manual(r,'{"m02_variedade":"satisfeito"}',null);
+  if not exists (select from public.sat04_researches(p_research=>r) x where x.form_model='modelo_02') then
+    raise exception 'Modelo ausente na listagem'; end if;
+end $$;
+reset role;
+set constraints all immediate;
+do $$
+declare r uuid := current_setting('sat_m01.research')::uuid;
+begin
+  if (select count(*) from satisfaction.answers where research_id=r)<>10
+    or exists (select from satisfaction.answers where research_id=r and indicator not like 'm02\_%') then
+    raise exception 'Catálogo do Modelo 02 divergente'; end if;
+  begin
+    insert into satisfaction.answers(form_id,research_id,indicator,state)
+      select id,r,'apresentacao','blank' from satisfaction.forms where research_id=r;
+    raise exception 'Resposta de outro modelo aceita';
+  exception when check_violation then null; end;
+end $$;
+rollback to sat_m01;
+\echo PASS SAT-M01: disponibilidade, bloqueio do modelo e catálogo exato por modelo.
 savepoint without_scope;
 delete from core.user_role_assignments where user_id=:'actor' and unit_id=:'unit';
 set local role authenticated;
@@ -523,7 +571,7 @@ rollback to before_recovery;
 \echo PASS SAT-06-R06-B: atomicidade, idempotência, conflitos, comentário, marcas e totais.
 select gen_random_uuid() as recover,gen_random_uuid() as undo,
   jsonb_object_agg(code,jsonb_build_object('state','valid','option','satisfeito')) as recovered_answers
-  from satisfaction.indicators \gset
+  from satisfaction.indicators where model='modelo_01' \gset
 set local role authenticated;
 select public.sat05_decide_page(:'file',2,0,:'recover','save',null,:'recovered_answers',null)=1 as recovered \gset
 \if :recovered

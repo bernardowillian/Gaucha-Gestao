@@ -1,0 +1,10 @@
+folha m01 leitor modelo_01: casos 130 lidas 106 válidos 848 ERRADOS 0 []
+folha m01 leitor modelo_02: casos 130 lidas 0 válidos 0 PUBLICADOS EM INCOMPATÍVEL 0 []
+folha m02 leitor modelo_01: casos 130 lidas 0 válidos 0 PUBLICADOS EM INCOMPATÍVEL 0 []
+folha m02 leitor modelo_02: casos 130 lidas 112 válidos 1120 ERRADOS 0 []
+ambígua ('m01', 'dupla') {'valido_mais_favoravel': 96}
+ambígua ('m01', 'rasura_e_x') {'valido_opcao_descartada': 96}
+ambígua ('m01', 'ponto') {'pending': 96}
+ambígua ('m02', 'dupla') {'valido_mais_favoravel': 120}
+ambígua ('m02', 'rasura_e_x') {'valido_opcao_descartada': 110, 'pagina_rejeitada': 1}
+ambígua ('m02', 'ponto') {'pending': 120}

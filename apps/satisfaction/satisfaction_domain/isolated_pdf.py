@@ -19,6 +19,8 @@ PDF_BYTES = 64 * 1024 * 1024
 MAX_PAGES = 1000
 PDF_TRAILER_BYTES = 4096
 ENGINE = "omr-2.5.0-hibrido-rc.2"
+# Uma versão por modelo; o banco exige a mesma em satisfaction_work.complete.
+ENGINES = {"modelo_01": ENGINE, "modelo_02": "omr-m02-1.0"}
 MODULE = Path(__file__).resolve()
 
 
@@ -26,11 +28,15 @@ class IsolatedPdfError(Exception):
     """Falha de confinamento, execução ou transporte da leitura."""
 
 
-def read_isolated(source: Path, page: int, *, png_evidence: bool = False) -> dict:
+def read_isolated(
+    source: Path, page: int, *, png_evidence: bool = False, model: str = "modelo_01"
+) -> dict:
     """Lê a contagem (página zero) ou o resultado bruto de uma página, sem promovê-lo."""
     source = source.resolve(strict=True)
     if type(page) is not int or not 0 <= page <= MAX_PAGES:
         raise ValueError("Número de página inválido.")
+    if model not in ENGINES:
+        raise ValueError("Modelo de formulário desconhecido.")
     if not source.is_file() or not 0 < source.stat().st_size <= PDF_BYTES:
         raise ValueError("Entrada PDF fora dos limites.")
     with tempfile.TemporaryFile() as output:
@@ -45,6 +51,7 @@ def read_isolated(source: Path, page: int, *, png_evidence: bool = False) -> dic
                     str(source),
                     str(page),
                     "png" if png_evidence else "legacy",
+                    model,
                 ],
                 stdin=subprocess.DEVNULL,
                 stdout=output,
@@ -232,7 +239,7 @@ def inspect_document(source: Path) -> dict:
         return {"pages": pages}
 
 
-def read_child(source: Path, page: int) -> dict:
+def read_child(source: Path, page: int, model: str = "modelo_01") -> dict:
     from satisfaction_domain.pdf_process import run
 
     # PDFium pode reparar parte de um PDF incompleto. Exigir o fim do arquivo
@@ -246,7 +253,7 @@ def read_child(source: Path, page: int) -> dict:
             .endswith(b"%%EOF")
         ):
             return {"error": "Fim de arquivo PDF ausente.", "reason_code": "truncated"}
-    return run(source, page) if page else inspect_document(source)
+    return run(source, page, model=model) if page else inspect_document(source)
 
 
 def encode_png_evidence(result: dict) -> dict:
@@ -280,7 +287,8 @@ if __name__ == "__main__":
     input_pdf = Path(sys.argv[1])
     confine(input_pdf)
     load_domain()
-    result = read_child(input_pdf, int(sys.argv[2]))
+    model = sys.argv[4] if len(sys.argv) > 4 else "modelo_01"
+    result = read_child(input_pdf, int(sys.argv[2]), model)
     if sys.argv[3] == "png" and "rows" in result:
         result = encode_png_evidence(result)
     print(json.dumps(result, allow_nan=False, ensure_ascii=True))
