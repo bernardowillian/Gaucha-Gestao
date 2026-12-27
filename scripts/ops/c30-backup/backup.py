@@ -27,6 +27,43 @@ SHARED_CLIENT = "202264815644.apps.googleusercontent.com"
 RCLONE = ("-o", "rclone.program=/usr/bin/rclone", "-o",
           "rclone.args=serve restic --stdio --append-only --retries 2 --contimeout 15s --timeout 60s")
 ENV = {"PATH": "/usr/bin:/bin", "HOME": "/var/lib/gaucha-backup", "LC_ALL": "C", "TZ": "UTC"}
+DATA = "/armazenamento2/gaucha-gestao"
+# Composições reconhecidas. A ordem de WRITERS é a de parada; a retomada usa a inversa.
+# Cada rede do banco admite exatamente os serviços listados.
+PROFILES = {
+    "gaucha-staging": {
+        "writers": WRITERS, "storage": STORAGE, "storage_mount": "/var/lib/storage", "pgdata": PGDATA,
+        "marker": "staging", "db_networks": {"default": ("db", *WRITERS)}, "idle_workers": False,
+    },
+    "gaucha-c30": {
+        "writers": ("kong", "satisfaction-upload", "satisfaction-worker", "satisfaction-transfer",
+                    "rest", "identity", "auth", "storage"),
+        "storage": Path(DATA + "/c30/storage"), "storage_mount": "/mnt", "pgdata": DATA + "/c30/postgres",
+        "marker": "c30_persistent",
+        # A imagem desta composição mantém os processos do pg_cron e do pg_net ligados ao banco.
+        "idle_workers": True,
+        "db_networks": {
+            "default": ("db", "auth", "rest", "storage", "kong", "identity", "satisfaction-transfer"),
+            "sat05-runtime": ("db", "satisfaction-upload", "satisfaction-transfer", "satisfaction-worker"),
+        },
+    },
+}
+PROFILE = PROFILES[PROJECT]
+
+
+def use_profile(name):
+    global PROJECT, PROFILE, WRITERS, STORAGE, PGDATA
+    require(name in PROFILES, "unknown-profile")
+    PROJECT, PROFILE = name, PROFILES[name]
+    WRITERS, STORAGE, PGDATA = PROFILE["writers"], PROFILE["storage"], PROFILE["pgdata"]
+
+
+def configured_profile():
+    path = CONFIG / "target.json"
+    if not path.exists():
+        return "gaucha-staging"
+    private(path)
+    return json.loads(path.read_text()).get("profile", "gaucha-staging")
 
 
 def require(condition, code):
@@ -87,7 +124,7 @@ def target(cfg):
                 item["HostConfig"]["RestartPolicy"]["Name"] == "no" and
                 item["Image"] == cfg["images"][name] and
                 re.fullmatch(r"sha256:[a-f0-9]{64}", item["Image"]), "container-state-or-image")
-    for name, source, destination in (("storage", str(STORAGE), "/var/lib/storage"),
+    for name, source, destination in (("storage", str(STORAGE), PROFILE["storage_mount"]),
                                       ("db", PGDATA, "/var/lib/postgresql/data")):
         matches = [m for m in containers[name]["Mounts"] if m["Destination"] == destination]
         require(len(matches) == 1 and matches[0]["Type"] == "bind" and
@@ -95,16 +132,18 @@ def target(cfg):
                 "mount-identity")
     db = containers["db"]
     networks = db["NetworkSettings"]["Networks"]
-    require(set(networks) == {PROJECT + "_default"}, "db-network-identity")
-    network_id = networks[PROJECT + "_default"]["NetworkID"]
-    require(re.fullmatch(r"[a-f0-9]{64}", network_id), "db-network-identity")
-    network, = json.loads(docker("network", "inspect", network_id, seconds=8))
-    require(network["Driver"] == "bridge" and network["Labels"]["com.docker.compose.project"] == PROJECT and
-            set(network["Containers"]) == {item["Id"] for item in containers.values()}, "db-network-membership")
+    require(set(networks) == {f"{PROJECT}_{name}" for name in PROFILE["db_networks"]}, "db-network-identity")
+    for name, members in PROFILE["db_networks"].items():
+        network_id = networks[f"{PROJECT}_{name}"]["NetworkID"]
+        require(re.fullmatch(r"[a-f0-9]{64}", network_id), "db-network-identity")
+        network, = json.loads(docker("network", "inspect", network_id, seconds=8))
+        require(network["Driver"] == "bridge" and network["Labels"]["com.docker.compose.project"] == PROJECT and
+                set(network["Containers"]) == {containers[member]["Id"] for member in members},
+                "db-network-membership")
     require(db["HostConfig"]["NetworkMode"] != "host" and
             not any(db["NetworkSettings"]["Ports"].values()), "db-published")
     value = sql(db["Id"], "SELECT environment || ':' || instance_id FROM infra_control.target")
-    require(value == "staging:" + cfg["instance_id"], "db-identity")
+    require(value == PROFILE["marker"] + ":" + cfg["instance_id"], "db-identity")
     require(sql(db["Id"], "SELECT count(*) FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres'") == "0",
             "unexpected-database")
     return containers
@@ -122,12 +161,17 @@ def sql(container, statement):
 def quiet_db(container):
     # Os clientes da aplicação devem ter saído, incluindo conexões ociosas.
     # Launchers sem banco associado ficam fora. Jobs e writers externos exigem inventário separado.
-    count = sql(container, """
+    query = """
         SELECT count(*) FROM pg_stat_activity
         WHERE datname IS NOT NULL AND pid <> pg_backend_pid()
           AND backend_type IS DISTINCT FROM 'autovacuum worker'
-    """)
-    require(count == "0", "db-writers-present")
+    """
+    if PROFILE["idle_workers"]:
+        # Só dispensáveis sem trabalho: jobs do cron são conferidos abaixo e a fila HTTP aqui.
+        query += " AND backend_type <> 'pg_cron launcher' AND backend_type !~ '^pg_net [0-9.]+ worker$'"
+        if sql(container, "SELECT to_regclass('net.http_request_queue') IS NOT NULL") == "t":
+            require(sql(container, "SELECT count(*) FROM net.http_request_queue") == "0", "db-http-queue")
+    require(sql(container, query) == "0", "db-writers-present")
     require(sql(container, "SELECT count(*) FROM pg_subscription WHERE subenabled") == "0",
             "logical-subscription-enabled")
     if sql(container, "SELECT to_regclass('cron.job') IS NOT NULL") == "t":
@@ -218,7 +262,10 @@ def capture():
     shutil.copytree(structure, building / "structure")
     shutil.copyfile(recovery, building / "recovery.age")
     ids = {name: containers[name]["Id"] for name in WRITERS}
-    atomic_json(journal, ids)
+    # A retomada da composição (infra/c30) usa a mesma trava e respeita o journal.
+    with (STATE / "writers.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        atomic_json(journal, ids)
     for name in WRITERS:
         grace = 60 if name == "storage" else 15
         docker("stop", "--time", str(grace), ids[name], seconds=grace + 10)
@@ -403,6 +450,8 @@ def restore_local(snapshot, repo, password, destination):
 def main():
     os.umask(0o077)
     action = sys.argv[1] if len(sys.argv) > 1 else ""
+    if action in {"backup", "capture", "thaw", "replicate"}:
+        use_profile(configured_profile())
     if action == "verify" and len(sys.argv) == 3:
         verify(Path(sys.argv[2]))
     elif action == "restore-local" and len(sys.argv) == 6:

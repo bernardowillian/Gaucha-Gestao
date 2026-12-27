@@ -11,6 +11,21 @@ CONTAINER = "a" * 64
 
 
 class BackupGuards(unittest.TestCase):
+    def test_profiles_are_explicit_and_the_current_one_stays_default(self):
+        self.addCleanup(backup.use_profile, "gaucha-staging")
+        with tempfile.TemporaryDirectory() as config, patch.object(backup, "CONFIG", Path(config)):
+            self.assertEqual(backup.configured_profile(), "gaucha-staging")
+        with self.assertRaisesRegex(ValueError, "unknown-profile"):
+            backup.use_profile("erp-contratos-temp")
+        backup.use_profile("gaucha-c30")
+        self.assertEqual(backup.PROJECT, "gaucha-c30")
+        self.assertEqual(backup.STORAGE.name, "storage")
+        self.assertIn("c30", backup.STORAGE.parts)
+        self.assertEqual(backup.WRITERS[0], "kong")
+        self.assertEqual(backup.WRITERS[-1], "storage")
+        for members in backup.PROFILE["db_networks"].values():
+            self.assertLessEqual(set(members), {"db", *backup.WRITERS})
+
     def test_inspect_refuses_erp_even_with_valid_id(self):
         container = {
             "Id": CONTAINER, "Name": "/erp-contratos-temp-postgres-1",
@@ -20,6 +35,20 @@ class BackupGuards(unittest.TestCase):
         with patch.object(backup, "command", return_value=json.dumps([container]).encode()):
             with self.assertRaisesRegex(ValueError, "container-identity"):
                 backup.inspect("db", CONTAINER)
+
+    def test_only_the_new_profile_tolerates_idle_extension_workers(self):
+        self.addCleanup(backup.use_profile, "gaucha-staging")
+        for profile, tolerated in (("gaucha-staging", False), ("gaucha-c30", True)):
+            backup.use_profile(profile)
+            queries = []
+
+            def sql(container, query):
+                queries.append(query)
+                return "f" if "to_regclass" in query else "0"
+
+            with patch.object(backup, "sql", side_effect=sql):
+                backup.quiet_db(CONTAINER)
+            self.assertEqual("pg_cron launcher" in queries[0] + queries[1], tolerated)
 
     def test_capture_requires_supervisor_before_touching_target(self):
         with patch.dict(backup.os.environ, {}, clear=True), patch.object(backup, "target") as target:
