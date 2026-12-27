@@ -344,6 +344,21 @@ def install(values):
     print("Base instalada com Identity desabilitado. Próximo passo: comando admin.")
 
 
+def auth_admin(values, method, path, payload):
+    """API administrativa do Auth, chamada de dentro do Identity. O corpo vai pela entrada, nunca por argv."""
+    return run(["docker", "--host", DOCKER_HOST, "exec", "-i", f"{values['C30_PROJECT']}-identity-1",
+                "node", "--input-type=module", "-e", """
+import {readFileSync} from 'node:fs';
+const [method, path] = process.argv.slice(1);
+const response = await fetch('http://auth:9999' + path, {
+  method, redirect:'error', signal:AbortSignal.timeout(15000),
+  headers:{Authorization:'Bearer '+process.env.GG_IDENTITY_AUTH_ADMIN_KEY, 'Content-Type':'application/json'},
+  body:readFileSync(0)
+});
+process.stdout.write(String(response.status));
+""", method, path], text_input=json.dumps(payload))
+
+
 def create_account(values, user_id, email, password, *, name=None, technical=False):
     payload = {"id": user_id, "email": email, "password": password, "email_confirm": True}
     if name:
@@ -352,25 +367,38 @@ def create_account(values, user_id, email, password, *, name=None, technical=Fal
         sql(values, f"insert into private.technical_provision_intents(user_id) values ('{user_id}')",
             user="supabase_admin")
         payload["app_metadata"] = {"gg_identity_kind": "technical"}
-    status = run(["docker", "--host", DOCKER_HOST, "exec", "-i", f"{values['C30_PROJECT']}-identity-1",
-                  "node", "--input-type=module", "-e", """
-import {readFileSync} from 'node:fs';
-const response = await fetch('http://auth:9999/admin/users', {
-  method:'POST', redirect:'error', headers:{Authorization:'Bearer '+process.env.GG_IDENTITY_AUTH_ADMIN_KEY,
-    'Content-Type':'application/json'}, body:readFileSync(0)
-});
-process.stdout.write(String(response.status));
-"""], text_input=json.dumps(payload))
-    if status not in ("200", "201"):
+    if auth_admin(values, "POST", "/admin/users", payload) not in ("200", "201"):
         refuse("o Auth recusou a criação da conta.")
+
+
+def check_admin_input(email, password):
+    if not re.fullmatch(r"[^\s@']+@[^\s@']+\.[^\s@']+", email):
+        refuse("informe um e-mail válido.")
+    if not 12 <= len(password.encode()) <= 72:
+        refuse("a senha do administrador deve ter de 12 a 72 bytes.")
+
+
+def recover_admin(values, email, password):
+    """D01: redefine a senha de um administrador ativo. Repetir é seguro e conclui uma tentativa parada."""
+    check_marker(values)
+    check_admin_input(email, password)
+    target = sql(values, f"""select user_id || ' ' || operation_id
+                             from private.identity_recovery_begin('{email.lower()}')""")
+    if not target:
+        refuse("o e-mail não é de um administrador ativo ou o Identity está desabilitado. Nada mudou.")
+    user_id, operation = target.split()
+    if auth_admin(values, "PUT", f"/admin/users/{user_id}", {"password": password}) != "200":
+        refuse("o Auth recusou a senha nova. A conta segue em quarentena: execute o comando novamente.")
+    if sql(values, f"select private.identity_recovery_finish('{user_id}','{operation}')") != "t":
+        refuse("a recuperação não foi concluída. A conta segue em quarentena: execute o comando novamente.")
+    print("Senha redefinida, sessões encerradas e recuperação registrada na auditoria.")
 
 
 def admin(values, email, name, password):
     check_marker(values)
-    if not re.fullmatch(r"[^\s@']+@[^\s@']+\.[^\s@']+", email) or not name.strip():
-        refuse("informe nome e e-mail válidos.")
-    if not 12 <= len(password.encode()) <= 72:
-        refuse("a senha do administrador deve ter de 12 a 72 bytes.")
+    check_admin_input(email, password)
+    if not name.strip():
+        refuse("informe o nome.")
     if sql(values, """select count(*) from core.user_role_assignments a join core.roles r on r.id=a.role_id
                       where r.key='platform_administrator'""") != "0":
         refuse("o administrador inicial já existe.")
@@ -456,6 +484,8 @@ def main(argv=None):
     first = commands.add_parser("admin", help="administrador inicial")
     first.add_argument("--email", required=True)
     first.add_argument("--name", required=True)
+    recovery = commands.add_parser("recover-admin", help="recuperação emergencial de um administrador (D01)")
+    recovery.add_argument("--email", required=True)
     commands.add_parser("satisfaction", help="consumidor SAT-05 compartilhado entre as unidades")
     args = parser.parse_args(argv)
     os.umask(0o077)
@@ -473,6 +503,11 @@ def main(argv=None):
         print("Pré-voo sem impedimentos.")
     elif args.command == "admin":
         admin(values, args.email, args.name, getpass.getpass("Senha do administrador inicial: "))
+    elif args.command == "recover-admin":
+        password = getpass.getpass("Senha nova do administrador: ")
+        if getpass.getpass("Repita a senha: ") != password:
+            refuse("as senhas não conferem. Nada mudou.")
+        recover_admin(values, args.email, password)
     else:
         {"install": install, "migrate": migrate, "reconcile": reconcile, "web-env": web_env,
          "satisfaction": satisfaction}[args.command](values)

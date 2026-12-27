@@ -337,6 +337,8 @@ insert into satisfaction_control.files select (jsonb_populate_record(f, jsonb_bu
   'operation_id',:'operation_b','transfer_proof',gen_random_uuid()))).* from satisfaction_control.files f where f.id=:'file';
 insert into satisfaction_control.jobs(research_id,batch_id,document_id,accepted_by,permission_key)
   values (:'research_b',:'batch_b',:'file_b',:'actor','satisfaction.document.ingest');
+-- A fila compartilhada é global: o ensaio não disputa com trabalhos que já existam no banco.
+update satisfaction_control.jobs set state='cancelled' where state in ('queued','leased') and document_id not in (:'file',:'file_b');
 select set_config('sat05_fixture.file_a',:'file',true) as file_a_set, set_config('sat05_fixture.file_b',:'file_b',true) as file_b_set \gset
 insert into storage.objects(bucket_id,name,version,owner_id)
   values ('satisfaction-originals',:'file_b'||'.pdf','sat05-synthetic-b',:'actor');

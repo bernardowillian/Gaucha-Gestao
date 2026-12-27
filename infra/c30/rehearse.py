@@ -15,6 +15,7 @@ import tempfile
 import time
 from http.client import HTTPConnection
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
 import c30
@@ -238,6 +239,9 @@ def rehearse(temporary):
         verify_anonymous_surface(values, Client(port, None))
         passed("sem apikey: nada é lido; anônimo sem relações, tabelas com RLS e só duas funções inertes.")
 
+        verify_admin_recovery(values, client, admin_email, admin_password)
+        passed("recuperação do administrador: quarentena, sessões encerradas, repetição, negativas e auditoria.")
+
         verify_backup_profile(values, data)
         passed("perfil de backup reconhece a composição; parada ordenada limpa e banco sem escritores.")
 
@@ -340,6 +344,46 @@ def verify_anonymous_surface(values, client):
         order by 1""", user="supabase_admin").split()
     check(functions == ["graphql_public.graphql", "public.identity_pre_request"],
           "funções do anônimo: " + ", ".join(functions))
+
+
+def verify_admin_recovery(values, client, email, old_password):
+    session = client.json("POST", "/auth/v1/token?grant_type=password", (200,), "sessão anterior",
+                          body={"email": email, "password": old_password})
+    new_password = "Recuperada-" + uuid4().hex
+
+    def audit():
+        return c30.sql(values, """select count(*) filter (where action='identity_recovery_started') || '/' ||
+            count(*) filter (where action='identity_recovery_complete') from core.system_audit_log""")
+
+    def login(password):
+        return client.call("POST", "/auth/v1/token?grant_type=password",
+                           body={"email": email, "password": password})[0]
+
+    def me(token):
+        return client.call("GET", "/auth/v1/identity/me", token=token, headers={"Origin": ORIGIN})[0]
+
+    for function in ("private.identity_recovery_begin(text)", "private.identity_recovery_finish(uuid,uuid)"):
+        check(c30.sql(values, f"""select bool_or(has_function_privilege(r,'{function}','execute'))
+            from unnest(array['anon','authenticated','service_role','gg_identity']) r""") == "f",
+              "recuperação concedida a cliente ou serviço")
+    refused("recuperação de conta comum", c30.recover_admin, values, "gestor-ensaio-1@c30-ensaio.test", new_password)
+    refused("recuperação de conta inexistente", c30.recover_admin, values, "ninguem@c30-ensaio.test", new_password)
+    refused("senha curta", c30.recover_admin, values, email, "curta")
+    check(audit() == "0/0" and me(session["access_token"]) == 200, "negativa alterou o estado")
+
+    # Falha no Auth: a conta fica fechada, inclusive para a senha antiga, até a repetição.
+    with patch.object(c30, "auth_admin", return_value="500"):
+        refused("Auth indisponível", c30.recover_admin, values, email, new_password)
+    check(login(old_password) >= 400 and me(session["access_token"]) >= 400, "quarentena não fechou a conta")
+
+    c30.recover_admin(values, email, new_password)
+    check(login(old_password) >= 400, "senha antiga aceita")
+    check(me(session["access_token"]) >= 400, "sessão anterior aceita")
+    status, _, _ = client.call("POST", "/auth/v1/token?grant_type=refresh_token",
+                               body={"refresh_token": session["refresh_token"]})
+    check(status >= 400, "renovação anterior aceita")
+    check(me(client.login(email, new_password)) == 200, "senha nova sem acesso")
+    check(audit() == "2/1", "auditoria divergente: " + audit())
 
 
 def verify_backup_profile(values, data):
