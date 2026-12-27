@@ -22,6 +22,10 @@ RPO técnico, RTO dentro/fora da janela operacional e retenção **ainda depende
 
 **Requisito de negócio:** não perder dados confirmados como salvos. Isso não é garantia técnica provada: **não registrar RPO=0**. Retenções de backup, logs sistêmicos e objetos excluídos também estão pendentes. O1 permanece **PARCIAL**, não concluído.
 
+## Instalação nova da C30 sem backup operacional · 27/12/2026
+
+A composição `gaucha-c30` tem [três pendências abertas](../operations/C30_BACKUP_OPERATIONAL_PLAN.md#pendências-da-composição-gaucha-c30) de backup e restauração. O [aceite temporário de perda](../planning/DECISION_REGISTER.md#c30--contagem-das-pesquisas-sem-backup-operacional--27122026) vale somente para a contagem das pesquisas. Ele não altera as propriedades exigidas acima, não conclui O1, O3 ou O4 e não libera PROD.
+
 ## Cenários mínimos
 
 1. Exclusão ou corrupção acidental de registros.

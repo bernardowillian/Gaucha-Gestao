@@ -4,7 +4,7 @@
 
 Este roteiro cobre a instalação limpa da versão atual, com Identity e processamento de PDFs de Satisfação, ao lado da instalação anterior. Ele não autoriza parar serviços, instalar, publicar, criar contas reais nem usar dados reais. Cada etapa com efeito na C30 exige GO próprio do mantenedor.
 
-Decisões de 27/12/2026 que o delimitam: instalação limpa sem migração dos registros antigos (D1), cópia integral da instalação anterior preservada na própria C30 (D1), diagnóstico privilegiado em leitura executado por pessoa (D2) e preparação em repositório com PR Draft (D3).
+Decisões de 27/12/2026 que o delimitam: instalação limpa sem migração dos registros antigos (D1), cópia integral da instalação anterior preservada na própria C30 apenas para guarda (D1), diagnóstico privilegiado em leitura executado por pessoa (D2) e preparação em repositório com PR Draft (D3). Backup e restauração ficaram para uma frente própria, com [aceite temporário de risco](../planning/DECISION_REGISTER.md#c30--contagem-das-pesquisas-sem-backup-operacional--27122026). A janela segue o [checklist final](#checklist-final-da-janela).
 
 ## O que muda em relação ao STAGING atual
 
@@ -99,9 +99,99 @@ sudo python3 -I -B infra/c30/c30.py satisfaction
 
 **Partida após reinicialização.** Instalar as duas [unidades systemd](../../infra/c30/systemd) e habilitar `gaucha-c30.timer`. Os contêineres usam `restart: "no"`: a retomada só ocorre depois de montado o HDD, inicia o que está parado sem recriar e vincula novamente o worker. Um consumidor revogado permanece revogado e a unidade systemd falha.
 
-## Retorno
+## Instalação inicial interrompida
 
-Desabilitar `gaucha-c30.timer`, parar o projeto `gaucha-c30` sem remover volumes, restaurar o Caddyfile anterior e executar `sudo systemctl enable --now gaucha-staging.service`. Dados criados na instalação nova não retornam à anterior.
+Vale somente para a primeira instalação, **antes de qualquer dado real**. Depois disso, parar e levar o caso ao mantenedor: não limpar, mover nem reinstalar. O procedimento é manual e não foi ensaiado.
+
+1. Parar no primeiro erro. Registrar a etapa, a mensagem e o horário, sem copiar segredos.
+2. Conferir o que existe, sem alterar:
+
+   ```bash
+   sudo docker ps -a --filter label=com.docker.compose.project=gaucha-c30
+   ```
+
+3. Seguir o caso correspondente. Na dúvida, usar o último.
+
+| Onde falhou | Conduta |
+| --- | --- |
+| `preflight`, ou `install` sem nenhum contêiner criado (build ou download) | Corrigir a causa e repetir o mesmo comando. |
+| `admin` recusou e-mail, nome ou senha antes de criar a conta | Repetir com a entrada corrigida. |
+| `satisfaction` falhou **depois** de exibir `Consumidor técnico compartilhado registrado.` | Executar `sudo python3 -I -B infra/c30/c30.py reconcile`. |
+| Qualquer outra falha em `init`, `install` com contêineres, `admin` ou `satisfaction` | Recomeçar a instalação limpa, abaixo, com GO do mantenedor. |
+
+Não completar a instalação com SQL ou comandos Compose avulsos: `install` recusa contêineres existentes, e a ACL privilegiada, a senha do Identity e o inventário do consumidor não têm retomada própria.
+
+**Recomeçar do zero.** Confirmar que não há dado real. Remover contêineres e volumes e mover diretórios são ações destrutivas ou de efeito amplo: executar um comando por vez, conferindo o resultado. Nunca usar `down -v`, `prune` ou `rm`, e nunca alterar nada de `gaucha-staging` ou do ERP.
+
+1. Parar a retomada automática, se instalada: `sudo systemctl disable --now gaucha-c30.timer`.
+2. Se `/etc/gaucha-gestao/c30/c30.env` existir, a partir de `/opt/gaucha-gestao/c30/current`:
+
+   ```bash
+   sudo docker compose --project-name gaucha-c30 --env-file /etc/gaucha-gestao/c30/c30.env -f infra/c30/compose.yaml down
+   ```
+
+3. Se `sudo docker volume ls` mostrar `gaucha-c30_db-config`, removê-lo pelo nome exato com `sudo docker volume rm gaucha-c30_db-config`.
+4. Renomear, com `mv`, `/etc/gaucha-gestao/c30` e `/home/gaucha-gestao/c30` para nomes datados terminados em `-interrompida`, que ainda não existam. Guardar até o mantenedor autorizar o descarte.
+5. Repetir desde `init`.
+
+## Parada e retorno à instalação anterior
+
+A instalação anterior é guardada, não usada. Retornar a ela exige decisão do mantenedor. Ela volta com os próprios dados: **nada lançado na instalação nova retorna**, e os usuários entram com as credenciais antigas.
+
+1. Avisar quem usa o sistema e aguardar o processamento em curso, se possível.
+2. Impedir que a instalação nova volte sozinha:
+
+   ```bash
+   sudo systemctl disable --now gaucha-c30.timer
+   ```
+
+   ```bash
+   sudo systemctl stop gaucha-c30.service
+   ```
+
+3. Parar os contêineres, sem remover nada:
+
+   ```bash
+   cd /opt/gaucha-gestao/c30/current
+   ```
+
+   ```bash
+   sudo docker compose --project-name gaucha-c30 --env-file /etc/gaucha-gestao/c30/c30.env -f infra/c30/compose.yaml stop
+   ```
+
+4. Conferir que não há contêiner em execução nem porta 54321 em escuta:
+
+   ```bash
+   sudo docker ps --filter label=com.docker.compose.project=gaucha-c30
+   ```
+
+   ```bash
+   sudo ss -lnt
+   ```
+
+5. Restaurar o Caddyfile salvo antes da janela, validar e recarregar:
+
+   ```bash
+   sudo cp -a /etc/caddy/Caddyfile.antes-c30 /etc/caddy/Caddyfile
+   ```
+
+   ```bash
+   sudo caddy validate --config /etc/caddy/Caddyfile
+   ```
+
+   ```bash
+   sudo systemctl reload caddy
+   ```
+
+6. Religar a instalação anterior:
+
+   ```bash
+   sudo systemctl enable --now gaucha-staging.service
+   ```
+
+7. Conferir cinco contêineres `gaucha-staging` saudáveis e, pelo endereço HTTPS, login e leitura de um registro antigo. O Cloudflare Tunnel não muda.
+
+Não remover contêineres, volumes ou dados de `gaucha-c30`: ficam parados até decisão sobre o que foi lançado.
 
 ## Rede
 
@@ -111,7 +201,7 @@ A composição não depende do firewall do host: publica somente o gateway, em `
 
 1. **Senha do administrador** guardada no gerenciador de senhas do mantenedor. A redefinição pela interface recusa a própria conta e contas administrativas, e não há e-mail de recuperação: um segundo administrador não resolve.
 2. **Recuperação emergencial**, se a senha se perder: procedimento abaixo, ensaiado em ambiente descartável. O exercício na C30 faz parte da homologação.
-3. **Backup restaurável**: configurar o destino fora do host, capturar uma vez e **provar a importação** num ambiente descartável. A ferramenta verifica o pacote, mas a importação no banco e no Storage nunca foi ensaiada.
+3. **Backup restaurável: adiado** para frente própria, com [três pendências registradas](C30_BACKUP_OPERATIONAL_PLAN.md#pendências-da-composição-gaucha-c30). A contagem das pesquisas começa sem ele, sob [aceite temporário e limitado](../planning/DECISION_REGISTER.md#c30--contagem-das-pesquisas-sem-backup-operacional--27122026). Guardar no computador do mantenedor todos os PDFs enviados.
 
 ## Recuperação emergencial do administrador
 
@@ -125,7 +215,7 @@ O alvo precisa ser um administrador global ativo; caso contrário nada muda. A c
 
 ## Backup
 
-A ferramenta do [plano operacional](C30_BACKUP_OPERATIONAL_PLAN.md) reconhece a composição com `"profile": "gaucha-c30"` em `target.json`, com as imagens de `db` e dos oito serviços interrompidos, e exige `/home` montado. O perfil pressupõe a composição completa, com o consumidor já provisionado. `recovery.age` e `structure` precisam abranger `/etc/gaucha-gestao/c30` e `db-config`. **Instalar, agendar, capturar e restaurar são gates separados; nenhum foi executado.** A recuperação integral com Identity segue sem prova.
+A ferramenta do [plano operacional](C30_BACKUP_OPERATIONAL_PLAN.md) reconhece a composição com `"profile": "gaucha-c30"` em `target.json`, com as imagens de `db` e dos oito serviços interrompidos, e exige `/home` montado. O perfil pressupõe a composição completa, com o consumidor já provisionado. `recovery.age` e `structure` precisam abranger `/etc/gaucha-gestao/c30` e `db-config`. **Instalar, agendar, capturar e restaurar são gates separados; nenhum foi executado.** A recuperação integral com Identity segue sem prova. **Não instalar nem agendar o backup nesta janela:** há [defeitos abertos](C30_BACKUP_OPERATIONAL_PLAN.md#pendências-da-composição-gaucha-c30) na composição nova.
 
 ## Fora do alcance desta preparação
 
@@ -149,5 +239,42 @@ Cobre instalação limpa, repetição recusada, instância divergente, travas de
 ## Decisões pendentes antes do GO
 
 1. Aprovar o [ADR-009 proposto](../decisions/ADR-009-c30-servicos-adicionais.md), com os serviços adicionais, o SSD, o convívio com o ERP e o gateway sem `key-auth`.
-2. Aceitar a PR, com os riscos do [consumidor compartilhado](../modules/satisfaction/SAT05_CONSUMIDOR_COMPARTILHADO.md#riscos-residuais).
-3. Revisão de segurança aplicável, exercício da recuperação do administrador e recuperação integral ([D01](../planning/DECISION_REGISTER.md)).
+2. Aceitar a PR, com os riscos do [consumidor compartilhado](../modules/satisfaction/SAT05_CONSUMIDOR_COMPARTILHADO.md#riscos-residuais), e decidir sobre a homologação no localhost antes do merge, já que as três migrations novas não foram aplicadas ao DEV.
+3. Aceitar a revisão de segurança disponível para este piloto ou pedir outra. A revisão de 27/12/2026 foi feita por agente e não é aprovação humana.
+4. Dar o GO específico da janela, com data, SHA e uso de dados reais de pesquisa.
+
+A [D01](../planning/DECISION_REGISTER.md) continua aberta, inclusive quanto à recuperação integral. **PROD NO-GO.**
+
+## Checklist final da janela
+
+**Reconfirmação imediatamente antes.** Não repetir o diagnóstico completo.
+
+- [ ] GO registrado, com o SHA integrado e CI verde. Registro do `sudo` disponível.
+- [ ] `sudo docker version` com Engine 28 ou superior.
+- [ ] `findmnt /home` e `df -h /home /armazenamento2` com espaço para dados novos e cópia preservada.
+- [ ] `ip -4 route show` sem sobreposição a `172.30.248.0/27`; `free -h` com folga, com o ERP em uso.
+- [ ] `sudo docker ps -a` com os cinco serviços anteriores e o ERP como esperado.
+- [ ] `systemctl list-timers 'gaucha*'` sem backup agendado da instalação anterior. Se houver, desabilitar dentro do GO.
+
+**Instalação**
+
+- [ ] Preservar a instalação anterior, com manifesto conferido ([etapa 2](#2-preservar-a-instalação-anterior)).
+- [ ] Salvar o Caddyfile: `sudo cp -a /etc/caddy/Caddyfile /etc/caddy/Caddyfile.antes-c30`, sem sobrescrever uma cópia existente.
+- [ ] `init`, `preflight`, `install`, `admin`, frontend com `verify:build`, Caddy, `satisfaction`, unidades systemd e timer ([etapa 3](#3-instalar)).
+- [ ] Senha do administrador guardada no gerenciador.
+- [ ] Qualquer falha: [instalação interrompida](#instalação-inicial-interrompida). Desistência: [parada e retorno](#parada-e-retorno-à-instalação-anterior).
+
+**Homologação online**, pelo endereço HTTPS, com dados sintéticos:
+
+- [ ] Login, cadastro de unidade e usuário, senha temporária e troca.
+- [ ] PDF dos dois modelos: upload, processamento, revisão e resultados. Um lançamento manual.
+- [ ] Usuário de uma unidade não vê nem envia dados de outra; sem sessão, nada é lido.
+- [ ] `recover-admin` exercitado.
+- [ ] Reinício do host: o sistema volta, processa um PDF e nenhum contêiner antigo está `running`.
+- [ ] Memória e tempo do processamento anotados, com o ERP em uso.
+
+**Antes do primeiro lote real**
+
+- [ ] Prova de campo: um lote pequeno de formulários reais dos dois modelos, conferido à mão contra o resultado.
+- [ ] PDFs originais guardados no computador do mantenedor.
+- [ ] Aceite explícito da homologação e liberação da contagem. Problema sem correção imediata: suspender os lançamentos.

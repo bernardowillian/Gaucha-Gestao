@@ -50,6 +50,22 @@ O aceite específico de 11/12/2026 autoriza unicamente leitura autenticada de PD
 
 Em 11/12/2026, o mantenedor aprovou a reorganização da [sequência SAT-03 a SAT-11](../modules/satisfaction/CONTRACT.md#planejamento-aprovado) no [aceite da SAT-02](https://github.com/bernardowillian/Gaucha-Gestao/pull/145#issuecomment-7622795067). O brief SAT-03 autorizou o recorte interno de código próprio e a verificação sintética. O mantenedor aprovou e integrou a [PR #146](https://github.com/bernardowillian/Gaucha-Gestao/pull/146) no SHA `a36fe355ef10bbf84e88dc2ac5e5a895a1500c5d`. O brief SAT-04 autorizou a [fundação PostgreSQL](../modules/satisfaction/SAT04_POSTGRESQL.md) para DEV pessoal e CI descartável. A revisão técnica, a homologação do mantenedor e os gates operacionais têm aceites próprios.
 
+## C30 · contagem das pesquisas sem backup operacional · 27/12/2026
+
+**Decisão do mantenedor em 27/12/2026**, para a [instalação persistente](../operations/C30_INSTALLATION.md):
+
+1. A instalação anterior da C30 é preservada integralmente, apenas para guarda.
+2. A instalação nova é limpa, sem reaproveitar dados antigos.
+3. A implementação operacional do backup e da restauração passa a uma frente de trabalho independente.
+4. A contagem das pesquisas de satisfação é a prioridade.
+5. Fica aceito, **temporariamente**, o risco de perder os novos lançamentos: os PDFs originais permanecem no computador do mantenedor e permitem recontar.
+
+**Limites do registro.** O aceite cobre a contagem das pesquisas nesse piloto e vale até a frente de backup e recuperação ser concluída ou o mantenedor revê-lo. Não se estende a outros módulos, a PROD nem ao descarte da instalação anterior. Não autoriza instalação, deploy ou uso de dados reais, que exigem GO específico.
+
+**Riscos aceitos e o que os PDFs não devolvem.** Numa perda do SSD ou do banco, a recontagem exige nova instalação, novo cadastro de unidades, usuários e pesquisas, novo envio dos PDFs e nova revisão. Lançamentos manuais, correções e decisões de revisão, comentários digitados e a trilha de auditoria não são reconstruídos a partir dos PDFs. A cópia da instalação anterior não protege os dados novos.
+
+**Continuam abertos:** as [pendências A1, A2 e A3](../operations/C30_BACKUP_OPERATIONAL_PLAN.md#pendências-da-composição-gaucha-c30), a recuperação integral exigida pela D01, D02 a D04 e os gates O1, O3 e O4. **PROD NO-GO.**
+
 ## Planos de Ação
 
 - **AP-01 — decisão integrada e homologada em 27/11/2026.** A [PR #139](https://github.com/The-Vonky/Gaucha-Gestao/pull/139) foi integrada em `1e894d4`. Quality e Platform Administrator podem excluir definitivamente planos no escopo autorizado, com prévia, confirmação, trilha, remoção de objetos pelo Storage e retomada quando necessária. A auditoria e os cadastros são preservados. [Contrato AP-01](../modules/audit/EXCLUSAO_DEFINITIVA.md#ap-01--exclusão-definitiva-de-planos-de-ação).
@@ -74,7 +90,7 @@ Em 11/12/2026, o mantenedor aprovou a reorganização da [sequência SAT-03 a SA
 
 | ID | Questão / alternativa | Condição de aprovação | Impacto enquanto aberta |
 | --- | --- | --- | --- |
-| D01 | Identity Boundary / criação e recuperação de contas | [GG-05B](../architecture/GG05B_IDENTITY_DESIGN.md) autorizada em DEV; [PR #127](https://github.com/The-Vonky/Gaucha-Gestao/pull/127) integrada em 23/11 (`df113c2`) e homologada no notebook. Temporária válida até troca, substituição ou bloqueio. | **Implementada no DEV, não encerrada operacionalmente:** homologação integral pelo Vite, revisão de segurança aplicável, exercício na C30 da [recuperação emergencial do administrador](../operations/C30_INSTALLATION.md#recuperação-emergencial-do-administrador) (implementada em 27/12, ensaiada em ambiente descartável), recuperação integral do DEV com Identity, adoção na C30 e GO do piloto seguem abertos. |
+| D01 | Identity Boundary / criação e recuperação de contas | [GG-05B](../architecture/GG05B_IDENTITY_DESIGN.md) autorizada em DEV; [PR #127](https://github.com/The-Vonky/Gaucha-Gestao/pull/127) integrada em 23/11 (`df113c2`) e homologada no notebook. Temporária válida até troca, substituição ou bloqueio. | **Implementada no DEV, não encerrada operacionalmente:** homologação integral pelo Vite, revisão de segurança aplicável, exercício na C30 da [recuperação emergencial do administrador](../operations/C30_INSTALLATION.md#recuperação-emergencial-do-administrador) (implementada em 27/12, ensaiada em ambiente descartável), recuperação integral do DEV com Identity, adoção na C30 e GO do piloto seguem abertos. O [aceite de 27/12](#c30--contagem-das-pesquisas-sem-backup-operacional--27122026) não encerra a recuperação integral. |
 | D02 | RPO técnico e RTO dentro/fora do horário seg–sex 07–18h | Valores numéricos, cenários e responsáveis aprovados, medidos quando houver infra | O1 e go-live bloqueados; não declarar RPO zero |
 | D03 | Retenções para DB/WAL, objetos, dados removidos e logs | Política escrita, justificativa legal/negócio, mecanismos e testes | Purge, custos, compliance e O1/O6 abertos |
 | D04 | Ferramenta de backup e PITR, destino independente/off-site, chaves e segurança | Escolher WAL-G/pgBackRest ou equivalente por ADR/ensaio; definir restauração de objetos | O3/O4 bloqueados em PROD |

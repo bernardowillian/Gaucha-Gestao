@@ -42,6 +42,16 @@ Para reautorizar, suspenda o timer, preserve o repositório e repita o consentim
 
 **Composição `gaucha-c30` (27/12/2026).** O perfil `gaucha-c30` reconhece a [instalação persistente](C30_INSTALLATION.md#backup), para os oito serviços e grava o journal sob o mesmo lock da partida dos serviços. O perfil padrão segue inalterado. Só testes sintéticos e o ensaio descartável o exercitaram; não houve captura nem restauração.
 
+### Pendências da composição `gaucha-c30`
+
+Registradas na revisão da PR #172 em 27/12/2026, sobre o SHA `98088592db1ff155ee425c22ad8c9f532348ff97`. **Abertas.** O mantenedor [adiou a correção](../planning/DECISION_REGISTER.md#c30--contagem-das-pesquisas-sem-backup-operacional--27122026) para a frente de backup e recuperação. Nenhuma está resolvida, e o backup desta composição não pode ser tratado como operacional.
+
+| ID e gravidade | Problema e evidência | Critério de resolução |
+| --- | --- | --- |
+| **A1 — Alta.** Defeito comprovado | `verify` e `restore-local` recusam pacote `gaucha-c30`: [`backup.py`](../../scripts/ops/c30-backup/backup.py) só seleciona o perfil em `backup`, `capture`, `thaw` e `replicate`, e `verify` compara o `scope` com o perfil padrão. Reproduzido com pacote sintético: a linha de comando devolve `package-integrity`; o mesmo pacote passa com o perfil selecionado. | Verificação e restauração escolhem, entre os perfis conhecidos, o do manifesto, mesmo em host sem `target.json`. Teste pela linha de comando para os dois perfis, com recusa de escopo desconhecido. |
+| **A2 — Alta.** Defeito comprovado por leitura | [`gaucha-backup-capture.service`](../../scripts/ops/c30-backup/systemd/gaucha-backup-capture.service) usa `ProtectHome=yes`, que torna `/home` inacessível e vazio, e os dados estão em `/home/gaucha-gestao/c30`. A captura deve falhar com `storage-path`. Não foi executada sob systemd; o ensaio chama as funções diretamente. | A unidade lê os dados sem poder gravá-los. Captura e retomada aprovadas sob systemd em ambiente com a composição, sem regressão no perfil `gaucha-staging`. |
+| **A3 — Alta.** Requisito da restauração integral, por leitura | O consumidor SAT-05 é vinculado pelo OID do papel, que `roles.sql` não preserva; o índice de consumidor compartilhado único impede novo registro. A geração em `workers.json` muda a cada retomada, e a cópia em `recovery.age` tende a ficar defasada. `C30_HOST_ID` prende a configuração à máquina. Fontes: [tabela de consumidores](../../supabase/migrations/20261214164707_sat05_private_control.sql) e [consumidor compartilhado](../../supabase/migrations/20261228130000_sat05_shared_consumer.sql). | Procedimento autorizado que reconcilia OID, geração, inventário e identificação da máquina sem afrouxar as guardas. Restauração em outro ambiente com login, leitura dos dados e objetos e um PDF novo processado. |
+
 ## Recuperação independente e aceite
 
 1. Em janela própria, monte mídia dedicada em `/mnt/gaucha-backup-offline`, inicialize um repositório Restic v2 local em `repository` e mantenha a senha independente sob custódia. Com `offline-password` privado disponível ao operador, execute `backup.py replicate <id-primario-completo>`. Registre o ID secundário, confira leitura integral e desconecte a mídia. Estabeleça periodicidade e alternância de mídias com o responsável. A cópia é manual na primeira etapa.

@@ -204,7 +204,7 @@ Os registros acima são históricos. Prevalecem o aceite integral e os [adiament
 
 ### Próximas ações
 
-1. Disponibilização na C30, priorizada em 27/12/2026: [instalação persistente](../../operations/C30_INSTALLATION.md) preparada no repositório, sem merge e sem intervenção na C30. Um consumidor compartilhado processa PDFs de todas as unidades, em sequência. O cadastro manual já está disponível na versão atual, sem depender do worker, e chega à C30 com essa instalação. A SAT-10 permanece condicionada aos gates aplicáveis; SAT-08 e SAT-11 seguem adiadas. Nada começa sem autorização.
+1. Disponibilização na C30, priorizada em 27/12/2026: [instalação persistente](../../operations/C30_INSTALLATION.md) preparada no repositório, sem merge e sem intervenção na C30. Um consumidor compartilhado processa PDFs de todas as unidades, em sequência. O cadastro manual já está disponível na versão atual, sem depender do worker, e chega à C30 com essa instalação. Backup e restauração viraram frente própria, com [risco temporário aceito](../../planning/DECISION_REGISTER.md#c30--contagem-das-pesquisas-sem-backup-operacional--27122026) para a contagem; a janela segue o [checklist final](../../operations/C30_INSTALLATION.md#checklist-final-da-janela). A SAT-10 permanece condicionada aos gates aplicáveis; SAT-08 e SAT-11 seguem adiadas. Nada começa sem autorização.
 
 ### Bloqueios e decisões pendentes
 
