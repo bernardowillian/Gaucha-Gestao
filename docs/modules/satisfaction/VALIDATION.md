@@ -703,7 +703,7 @@ Encerrada por decisão do mantenedor, com efeito na integração da [#169](https
 
 ## SAT-M01 — PR 1
 
-Validação concluída em 26/12/2026 sobre amostras sintéticas; nenhum documento real. **A meta de detecção do Modelo 02 não foi atingida na semente final.** Scripts, saídas e reprodução em [sat-m01-validacao](sat-m01-validacao/README.md). Sem homologação manual e sem revisão independente. **PROD NO-GO.**
+Validação concluída em 26/12/2026 sobre amostras sintéticas; nenhum documento real. Homologação humana em [27/12/2026](#homologação-humana-em-27122026). **A meta de detecção do Modelo 02 não foi atingida na semente final.** Scripts, saídas e reprodução em [sat-m01-validacao](sat-m01-validacao/README.md). Sem revisão independente. **PROD NO-GO.**
 
 | Critério | Resultado | Situação |
 | --- | --- | --- |
@@ -779,4 +779,22 @@ Somente dados sintéticos, depois do procedimento acima. Preparação: conferir 
 | H6 | Consultar `satisfaction.form_models` e pesquisas | `modelo_02` indisponível; toda pesquisa em `modelo_01` |
 | H7 | Repetir a prévia de um ZIP histórico já importado | Devolve o recibo, sem divergência. Sem o ZIP original, vale a consulta do passo 2 |
 
-**Não executado.** Prova de campo com impressão e digitalização reais, medição na C30, revisão independente, migration no DEV persistente e homologação manual.
+### Homologação humana em 27/12/2026
+
+Realizada pelo mantenedor no localhost, sobre o SHA `4ef567d22ee2a011fee1b168186e3126ad16a349`, somente com dados sintéticos, um passo por vez. A preparação do DEV pessoal foi feita em 26/12/2026, com GO específico: cópia do banco restaurada e conferida, somente a migration `20261224120000` aplicada (ledger com 96), 3 recibos SAT-07 e totais iguais antes e depois, `modelo_02` indisponível e os dois workers reconstruídos. O resultado abaixo é o declarado pelo mantenedor, conferido no banco em somente leitura quando indicado. Não constitui review formal `APPROVED`, não autoriza merge nem deploy.
+
+| # | Resultado | Observado |
+| --- | --- | --- |
+| H1 | Aprovado | Totais das pesquisas históricas inalterados |
+| H2 | Aprovado | Banco: pesquisa criada e editada em `modelo_01`; um formulário manual com 8 respostas |
+| H3 | Aprovado | Banco: duas páginas reconhecidas com os votos e o comentário esperados; a terceira retida por geometria, sem voto |
+| H4 | Aprovado | Banco: recuperação gravada e desfeita, página novamente pendente, histórico preservado |
+| H5 | Aprovado, com ressalva | Banco: folha retida, sem formulário nem voto. Motivo `rows`, e não o `incompatible_model` previsto |
+| H6 | Aprovado | Sem escolha de modelo na interface. Banco: `modelo_02` indisponível e 20 pesquisas em `modelo_01` |
+| H7 | Aprovado, com ressalva | Banco: 3 de 3 recibos iguais ao estado atual. A prévia dos ZIPs não foi repetida |
+
+**Ressalva do H5.** O leitor do Modelo 01 recusou a folha na conferência da grade, antes de classificá-la como modelo incompatível. A jornada humana não exercitou o motivo `incompatible_model`; o resultado exigido, nenhum voto publicado, foi atendido.
+
+**Ressalva do H7.** O mantenedor aceitou a consulta dos recibos no lugar da prévia, embora os ZIPs originais existam, para não habilitar o login do importador no DEV. A repetição de prévia, reserva e publicação após a migration foi executada somente no ensaio descartável da CI.
+
+**Não executado.** Prova de campo com impressão e digitalização reais, medição na C30 e revisão independente. A PR 2 não foi iniciada e o Modelo 02 permanece indisponível. **PROD NO-GO.**
