@@ -498,7 +498,9 @@ begin
     raise exception 'Resposta de outro modelo aceita';
   exception when check_violation then null; end;
 end $$;
--- Recuperação, revisão e desfazer de uma página de pesquisa do Modelo 02.
+-- Recuperação de uma página de pesquisa do Modelo 02. A decisão grava as respostas uma a uma,
+-- por isso a conferência do catálogo volta a ser adiada até o fim.
+set constraints all deferred;
 do $$
 declare r uuid := current_setting('sat_m01.research')::uuid; b uuid; d uuid := gen_random_uuid();
 begin
