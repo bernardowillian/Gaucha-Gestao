@@ -27,4 +27,4 @@ O ADR-008 fixa o perfil mínimo de cinco serviços. Identity e o processamento d
 
 ## Fora desta decisão
 
-Autorização técnica para várias unidades ([proposta](../modules/satisfaction/SAT05_CONSUMIDOR_COMPARTILHADO.md)), recuperação do administrador, backup operacional e GO.
+Autorização técnica para várias unidades ([contrato](../modules/satisfaction/SAT05_CONSUMIDOR_COMPARTILHADO.md), autorizado em separado), recuperação do administrador, backup operacional e GO.

@@ -22,11 +22,9 @@ Fontes: [composição](../../infra/c30/compose.yaml), [comando operacional](../.
 
 O caminho persistente é separado das travas existentes. `apply-sat05-acl.py` continua restrito a DEV e CI. A [etapa privilegiada persistente](../../infra/c30/privileged/sat05_persistent_acl.sql) exige o marcador `c30_persistent` e a instância da configuração. A configuração fica vinculada ao `machine-id` em que foi criada. A migration [`20261228120000`](../../supabase/migrations/20261228120000_sat05_persistent_scope.sql) apenas admite registrar esse escopo.
 
-## Limite do processamento de PDFs
+## Processamento de PDFs
 
-**Bloqueia a entrada em operação.** O requisito é processar várias unidades; a [proposta](../modules/satisfaction/SAT05_CONSUMIDOR_COMPARTILHADO.md) aguarda decisão. Até lá, **um consumidor técnico atende uma única unidade**, conforme o vínculo do SAT-05. Com o worker único desta composição, só a unidade escolhida tem PDFs processados. O serviço de transferência admite no máximo dois consumidores. Atender mais unidades exige decisão própria sobre o contrato de autorização. Cadastro manual e revisão não dependem do worker.
-
-O [cadastro manual](../modules/satisfaction/CONTRACT.md) já existe na versão atual da interface. Ele não está no STAGING atual (`f9f041e`), anterior ao módulo.
+Um consumidor técnico compartilhado atende todas as unidades, um trabalho por vez. Unidades cadastradas depois pela Administração não exigem ação no host. [Contrato e riscos](../modules/satisfaction/SAT05_CONSUMIDOR_COMPARTILHADO.md). O [cadastro manual](../modules/satisfaction/CONTRACT.md) e a revisão não dependem do worker.
 
 ## 1. Diagnóstico em leitura
 
@@ -51,7 +49,13 @@ O mantenedor o executou em 27/12/2026. Os requisitos abaixo foram atendidos, sem
 
 Na janela autorizada, com o serviço anterior parado. Os originais continuam no HDD e a cópia vai para o SSD, em outro disco. Ainda assim fica no mesmo host: **não é backup**.
 
-1. `sudo systemctl disable --now gaucha-staging.service`. Conferir que os cinco contêineres pararam e que `docker inspect -f '{{.HostConfig.RestartPolicy.Name}}'` mostra `no` em todos; outra política os religaria após uma reinicialização, disputando a porta.
+1. `sudo systemctl disable --now gaucha-staging.service`. Conferir que os contêineres pararam e que **não voltam sozinhos após reiniciar o host**. O comando abaixo deve mostrar `exited` e `no` em todos os cinco:
+
+   ```bash
+   sudo docker ps -a --filter label=com.docker.compose.project=gaucha-staging -q | xargs sudo docker inspect -f '{{.Name}} {{.State.Status}} {{.HostConfig.RestartPolicy.Name}}'
+   ```
+
+   Se algum mostrar outra política, ajustá-lo com `sudo docker update --restart=no NOME`, dentro do mesmo GO, e repetir a conferência. Depois da primeira reinicialização do host, executar o comando novamente antes de usar o sistema: nenhum contêiner antigo pode estar `running`.
 2. Criar `/home/gaucha-gestao/preservado-AAAAMMDD` (root, 0700), que ainda não exista.
 3. Copiar com `cp -a` ou `tar --acls --xattrs --numeric-owner`: `staging/` em `/armazenamento2/gaucha-gestao`, `/etc/gaucha-gestao`, `/opt/gaucha-gestao`, `/etc/caddy`, `/var/backups/gaucha-gestao` e a unidade `gaucha-staging.service`.
 4. Guardar as imagens em uso com `docker image save`.
@@ -87,10 +91,10 @@ sudo python3 -I -B infra/c30/c30.py admin --email EMAIL --name "NOME"
 
 **Frontend.** `sudo python3 -I -B infra/c30/c30.py web-env` imprime as três variáveis públicas. Compilar com elas, executar `npm run verify:build`, publicar em diretório novo de `/opt/gaucha-gestao/c30/web/releases` e apontar `web/current`. Ajustar o Caddy conforme o [exemplo](../../infra/c30/Caddyfile.example), que acrescenta `/api/satisfaction/v1/*`; validar antes de recarregar.
 
-**Satisfação.** Depois de cadastrar a unidade pela Administração:
+**Satisfação.** Uma única vez, depois de `admin`. Não depende de unidade cadastrada:
 
 ```bash
-sudo python3 -I -B infra/c30/c30.py satisfaction --unit-code CODIGO
+sudo python3 -I -B infra/c30/c30.py satisfaction
 ```
 
 **Partida após reinicialização.** Instalar as duas [unidades systemd](../../infra/c30/systemd) e habilitar `gaucha-c30.timer`. Os contêineres usam `restart: "no"`: a retomada só ocorre depois de montado o HDD, inicia o que está parado sem recriar e vincula novamente o worker. Um consumidor revogado permanece revogado e a unidade systemd falha.
@@ -106,8 +110,18 @@ A composição não depende do firewall do host: publica somente o gateway, em `
 ## Antes do primeiro lote real
 
 1. **Senha do administrador** guardada no gerenciador de senhas do mantenedor. A redefinição pela interface recusa a própria conta e contas administrativas, e não há e-mail de recuperação: um segundo administrador não resolve.
-2. **Recuperação emergencial**, a implementar com aprovação: comando local de root que confirma o alvo como administrador ativo, grava a senha digitada no terminal pela API administrativa do Auth, o que encerra as sessões, e registra auditoria; com ensaio.
+2. **Recuperação emergencial**, se a senha se perder: procedimento abaixo, ensaiado em ambiente descartável. O exercício na C30 faz parte da homologação.
 3. **Backup restaurável**: configurar o destino fora do host, capturar uma vez e **provar a importação** num ambiente descartável. A ferramenta verifica o pacote, mas a importação no banco e no Storage nunca foi ensaiada.
+
+## Recuperação emergencial do administrador
+
+Somente por quem tem root na C30, depois de confirmar a identidade do titular. Não há endpoint. A senha é digitada duas vezes no terminal, de 12 a 72 bytes, e não passa por argumento, arquivo ou banco.
+
+```bash
+sudo python3 -I -B infra/c30/c30.py recover-admin --email EMAIL
+```
+
+O alvo precisa ser um administrador global ativo; caso contrário nada muda. A conta entra em quarentena e as sessões são encerradas antes da troca no Auth. Se o comando falhar depois disso, a conta permanece fechada: repetir até concluir. A trilha `core.system_audit_log` registra `identity_recovery_started` e `identity_recovery_complete`, sem autor da aplicação e com o operador marcado como local privilegiado. O comando não identifica qual pessoa usou o root; o registro do `sudo` é a referência. Não reativa conta desativada nem concede papéis.
 
 ## Backup
 
@@ -117,7 +131,6 @@ A ferramenta do [plano operacional](C30_BACKUP_OPERATIONAL_PLAN.md) reconhece a 
 
 - Atualização de versão sobre a instalação: `migrate` aplica migrations pendentes, mas a troca de imagens e o retorno ainda não têm roteiro.
 - Rotação de chaves e senhas. As chaves de API geradas valem cinco anos.
-- Recuperação emergencial do administrador ([D01](../planning/DECISION_REGISTER.md)).
 - Monitoramento e alertas além do estado das unidades systemd.
 - Perfil de miniaturas e executor de derivados.
 
@@ -129,12 +142,12 @@ Cria projeto, porta, rede `172.31.247.0/27`, diretórios e segredos próprios, u
 C30_REHEARSAL=descartavel python3 -B infra/c30/rehearse.py
 ```
 
-Cobre instalação limpa, repetição recusada, instância divergente, travas de DEV e CI, Identity, origem estranha, rotas brutas, acesso sem `apikey`, upload e processamento, negativas de sessão, unidade e HBA, limites do worker, reconhecimento pelo backup, partida após parada total, dados ausentes, journal de captura e revogação.
+Cobre instalação limpa, repetição recusada, instância divergente, travas de DEV e CI, Identity, origem estranha, rotas brutas, acesso sem `apikey`, upload e processamento em três unidades, recuperação do administrador, negativas de sessão, unidade e HBA, limites do worker, reconhecimento pelo backup, partida após parada total, dados ausentes, journal de captura e revogação.
 
 **Não cobre:** reinicialização física, `systemd`, Caddy, Cloudflare, navegador, hardware da C30, carga, `mountpoint` real e captura ou restauração de backup.
 
 ## Decisões pendentes antes do GO
 
 1. Aprovar o [ADR-009 proposto](../decisions/ADR-009-c30-servicos-adicionais.md), com os serviços adicionais, o SSD, o convívio com o ERP e o gateway sem `key-auth`.
-2. Aprovar o [consumidor compartilhado](../modules/satisfaction/SAT05_CONSUMIDOR_COMPARTILHADO.md) para várias unidades.
-3. Revisão de segurança aplicável, recuperação emergencial do administrador e recuperação integral ([D01](../planning/DECISION_REGISTER.md)).
+2. Aceitar a PR, com os riscos do [consumidor compartilhado](../modules/satisfaction/SAT05_CONSUMIDOR_COMPARTILHADO.md#riscos-residuais).
+3. Revisão de segurança aplicável, exercício da recuperação do administrador e recuperação integral ([D01](../planning/DECISION_REGISTER.md)).

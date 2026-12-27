@@ -1,53 +1,39 @@
 # SAT-05 — processamento de várias unidades
 
-**Estado: proposta de 27/12/2026. Nada implementado. Altera o contrato de autorização técnica e exige decisão do mantenedor.**
+**Estado: opção B autorizada pelo mantenedor em 27/12/2026 e implementada na PR #172, sem merge. Provada em ambiente descartável. Não aplicada ao DEV persistente nem à C30. PROD NO-GO.**
 
-## Requisito
+## Contrato
 
-Processar PDFs de qualquer unidade cadastrada e autorizada, inclusive as criadas depois da instalação pela interface, sem SSH por unidade, sem um contêiner por unidade e em sequência.
+Processar PDFs de qualquer unidade cadastrada e autorizada, inclusive as criadas depois da instalação, sem intervenção no host, sem um contêiner por unidade e um trabalho por vez.
 
-## Contrato atual
+[Migration `20261228130000`](../../../supabase/migrations/20261228130000_sat05_shared_consumer.sql):
 
-Cada consumidor é um usuário técnico, um papel SQL e **uma** unidade ([registro](../../../supabase/migrations/20261214164707_sat05_private_control.sql)). `claim`, o lock da tentativa, a transferência e a leitura técnica de objetos usam a unidade do consumidor. O provisionamento cria papel SQL e usuário no Auth, por operação privilegiada no host, e o ingresso admite até dois consumidores. Não atende ao requisito.
+- `consumers.all_units` verdadeiro exige `unit_id` nulo. Existe no máximo um consumidor compartilhado.
+- `satisfaction_control.register_shared_consumer` é executado uma vez pelo operador privilegiado, sem concessão a clientes.
+- `claim`, lock da tentativa, autorização de transferência e leitura técnica de objetos obtêm a unidade da **pesquisa do trabalho**. A função privada `sat05_research_unit` devolve somente esse identificador.
+- O papel do consumidor continua sem acesso a tabelas e com as mesmas cinco funções.
 
-## Opções
+Consumidores de unidade fixa (DEV e CI) continuam restritos à própria unidade. Permanecem a autoridade humana vigente por titular e unidade, a unidade ativa, uma tentativa por consumidor, a prova de transferência por tentativa, RLS, regras de negócio e OMR.
 
-| | A. Um consumidor por unidade, provisionado sozinho | B. Um consumidor compartilhado (**recomendada**) |
-| --- | --- | --- |
-| Unidade nova | Rotina root cria usuário técnico e papel SQL sem operador | Nada a provisionar |
-| Contrato no banco | Mantido; a autorização do provisionamento passa a ser automática | Novo tipo de consumidor, sem unidade fixa |
-| Código | Worker com várias sessões, ingresso sem o limite de dois, rotina de provisionamento | Cinco funções e uma coluna no banco; worker e ingresso iguais |
-| Processo comprometido | Alcança todas as unidades, pois guarda todas as credenciais | Alcança todas as unidades |
+## Fila
 
-A opção A parece mais restritiva, mas um único processo com todas as credenciais não isola unidades entre si, e ela cria privilégios automaticamente.
+A ordem é a do aceite, entre todas as unidades. Um item não retém os demais indefinidamente:
 
-## Proposta B
+| Situação | Efeito |
+| --- | --- |
+| Titular sem autoridade ou unidade inativa | Trabalho suspenso na aquisição. O próximo é atendido. |
+| Falha de processamento | Trabalho falho. Falhas de transporte repetem até três tentativas. |
+| Worker interrompido | Lease vence; após três tentativas o trabalho fica falho. |
+| Original sem confirmação | Trabalho falho, em vez do erro que repetia o mesmo item. |
 
-1. `consumers.all_units` booleano, com `unit_id` nulo somente quando verdadeiro. Consumidores existentes não mudam.
-2. `satisfaction_control.register_shared_consumer`, sem concessão a clientes, para o operador, uma única vez.
-3. `claim`, `lock_attempt`, `authorize_transfer` e `sat05_technical_object_allowed` passam a obter a unidade da **pesquisa do trabalho** quando o consumidor é compartilhado. `register_consumer` e a retomada atual seguem iguais.
-4. `c30.py satisfaction` deixa de pedir código de unidade.
+## Riscos residuais
 
-Permanecem: a autoridade humana vigente, por titular e unidade, conferida em cada aquisição e promoção; unidade ativa; uma tentativa por consumidor; prova de transferência por tentativa; RLS; regras de negócio e OMR.
-
-## Riscos
-
-- O banco deixa de limitar a identidade técnica a uma unidade. Um worker comprometido poderia receber originais e gravar leituras falsas de qualquer unidade **com trabalho na fila**, um trabalho por vez.
+- O banco não limita a identidade técnica a uma unidade. Um worker comprometido pode receber originais e gravar leituras falsas de qualquer unidade **com trabalho na fila**, um trabalho por vez.
 - Revogar o consumidor para o processamento de todas as unidades.
-- A fila é única: um lote grande de uma unidade atrasa as outras, e um erro persistente no primeiro item bloqueia todas.
-- O limite de 60 aquisições em 10 minutos passa a ser da plataforma.
+- A fila é única: um lote grande de uma unidade atrasa as demais.
+- O limite de 60 aquisições em 10 minutos é da plataforma.
+- Um trabalho suspenso exige retomada humana, como antes.
 
-## Testes exigidos
+## Provas
 
-- Duas unidades processadas em sequência pelo mesmo consumidor.
-- Unidade cadastrada **depois** do provisionamento, processada sem ação no host.
-- Titular sem permissão na unidade A: trabalho suspenso, unidade B segue.
-- Unidade inativada: nenhuma aquisição nem promoção.
-- Prova de um trabalho não lê nem grava objeto de outro.
-- Registro compartilhado negado a `anon`, `authenticated` e `service_role`.
-- Consumidor de unidade fixa sem mudança de comportamento (DEV e CI atuais).
-- Revogação e retomada no ensaio persistente.
-
-## Estimativa
-
-Migration incremental, testes e CI: cerca de 45 minutos de trabalho do agente, fora a revisão do mantenedor.
+[Ledger transacional](../../../tests/integration/sat05-ledger.sql): registro negado a clientes, duas unidades em sequência, unidade criada após o provisionamento, perda de permissão, inativação, prova e objeto presos à tentativa, fila sem bloqueio e consumidor fixo. [Ensaio persistente](../../../infra/c30/rehearse.py): processamento real por três unidades, partida após parada e revogação.
