@@ -248,6 +248,22 @@ jobs:
             docker compose -f infra/local/compose.yaml --env-file "$RUNNER_TEMP/gg-identity-ci.env" -p "$GG_IDENTITY_CI_PROJECT" down -v --remove-orphans
             rm -f "$RUNNER_TEMP/gg-identity-ci.env" "$RUNNER_TEMP/gg-identity-runtime-ci.env"
           fi
+  c30-persistent-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"  # Versão do Ubuntu 22.04 da C30.
+      - name: Guardas da composição persistente e do backup, sem Docker
+        run: |
+          python3 -B -m unittest discover -s tests/infra -p 'test_c30.py'
+          python3 -B -m unittest discover -s scripts/ops/c30-backup
+      - name: Instalação, processamento e recuperação descartáveis como na C30
+        run: |
+          sudo git config --system --add safe.directory "$GITHUB_WORKSPACE"
+          sudo --preserve-env=CI,RUNNER_TEMP python3 -B infra/c30/rehearse.py
   satisfaction-python:
     runs-on: ubuntu-latest
     timeout-minutes: 10

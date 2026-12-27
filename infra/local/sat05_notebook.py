@@ -38,11 +38,13 @@ def save(records):
 
 
 def bind(name, record, records, transfer):
-    user, unit = UUID(record["user"]), UUID(record["unit"])
+    user = UUID(record["user"])
+    # Sem unidade no inventário somente o consumidor compartilhado é retomado.
+    scope = f"unit_id='{UUID(record['unit'])}'" if "unit" in record else "all_units"
     generation = int(record["generation"])
     role = WORKERS[name]
     state = sql(PROJECT, f"""select enabled from satisfaction_control.consumers
-        where user_id='{user}' and unit_id='{unit}' and sql_role='{role}'
+        where user_id='{user}' and {scope} and sql_role='{role}'
         and generation={generation} and satisfaction_control.runtime_enabled()""")
     # O segundo processo compartilha a rede do primeiro. Recriá-la invalida ambos.
     def stamps():

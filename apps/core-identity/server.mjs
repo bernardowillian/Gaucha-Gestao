@@ -1,6 +1,7 @@
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import pg from "pg";
+import { allowedOrigins as parseOrigins } from "./origins.mjs";
 import { proxyStorage, satisfactionObject, storagePath } from "./storage.mjs";
 
 const issuer = process.env.GG_IDENTITY_ISSUER;
@@ -9,7 +10,7 @@ const databaseUrl = process.env.GG_IDENTITY_DATABASE_URL;
 if (!issuer || !serviceKey || !databaseUrl || new URL(databaseUrl).username !== "gg_identity") {
   throw new Error("Configuração de identidade incompleta.");
 }
-const allowedOrigins = new Set(["http://127.0.0.1:5173", "http://localhost:5173"]);
+const allowedOrigins = parseOrigins(process.env.GG_IDENTITY_ALLOWED_ORIGINS);
 const pool = new pg.Pool({
   connectionString: databaseUrl,
   max: 5,

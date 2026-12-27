@@ -50,6 +50,8 @@ No perfil Identity estrito da SAT-04, Viewer lê e Manager opera conforme capaci
 
 Na candidata SAT-05B, o trabalho fica vinculado à geração de autoridade efetiva de ingestão ou recuperação por titular e unidade. A perda registrada persiste após reconcessão e exige retomada humana no fluxo da fila. [Contrato e aceites da SAT-05B](../modules/satisfaction/SAT05B_IMPLEMENTATION.md#r01--suspensão-durável)
 
+O processamento técnico admite um [consumidor compartilhado](../modules/satisfaction/SAT05_CONSUMIDOR_COMPARTILHADO.md), sem unidade fixa e sem acesso a tabelas: cada aquisição, transferência e promoção usa a unidade da pesquisa do trabalho e a autoridade do titular nela.
+
 A candidata SAT-06 usa as mesmas capacidades. As projeções humanas exigem sessão vigente de finalidade `application` e leitura da unidade. As referências de PNG passam pelo predicado de custódia e o GET autenticado volta a aplicar autorização. [Assinaturas e matriz da SAT-06](../modules/satisfaction/SAT06_NATIVE_FRONTEND.md#contratos-de-leitura-complementares)
 
 ## Perfis institucionais de Vendas — GG-04

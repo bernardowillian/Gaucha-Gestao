@@ -113,6 +113,7 @@ try {
     ['private.sat05_capture_authority(uuid,uuid,text)', 'satisfaction_session_executor'],
     ['private.sat05_authority_matches(uuid,uuid,text,bigint)', 'satisfaction_session_executor'],
     ['private.sat05_lock_job_authority(uuid,uuid,text,bigint)', 'satisfaction_session_executor'],
+    ['private.sat05_research_unit(uuid)', 'satisfaction_session_executor'],
     ['private.sat06_human_application()', 'satisfaction_storage_executor'],
   ]);
   for (const routine of ownership.functions) {

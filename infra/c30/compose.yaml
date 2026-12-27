@@ -1,0 +1,270 @@
+# Composição persistente da C30: as mesmas versões validadas no DEV/CI com Identity e SAT-05.
+# Operar somente por infra/c30/c30.py. Ver docs/operations/C30_INSTALLATION.md.
+name: gaucha-c30
+
+# A partida e a retomada pertencem ao systemd, depois de conferir a montagem do HDD.
+x-service: &service
+  restart: "no"
+  logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+x-health: &health
+  interval: 5s
+  timeout: 4s
+  retries: 30
+  start_period: 20s
+x-satisfaction: &satisfaction
+  restart: "no"
+  image: gaucha-c30/satisfaction:${C30_RELEASE:?}
+  build:
+    context: ../../apps/satisfaction
+    dockerfile: Dockerfile.sat05
+  user: "${C30_RUNTIME_UID:?}:${C30_RUNTIME_UID:?}"
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 24
+  cpus: 2.0
+  mem_limit: 1g
+  logging: {driver: none}
+
+services:
+  db:
+    <<: *service
+    image: gaucha-c30/db:${C30_RELEASE:?}
+    build:
+      context: ../local
+      dockerfile: docker/postgres.Dockerfile
+    command: [postgres, -D, /etc/postgresql, -c, log_statement=none, -c, log_min_error_statement=panic, -c, hba_file=/gg-pg-hba.conf]
+    environment:
+      POSTGRES_HOST: /var/run/postgresql
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      C30_INSTANCE_ID: ${C30_INSTANCE_ID:?}
+    volumes:
+      # create_host_path=false: sem o volume de dados montado a partida falha em vez de criar um banco vazio.
+      - {type: bind, source: "${C30_DATA_ROOT:?}/postgres", target: /var/lib/postgresql/data, bind: {create_host_path: false}}
+      - db-config:/etc/postgresql-custom
+      - {type: bind, source: "${C30_CONFIG_DIR:?}/pg_hba.conf", target: /gg-pg-hba.conf, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: ./db-init/99-c30-target.sql, target: /docker-entrypoint-initdb.d/init-scripts/99-c30-target.sql, read_only: true, bind: {create_host_path: false}}
+    networks:
+      default:
+      sat05-runtime:
+        ipv4_address: ${C30_SAT_PREFIX:?}.5
+        aliases: [sat05-db]
+    healthcheck:
+      <<: *health
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
+
+  auth:
+    <<: *service
+    image: public.ecr.aws/supabase/gotrue:v2.196.0@sha256:c0c25187a6b835e65a6f6e6c6b39d090e832d40e6de5186f2c038e0411944232
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: "9999"
+      API_EXTERNAL_URL: ${C30_ORIGIN:?}/auth/v1
+      GOTRUE_SITE_URL: ${C30_ORIGIN:?}
+      GOTRUE_URI_ALLOW_LIST: ${C30_ORIGIN:?}
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD:?}@db:5432/postgres
+      GOTRUE_JWT_SECRET: ${JWT_SECRET:?}
+      GOTRUE_JWT_KEYS: "[]"
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_EXP: "3600"
+      GOTRUE_JWT_ISSUER: ${C30_ORIGIN:?}/auth/v1
+      GOTRUE_DISABLE_SIGNUP: "true"
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_EXTERNAL_PHONE_ENABLED: "false"
+      GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED: "false"
+      GOTRUE_MAILER_AUTOCONFIRM: "false"
+      GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED: "true"
+      GOTRUE_PASSWORD_MIN_LENGTH: "8"
+      GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD: "true"
+      GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_REAUTHENTICATION: "false"
+      GOTRUE_MAILER_NOTIFICATIONS_PASSWORD_CHANGED_ENABLED: "false"
+    healthcheck:
+      <<: *health
+      test: [CMD, wget, -q, --spider, http://127.0.0.1:9999/health]
+
+  rest:
+    <<: *service
+    image: public.ecr.aws/supabase/postgrest:v16.2@sha256:85258123312dc496ad4c2ed832154a65e9746f84df0d6d09b44229ff9230c08e
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD:?}@db:5432/postgres
+      PGRST_DB_SCHEMAS: public,graphql_public,core,audit,action_plans,abc
+      PGRST_DB_EXTRA_SEARCH_PATH: public,extensions
+      PGRST_DB_MAX_ROWS: "1000"
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_ADMIN_SERVER_PORT: "3001"
+      PGRST_ADMIN_SERVER_HOST: 127.0.0.1
+      PGRST_JWT_SECRET: ${JWT_SECRET:?}
+      PGRST_DB_PRE_REQUEST: public.identity_pre_request
+    healthcheck:
+      <<: *health
+      test: [CMD, /bin/postgrest, --ready]
+
+  storage:
+    <<: *service
+    image: public.ecr.aws/supabase/storage-api:v1.72.1@sha256:105a2584129c9600aebed6f5ac49ca4371c92b996ecd1af7179750333e9e2120
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      ANON_KEY: ${ANON_KEY:?}
+      SERVICE_KEY: ${SERVICE_ROLE_KEY:?}
+      AUTH_JWT_SECRET: ${JWT_SECRET:?}
+      DATABASE_URL: postgres://supabase_storage_admin:${POSTGRES_PASSWORD:?}@db:5432/postgres
+      POSTGREST_URL: http://rest:3000
+      FILE_SIZE_LIMIT: "52428800"
+      STORAGE_BACKEND: file
+      FILE_STORAGE_BACKEND_PATH: /mnt
+      TENANT_ID: stub
+      GLOBAL_S3_BUCKET: stub
+      STORAGE_S3_REGION: local
+      S3_PROTOCOL_ENABLED: "false"
+      ENABLE_IMAGE_TRANSFORMATION: "false"
+    volumes:
+      - {type: bind, source: "${C30_DATA_ROOT:?}/storage", target: /mnt, bind: {create_host_path: false}}
+    logging: {driver: none}
+    healthcheck:
+      <<: *health
+      test: [CMD, wget, -q, --spider, http://127.0.0.1:5000/status]
+
+  identity:
+    <<: *service
+    image: gaucha-c30/identity:${C30_RELEASE:?}
+    build: ../../apps/core-identity
+    environment:
+      GG_IDENTITY_ISSUER: ${C30_ORIGIN:?}/auth/v1
+      GG_IDENTITY_ALLOWED_ORIGINS: ${C30_ORIGIN:?}
+      GG_IDENTITY_AUTH_ADMIN_KEY: ${SERVICE_ROLE_KEY:?}
+      GG_IDENTITY_DATABASE_URL: postgres://gg_identity:${C30_IDENTITY_PASSWORD:?}@db:5432/postgres
+    depends_on:
+      db: {condition: service_healthy}
+      auth: {condition: service_healthy}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    cpus: 1.0
+    mem_limit: 256m
+    healthcheck:
+      <<: *health
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8080/health').then(r => {if (!r.ok) process.exit(1)})"]
+
+  kong:
+    <<: *service
+    image: gaucha-c30/kong:${C30_RELEASE:?}
+    build:
+      context: ../local
+      dockerfile: docker/kong.Dockerfile
+    depends_on:
+      auth: {condition: service_healthy}
+      rest: {condition: service_healthy}
+      storage: {condition: service_healthy}
+      identity: {condition: service_healthy}
+    entrypoint: [/bin/sh, /gg/kong-entrypoint.sh]
+    environment:
+      SUPABASE_ANON_KEY: ${ANON_KEY:?}
+      SUPABASE_SERVICE_KEY: ${SERVICE_ROLE_KEY:?}
+      SUPABASE_PUBLISHABLE_KEY: ""
+      SUPABASE_SECRET_KEY: ""
+      GG_IDENTITY_INGRESS: "true"
+      GG_SAT05_INGRESS: "true"
+      GG_CORS_ORIGIN: ${C30_ORIGIN:?}
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /tmp/gg-kong.yml
+      KONG_NGINX_PROXY_INCLUDE: /gg/kong-sat05-proxy.conf
+      KONG_PROXY_LISTEN: 0.0.0.0:8000
+      KONG_ADMIN_LISTEN: "off"
+      KONG_PROXY_ACCESS_LOG: "off"
+      KONG_PROXY_ERROR_LOG: /dev/null
+      KONG_DNS_ORDER: LAST,A,CNAME
+      KONG_DNS_VALID_TTL: "1"
+      KONG_DNS_NOT_FOUND_TTL: "1"
+      KONG_NGINX_WORKER_PROCESSES: "1"
+      KONG_NGINX_PROXY_PROXY_BUFFER_SIZE: 160k
+      KONG_NGINX_PROXY_PROXY_BUFFERS: 64 160k
+      KONG_PLUGINS: request-transformer,cors,response-transformer
+    ports:
+      - "127.0.0.1:${C30_API_PORT:?}:8000"
+    networks: [default, sat05-http]
+    logging: {driver: none}
+    healthcheck:
+      <<: *health
+      test: [CMD, kong, health]
+
+  satisfaction-upload:
+    <<: *satisfaction
+    command: [python, -m, uvicorn, 'sat05_upload:app', --host, 0.0.0.0, --port, '8080', --limit-concurrency, '8', --timeout-keep-alive, '3', --no-access-log]
+    environment:
+      SAT05_MAX_PDF_BYTES: "10485760"
+    secrets: [sat05_ingest_password]
+    tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=224m,mode=1777']
+    networks:
+      sat05-http:
+      sat05-runtime:
+        ipv4_address: ${C30_SAT_PREFIX:?}.2
+
+  satisfaction-transfer:
+    <<: *satisfaction
+    command: [python, -m, uvicorn, 'sat05_transfer:app', --host, "${C30_SAT_PREFIX:?}.3", --port, '8080', --limit-concurrency, '8', --timeout-keep-alive, '3', --no-access-log]
+    environment:
+      SAT05_AUTH_ISSUER: ${C30_ORIGIN:?}/auth/v1
+      SAT05_CONSUMERS: "${SAT05_CONSUMERS:-}"
+    secrets: [sat05_transfer_password]
+    tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=144m,mode=1777']
+    networks:
+      default:
+      sat05-runtime:
+        ipv4_address: ${C30_SAT_PREFIX:?}.3
+
+  satisfaction-worker:
+    <<: *satisfaction
+    stdin_open: true
+    command: [python, -m, sat05_worker]
+    environment:
+      SAT05_CONSUMER_ROLE: satisfaction_consumer_c30
+    secrets: [sat05_worker_password]
+    tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=96m,mode=1777']
+    networks:
+      sat05-runtime:
+        ipv4_address: ${C30_SAT_PREFIX:?}.4
+
+networks:
+  sat05-runtime:
+    internal: true
+    enable_ipv6: false
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    ipam:
+      config:
+        - subnet: ${C30_SAT_PREFIX:?}.0/28
+  sat05-http:
+    internal: true
+    enable_ipv6: false
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    ipam:
+      config:
+        - subnet: ${C30_SAT_PREFIX:?}.16/28
+
+volumes:
+  # Volume com destino fixo: o Docker semeia o conteúdo da imagem num diretório vazio
+  # e falha se o diretório não existir (guarda a chave do banco fora do contêiner).
+  db-config:
+    driver: local
+    driver_opts: {type: none, o: bind, device: "${C30_DATA_ROOT:?}/db-config"}
+
+secrets:
+  sat05_ingest_password:
+    file: ${C30_CONFIG_DIR:?}/secrets/sat05_ingest_password
+  sat05_transfer_password:
+    file: ${C30_CONFIG_DIR:?}/secrets/sat05_transfer_password
+  sat05_worker_password:
+    file: ${C30_CONFIG_DIR:?}/secrets/sat05_worker_password

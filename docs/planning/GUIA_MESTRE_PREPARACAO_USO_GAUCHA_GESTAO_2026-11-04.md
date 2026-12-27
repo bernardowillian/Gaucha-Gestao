@@ -108,6 +108,8 @@ Objetivo: permitir que **um grupo pequeno e identificado** utilize módulos esco
 7. Aviso de fase de testes, comunicação de indisponibilidades, tratamento de incidentes e canal para apontar defeitos.
 8. Aprovação humana explícita do **piloto**, sem rotulá-lo como produção definitiva.
 
+**Exceção registrada em 27/12/2026:** para a contagem das pesquisas na C30, a condição 2 está [adiada com risco aceito temporariamente](DECISION_REGISTER.md#c30--contagem-das-pesquisas-sem-backup-operacional--27122026). Ela não está cumprida, e a exceção não alcança outros módulos.
+
 Se o ambiente ou o dado do piloto for mais restrito, o responsável pode definir controles específicos, mas não deve declarar recuperação/segurança demonstradas quando não houver prova.
 
 ### 4.2. Uso produtivo definitivo

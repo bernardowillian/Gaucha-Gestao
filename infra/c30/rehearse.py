@@ -1,0 +1,420 @@
+#!/usr/bin/env python3
+"""Ensaio descartável da instalação persistente, com dados exclusivamente sintéticos.
+
+Cria projeto, rede, porta, diretórios e segredos próprios e remove somente eles ao final.
+Exige CI ou C30_REHEARSAL=descartavel. Nunca executar na C30.
+"""
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from http.client import HTTPConnection
+from pathlib import Path
+from unittest.mock import patch
+from uuid import uuid4
+
+import c30
+import sat05_runtime_proof as proof
+
+sys.path.insert(0, str(c30.ROOT / "scripts/ops/c30-backup"))
+import backup  # noqa: E402
+
+ORIGIN = "https://c30-ensaio.test"
+FOREIGN = "https://invasor.example.test"
+PREFIX = os.environ.get("C30_REHEARSAL_PREFIX", "172.31.247")
+
+
+def check(condition, phase):
+    if not condition:
+        raise SystemExit("ENSAIO C30 FALHOU: " + phase)
+
+
+def passed(message):
+    print("PASS " + message, flush=True)
+
+
+def refused(phase, action, *args):
+    try:
+        action(*args)
+    except SystemExit as error:
+        check(str(error).startswith("C30:") or str(error).startswith("Falha") or "Consumidor" in str(error),
+              phase + " (motivo inesperado)")
+        return
+    raise SystemExit("ENSAIO C30 FALHOU: " + phase + " foi aceito.")
+
+
+def free_port():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+class Client:
+    def __init__(self, port, anon):
+        self.port, self.anon = port, anon
+
+    def call(self, method, path, *, token=None, body=None, headers=None):
+        connection = HTTPConnection("127.0.0.1", self.port, timeout=60)
+        headers = {**({"apikey": self.anon} if self.anon else {}), **(headers or {})}
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        if isinstance(body, dict):
+            headers["Content-Type"] = "application/json"
+            body = json.dumps(body).encode()
+        try:
+            connection.request(method, path, body=body, headers=headers)
+            response = connection.getresponse()
+            return response.status, response.read(), {k.lower(): v for k, v in response.getheaders()}
+        finally:
+            connection.close()
+
+    def json(self, method, path, expected, phase, **options):
+        status, body, _ = self.call(method, path, **options)
+        check(status in expected, f"{phase}: HTTP {status}")
+        return json.loads(body) if body else None
+
+    def login(self, email, password):
+        return self.json("POST", "/auth/v1/token?grant_type=password", (200,), "login",
+                         body={"email": email, "password": password})["access_token"]
+
+    def upload(self, token, research, pdf):
+        body, content_type = proof.multipart([pdf])
+        return self.call("POST", f"/api/satisfaction/v1/researches/{research}/uploads", token=token, body=body,
+                         headers={"Content-Type": content_type, "If-Match": "1",
+                                  "Idempotency-Key": str(uuid4())})
+
+
+def states(values):
+    ids = c30.docker("ps", "-a", "--filter", "label=com.docker.compose.project=" + values["C30_PROJECT"],
+                     "--format", '{{.Label "com.docker.compose.service"}}={{.State}}').split()
+    return dict(item.split("=") for item in ids)
+
+
+def wait_job(values, document):
+    for _ in range(180):
+        state = c30.sql(values, f"select state from satisfaction_control.jobs where document_id='{document}'",
+                        user="supabase_admin")
+        if state == "complete":
+            return
+        check(state not in ("failed", "suspended", "cancelled"), "processamento do PDF: " + state)
+        time.sleep(1)
+    check(False, "processamento do PDF não terminou")
+
+
+def process_pdf(values, client, token, research, pdf):
+    status, body, _ = client.upload(token, research, pdf)
+    check(status == 200, f"upload: HTTP {status}")
+    item = json.loads(body)["files"][0]
+    check(item["status"] == "confirmed", "upload sem confirmação")
+    wait_job(values, item["document_id"])
+    return item["document_id"]
+
+
+def worker_probe(values, service, role, secret):
+    """Conexão com senha válida a partir de origem errada deve ser recusada pelo HBA."""
+    source = """
+import sys, psycopg
+role = sys.argv[1]
+password = sys.stdin.read()
+try:
+    psycopg.connect(host='sat05-db', dbname='postgres', user=role, password=password, connect_timeout=3).close()
+except psycopg.OperationalError as error:
+    sys.exit(0 if 'pg_hba.conf rejects' in str(error) else 3)
+sys.exit(2)
+"""
+    result = subprocess.run(["docker", "exec", "-i", f"{values['C30_PROJECT']}-{service}-1", "python", "-B",
+                             "-c", source, role], input=secret, text=True, capture_output=True, timeout=30)
+    check(result.returncode == 0, "HBA aceitou origem incorreta")
+
+
+def rehearse(temporary):
+    project = f"gaucha-c30-ensaio-{os.getpid()}"
+    config, data, port = temporary / "config", temporary / "data", free_port()
+    c30.STATE = temporary / "state"
+    c30.init(config, ORIGIN, data, mount="", api_port=port, prefix=PREFIX, project=project)
+    values = c30.settings(config)
+    try:
+        refused("origem sem HTTPS", c30.parse_origin, "http://c30-ensaio.test")
+        refused("origem curinga", c30.parse_origin, "https://*.example.test")
+        refused("segunda inicialização", c30.init, config, ORIGIN, data)
+        check(c30.preflight({**values, "C30_SAT_PREFIX": "172.17.0"}), "rede sobreposta não detectada")
+        check(c30.preflight({**values, "C30_DATA_ROOT": str(temporary / "ausente")}),
+              "dados ausentes não detectados")
+        passed("guardas de origem, configuração, rede e diretório de dados.")
+
+        c30.install(values)
+        passed("banco novo, migrations, ACL privilegiada e base saudável.")
+        refused("segunda instalação", c30.install, values)
+        refused("ACL com instância divergente", c30.apply_privileged, {**values, "C30_INSTANCE_ID": "0" * 32})
+        refused("banco de outra instância", c30.migrate, {**values, "C30_INSTANCE_ID": "0" * 32})
+        for script, args in (("infra/local/apply-sat05-acl.py", ["--project", project]),):
+            result = subprocess.run([sys.executable, "-B", str(c30.ROOT / script), *args], capture_output=True)
+            check(result.returncode != 0, "trava de DEV/CI aceitou o projeto persistente")
+        c30.migrate(values)
+        passed("repetição, instância divergente e travas de DEV/CI recusadas; migrate idempotente.")
+
+        anon = values["ANON_KEY"]
+        client = Client(port, anon)
+        admin_email, admin_password = "admin@c30-ensaio.test", "Ensaio-" + uuid4().hex
+        c30.admin(values, admin_email, "Administrador Ensaio", admin_password)
+        refused("segundo administrador inicial", c30.admin, values, "b@c30-ensaio.test", "Outro", admin_password)
+        admin_token = client.login(admin_email, admin_password)
+
+        units = {"ENSAIO-1": str(uuid4()), "ENSAIO-2": str(uuid4())}
+        c30.sql(values, "insert into core.units(id,code,name) values " + ",".join(
+            f"('{unit}','{code}','Unidade sintética {code}')" for code, unit in units.items()))
+        role = c30.sql(values, "select id from core.roles where key='satisfaction_manager'")
+        people = {}
+        for code, unit in units.items():
+            email = f"gestor-{code.lower()}@c30-ensaio.test"
+            created = client.json("POST", "/auth/v1/identity/users", (201,), "cadastro pelo Identity",
+                                  token=admin_token, headers={"Origin": ORIGIN},
+                                  body={"operation": str(uuid4()), "name": "Gestor sintético", "email": email,
+                                        "roleId": role, "unitId": unit, "sectorId": None, "verified": True})
+            temporary_password, password = created["temporaryPassword"], "Definitiva-" + uuid4().hex
+            first = client.login(email, temporary_password)
+            client.json("POST", "/auth/v1/identity/me/password", (200,), "troca da senha temporária",
+                        token=first, headers={"Origin": ORIGIN},
+                        body={"operation": str(uuid4()), "password": password, "confirmation": password,
+                              "currentPassword": temporary_password})
+            people[code] = client.login(email, password)
+        manager = people["ENSAIO-1"]
+        passed("Identity persistente: administrador, cadastro, senha temporária, troca e nova sessão.")
+
+        status, _, _ = client.call("GET", "/auth/v1/identity/me", token=admin_token, headers={"Origin": FOREIGN})
+        check(status == 403, "Identity aceitou origem estranha")
+        status, _, headers = client.call("OPTIONS", "/rest/v1/units", headers={
+            "Origin": FOREIGN, "Access-Control-Request-Method": "GET"})
+        check(headers.get("access-control-allow-origin") not in ("*", FOREIGN), "CORS genérico")
+        for method, path, options in (
+                ("POST", "/auth/v1/signup", {"body": {"email": "x@c30-ensaio.test", "password": "x" * 20}}),
+                ("GET", "/auth/v1/admin/users", {"token": values["SERVICE_ROLE_KEY"]}),
+                ("GET", "/storage/v1/bucket", {}),
+                ("GET", "/storage/v1/s3/", {})):
+            status, _, _ = client.call(method, path, **options)
+            check(status >= 400, f"rota indevida aceita: {path}")
+        passed("origem estranha, CORS, cadastro público, administração do Auth e rotas brutas recusados.")
+
+        c30.satisfaction(values)
+        refused("segundo consumidor", c30.satisfaction, values)
+        research = client.json("POST", "/rest/v1/rpc/sat04_save_research", (200,), "criação da pesquisa",
+                               token=manager, body={"p_name": "Pesquisa sintética C30",
+                                                    "p_competence": "2097-01-01", "p_unit": units["ENSAIO-1"]})
+        pdf = proof.fixture_pdf(project)
+        document = process_pdf(values, client, manager, research, pdf)
+        status, body, _ = client.call("GET", "/storage/v1/object/authenticated/satisfaction-originals/"
+                                      f"{document}.pdf", token=manager)
+        check(status == 200 and body == pdf, "original divergente")
+        check(int(c30.sql(values, "select count(*) from storage.objects where bucket_id='satisfaction-evidence'",
+                          user="supabase_admin")) > 0, "evidências ausentes")
+        passed("PDF sintético enviado, conferido byte a byte e processado pelo worker com evidências.")
+
+        shared_units(values, client, admin_token, role, people["ENSAIO-2"], units["ENSAIO-2"], variant(variant(variant(pdf))))
+
+        check(client.upload(None, research, pdf)[0] == 401, "upload sem sessão")
+        check(client.upload(people["ENSAIO-2"], research, pdf)[0] in (401, 403, 404),
+              "upload de outra unidade")
+        for token in (None, people["ENSAIO-2"]):
+            status, _, _ = client.call("GET", "/storage/v1/object/authenticated/satisfaction-originals/"
+                                       f"{document}.pdf", token=token)
+            check(status >= 400, "leitura indevida do original")
+        status, body, _ = client.call("GET", "/rest/v1/profiles?select=id", headers={"Accept-Profile": "core"})
+        check(status >= 400 or json.loads(body) == [], "anônimo leu perfis")
+        secret = (config / "secrets/sat05_worker_password").read_text()
+        worker_probe(values, "satisfaction-upload", c30.WORKER_ROLE, secret)
+        published = c30.docker("ps", "--filter", "label=com.docker.compose.project=" + project,
+                               "--format", "{{.Ports}}")
+        check(re.findall(r"([0-9a-f.:\[\]]+):\d+->", published) == ["127.0.0.1"], "porta publicada a mais")
+        limits = c30.docker("inspect", "-f", "{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} "
+                            "{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.RestartPolicy.Name}}",
+                            f"{project}-satisfaction-worker-1")
+        check(limits == f"2000000000 {1024 ** 3} true no", "limites do worker: " + limits)
+        passed("negativas de sessão, unidade, anônimo e HBA; loopback único; worker com 2 CPUs e 1 GiB.")
+
+        verify_anonymous_surface(values, Client(port, None))
+        passed("sem apikey: nada é lido; anônimo sem relações, tabelas com RLS e só duas funções inertes.")
+
+        verify_admin_recovery(values, client, admin_email, admin_password)
+        passed("recuperação do administrador: quarentena, sessões encerradas, repetição, negativas e auditoria.")
+
+        verify_backup_profile(values, data)
+        passed("perfil de backup reconhece a composição; parada ordenada limpa e banco sem escritores.")
+
+        # Queda de energia simulada: tudo parado, sem recriação. A política é restart=no.
+        c30.compose(values, "stop")
+        (c30.STATE / "thaw.json").write_text("{}")
+        c30.reconcile(values)
+        check(set(states(values).values()) == {"exited"}, "retomada ignorou o journal de backup")
+        (c30.STATE / "thaw.json").unlink()
+        (data / "storage").rename(data / "storage.ausente")
+        refused("dados ausentes na partida", c30.reconcile, values)
+        (data / "storage.ausente").rename(data / "storage")
+        c30.reconcile(values)
+        check(set(states(values).values()) == {"running"}, "serviços não retomados")
+        second = process_pdf(values, client, manager, research, variant(pdf))
+        check(second != document, "segundo documento ausente")
+        passed("partida após parada total: dados preservados, worker vinculado de novo e PDF processado.")
+
+        c30.docker("restart", "-t", "5", f"{project}-satisfaction-transfer-1")
+        c30.reconcile(values)
+        process_pdf(values, client, manager, research, variant(variant(pdf)))
+        passed("reinício do ingresso de transferência: canal técnico reconstruído.")
+
+        record = json.loads((config / "workers.json").read_text())[0]
+        generation = c30.sql(values, f"""select generation from satisfaction_control.consumers
+            where user_id='{record['user']}'""", user="supabase_admin")
+        c30.sql(values, f"select satisfaction_control.disable_consumer('{record['user']}',{generation})",
+                user="supabase_admin")
+        refused("retomada de consumidor revogado", c30.reconcile, values)
+        check(c30.sql(values, "select rolcanlogin from pg_roles where rolname='" + c30.WORKER_ROLE + "'") == "f",
+              "revogação desfeita")
+        passed("revogação externa preservada pela retomada automática.")
+    finally:
+        subprocess.run([*c30.compose_command(values), "down", "-v", "--remove-orphans"], check=False,
+                       capture_output=True)
+        built = [f"gaucha-c30/{name}:{values['C30_RELEASE']}"
+                 for name in ("identity", "kong", "satisfaction")]
+        image = f"gaucha-c30/db:{values['C30_RELEASE']}"
+        subprocess.run(["docker", "run", "--rm", "--network", "none", "--entrypoint", "rm", "-v",
+                        f"{temporary}:/x", image, "-rf", "/x/data", "/x/config"], check=False,
+                       capture_output=True)
+        subprocess.run(["docker", "image", "rm", *built, image], check=False, capture_output=True)
+
+
+def variant(pdf):
+    """Mesmo formulário com bytes diferentes, para não ser tratado como duplicata."""
+    start = pdf.rindex(b"startxref")
+    return pdf[:start] + b"%" + uuid4().hex.encode() + b"\n" + pdf[start:]
+
+
+def shared_units(values, client, admin_token, role, second_manager, second_unit, pdf):
+    """O consumidor já está provisionado: nada abaixo toca o host por unidade."""
+    def research_for(token, unit, name):
+        return client.json("POST", "/rest/v1/rpc/sat04_save_research", (200,), "criação da pesquisa",
+                           token=token, body={"p_name": name, "p_competence": "2097-01-01", "p_unit": unit})
+
+    process_pdf(values, client, second_manager, research_for(second_manager, second_unit, "Segunda unidade"), pdf)
+    passed("segunda unidade processada em sequência pelo mesmo consumidor.")
+
+    unit = str(uuid4())
+    c30.sql(values, f"insert into core.units(id,code,name) values ('{unit}','ENSAIO-3','Unidade sintética posterior')")
+    email, password = "gestor-ensaio-3@c30-ensaio.test", "Definitiva-" + uuid4().hex
+    created = client.json("POST", "/auth/v1/identity/users", (201,), "cadastro posterior", token=admin_token,
+                          headers={"Origin": ORIGIN},
+                          body={"operation": str(uuid4()), "name": "Gestor posterior", "email": email,
+                                "roleId": role, "unitId": unit, "sectorId": None, "verified": True})
+    first = client.login(email, created["temporaryPassword"])
+    client.json("POST", "/auth/v1/identity/me/password", (200,), "troca da senha posterior", token=first,
+                headers={"Origin": ORIGIN},
+                body={"operation": str(uuid4()), "password": password, "confirmation": password,
+                      "currentPassword": created["temporaryPassword"]})
+    token = client.login(email, password)
+    process_pdf(values, client, token, research_for(token, unit, "Unidade posterior"), variant(pdf))
+    passed("unidade cadastrada depois do provisionamento processada sem ação no host.")
+
+
+def verify_anonymous_surface(values, client):
+    """O gateway não exige apikey: a fronteira precisa estar no Identity, nos grants e na RLS."""
+    for method, path, schema in (("GET", "/rest/v1/profiles?select=id", "core"),
+                                 ("GET", "/rest/v1/units?select=id", "core"),
+                                 ("GET", "/rest/v1/inspections?select=id", "audit"),
+                                 ("GET", "/rest/v1/plans?select=id", "action_plans"),
+                                 ("POST", "/rest/v1/rpc/sat04_create_manual", "public"),
+                                 ("GET", "/storage/v1/bucket", "public"),
+                                 ("GET", "/auth/v1/admin/users", "public")):
+        status, _, _ = client.call(method, path, headers={"Accept-Profile": schema, "Content-Profile": schema})
+        check(status >= 400, f"sem apikey aceitou {path}: HTTP {status}")
+    exposed = "('public','graphql_public','core','audit','action_plans','abc')"
+    relations = c30.sql(values, f"""select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace
+        where n.nspname in {exposed} and c.relkind in ('r','v','m','p','f')
+        and (has_table_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,DELETE')
+          or has_any_column_privilege('anon',c.oid,'SELECT,INSERT,UPDATE'))""", user="supabase_admin")
+    check(relations == "0", "anônimo com privilégio em relações: " + relations)
+    open_tables = c30.sql(values, f"""select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace
+        where n.nspname in {exposed} and c.relkind in ('r','p') and not c.relrowsecurity""", user="supabase_admin")
+    check(open_tables == "0", "tabela exposta sem RLS: " + open_tables)
+    functions = c30.sql(values, f"""select n.nspname||'.'||p.proname from pg_proc p
+        join pg_namespace n on n.oid=p.pronamespace where n.nspname in {exposed}
+        and has_schema_privilege('anon',n.oid,'USAGE') and has_function_privilege('anon',p.oid,'EXECUTE')
+        order by 1""", user="supabase_admin").split()
+    check(functions == ["graphql_public.graphql", "public.identity_pre_request"],
+          "funções do anônimo: " + ", ".join(functions))
+
+
+def verify_admin_recovery(values, client, email, old_password):
+    session = client.json("POST", "/auth/v1/token?grant_type=password", (200,), "sessão anterior",
+                          body={"email": email, "password": old_password})
+    new_password = "Recuperada-" + uuid4().hex
+
+    def audit():
+        return c30.sql(values, """select count(*) filter (where action='identity_recovery_started') || '/' ||
+            count(*) filter (where action='identity_recovery_complete') from core.system_audit_log""")
+
+    def login(password):
+        return client.call("POST", "/auth/v1/token?grant_type=password",
+                           body={"email": email, "password": password})[0]
+
+    def me(token):
+        return client.call("GET", "/auth/v1/identity/me", token=token, headers={"Origin": ORIGIN})[0]
+
+    for function in ("private.identity_recovery_begin(text)", "private.identity_recovery_finish(uuid,uuid)"):
+        check(c30.sql(values, f"""select bool_or(has_function_privilege(r,'{function}','execute'))
+            from unnest(array['anon','authenticated','service_role','gg_identity']) r""") == "f",
+              "recuperação concedida a cliente ou serviço")
+    refused("recuperação de conta comum", c30.recover_admin, values, "gestor-ensaio-1@c30-ensaio.test", new_password)
+    refused("recuperação de conta inexistente", c30.recover_admin, values, "ninguem@c30-ensaio.test", new_password)
+    refused("senha curta", c30.recover_admin, values, email, "curta")
+    check(audit() == "0/0" and me(session["access_token"]) == 200, "negativa alterou o estado")
+
+    # Falha no Auth: a conta fica fechada, inclusive para a senha antiga, até a repetição.
+    with patch.object(c30, "auth_admin", return_value="500"):
+        refused("Auth indisponível", c30.recover_admin, values, email, new_password)
+    check(login(old_password) >= 400 and me(session["access_token"]) >= 400, "quarentena não fechou a conta")
+
+    c30.recover_admin(values, email, new_password)
+    check(login(old_password) >= 400, "senha antiga aceita")
+    check(me(session["access_token"]) >= 400, "sessão anterior aceita")
+    status, _, _ = client.call("POST", "/auth/v1/token?grant_type=refresh_token",
+                               body={"refresh_token": session["refresh_token"]})
+    check(status >= 400, "renovação anterior aceita")
+    check(me(client.login(email, new_password)) == 200, "senha nova sem acesso")
+    check(audit() == "2/1", "auditoria divergente: " + audit())
+
+
+def verify_backup_profile(values, data):
+    project = values["C30_PROJECT"]
+    backup.use_profile("gaucha-c30")
+    backup.PROJECT, backup.STORAGE, backup.PGDATA = project, data / "storage", str(data / "postgres")
+    images = {name: c30.docker("inspect", "-f", "{{.Image}}", f"{project}-{name}-1")
+              for name in ("db", *backup.WRITERS)}
+    containers = backup.target({"instance_id": values["C30_INSTANCE_ID"], "images": images})
+    ids = {name: containers[name]["Id"] for name in backup.WRITERS}
+    for name in backup.WRITERS:
+        c30.docker("stop", "-t", "60" if name == "storage" else "15", ids[name])
+    for name in backup.WRITERS:
+        state = backup.inspect(name, ids[name])["State"]
+        check(state["ExitCode"] in (0, 143) and not state["OOMKilled"], f"parada forçada de {name}")
+        check(name != "storage" or state["ExitCode"] == 0, "Storage sem parada limpa")
+    backup.quiet_db(containers["db"]["Id"])
+    c30.reconcile(values)
+
+
+def main():
+    os.umask(0o077)  # O mesmo do operador na C30.
+    if os.environ.get("CI") != "true" and os.environ.get("C30_REHEARSAL") != "descartavel":
+        raise SystemExit("Ensaio permitido somente em CI ou com C30_REHEARSAL=descartavel.")
+    temporary = Path(tempfile.mkdtemp(prefix="c30-ensaio-", dir=os.environ.get("RUNNER_TEMP")))
+    try:
+        rehearse(temporary)
+    finally:
+        shutil.rmtree(temporary, ignore_errors=True)
+    print("Ensaio C30 concluído.")
+
+
+if __name__ == "__main__":
+    main()

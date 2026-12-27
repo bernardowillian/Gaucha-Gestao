@@ -2,7 +2,7 @@
 
 Para desenvolvimento diário, use o [Compose DEV pessoal](../docs/operations/DOCKER_LOCAL_STANDARDIZATION.md), com oito serviços no perfil base e nove com Identity. Este guia descreve o Compose mínimo de **cinco serviços** para CI e laboratórios descartáveis: PostgreSQL 17, Kong, Auth, PostgREST e Storage.
 
-O STAGING persistente da C30 tem [runbook próprio](../docs/operations/C30_STAGING_CLOUDFLARE_RUNBOOK.md) e [AS-BUILT datado](../docs/operations/C30_STAGING_CLOUDFLARE_AS_BUILT_20261030.md). A opção `--environment staging` nos exemplos abaixo identifica um perfil sintético exclusivo de laboratório. **PROD NO-GO.**
+A instalação persistente da versão atual, com Identity e Satisfação, tem [composição e roteiro próprios](../docs/operations/C30_INSTALLATION.md). O STAGING persistente da C30 tem [runbook próprio](../docs/operations/C30_STAGING_CLOUDFLARE_RUNBOOK.md) e [AS-BUILT datado](../docs/operations/C30_STAGING_CLOUDFLARE_AS_BUILT_20261030.md). A opção `--environment staging` nos exemplos abaixo identifica um perfil sintético exclusivo de laboratório. **PROD NO-GO.**
 
 Referências: [proveniência do upstream](supabase/UPSTREAM.md), [ADR-006 — Proposto](../docs/decisions/ADR-006-infra-v1-reused-hardware.md) e [operações](../docs/operations/OPERATIONS_MATRIX.md).
 

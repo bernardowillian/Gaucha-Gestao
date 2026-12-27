@@ -35,7 +35,7 @@ A disponibilidade do Vite e a configuração das flags foram observadas na audit
 
 ## Reconciliação
 
-Ao receber um protocolo pendente, confira o estágio em `private.identity_operations` e a trilha `core.system_audit_log`, sempre pelo UUID do protocolo ou do alvo. Em cadastro, confira se o UUID reservado existe no Auth e corresponde ao perfil Core. Confirme se a chamada ao GoTrue terminou antes de decidir a recuperação. Quarentena impede despacho concorrente e impede a admissão até o resultado ser confirmado. Senhas temporárias de respostas perdidas não podem ser recuperadas. Após operação concluída e conta elegível, o reset emite uma nova. Operações de resultado incerto permanecem em quarentena para reconciliação supervisionada. Este fluxo não disponibiliza um comando de recuperação emergencial.
+Ao receber um protocolo pendente, confira o estágio em `private.identity_operations` e a trilha `core.system_audit_log`, sempre pelo UUID do protocolo ou do alvo. Em cadastro, confira se o UUID reservado existe no Auth e corresponde ao perfil Core. Confirme se a chamada ao GoTrue terminou antes de decidir a recuperação. Quarentena impede despacho concorrente e impede a admissão até o resultado ser confirmado. Senhas temporárias de respostas perdidas não podem ser recuperadas. Após operação concluída e conta elegível, o reset emite uma nova. Operações de resultado incerto permanecem em quarentena para reconciliação supervisionada. Este fluxo não disponibiliza um comando de recuperação emergencial no DEV. A [composição C30](C30_INSTALLATION.md#recuperação-emergencial-do-administrador) tem o seu.
 
 ## Verificação
 
