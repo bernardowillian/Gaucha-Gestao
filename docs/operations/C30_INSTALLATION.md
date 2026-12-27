@@ -12,7 +12,7 @@ Decisões de 27/12/2026 que o delimitam: instalação limpa sem migração dos r
 | --- | --- | --- |
 | Versões | Upstream reduzido ([infra/README](../../infra/README.md)) | As validadas no DEV e na CI com Identity e SAT-05 |
 | Serviços | `db`, `auth`, `rest`, `storage`, `kong` | Os cinco, mais `identity`, `satisfaction-upload`, `satisfaction-transfer` e um `satisfaction-worker` (2 CPUs, 1 GiB) |
-| Dados | `/armazenamento2/gaucha-gestao/staging` | `/armazenamento2/gaucha-gestao/c30` |
+| Dados | HDD, `/armazenamento2/gaucha-gestao/staging` | SSD, `/home/gaucha-gestao/c30` |
 | Configuração | `/etc/gaucha-gestao/staging` | `/etc/gaucha-gestao/c30` (root, 0700) |
 | Gateway | Exige `apikey` (`key-auth`) | **Não exige `apikey`.** Identity controla Auth e Storage; grants e RLS controlam REST |
 | CORS | Genérico | Somente a origem HTTPS configurada |
@@ -24,7 +24,7 @@ O caminho persistente é separado das travas existentes. `apply-sat05-acl.py` co
 
 ## Limite do processamento de PDFs
 
-**Um consumidor técnico atende uma única unidade**, conforme o vínculo do SAT-05. Com o worker único desta composição, só a unidade escolhida tem PDFs processados. O serviço de transferência admite no máximo dois consumidores. Atender mais unidades exige decisão própria sobre o contrato de autorização. Cadastro manual e revisão não dependem do worker.
+**Bloqueia a entrada em operação.** O requisito é processar várias unidades; a [proposta](../modules/satisfaction/SAT05_CONSUMIDOR_COMPARTILHADO.md) aguarda decisão. Até lá, **um consumidor técnico atende uma única unidade**, conforme o vínculo do SAT-05. Com o worker único desta composição, só a unidade escolhida tem PDFs processados. O serviço de transferência admite no máximo dois consumidores. Atender mais unidades exige decisão própria sobre o contrato de autorização. Cadastro manual e revisão não dependem do worker.
 
 O [cadastro manual](../modules/satisfaction/CONTRACT.md) já existe na versão atual da interface. Ele não está no STAGING atual (`f9f041e`), anterior ao módulo.
 
@@ -40,24 +40,24 @@ Na máquina com acesso SSH, a partir da raiz do repositório, substituindo `usua
 ssh -t usuario@c30 "sudo bash -c \"\$(echo $(base64 -w0 scripts/ops/c30-leitura-sudo.sh) | base64 -d)\"" | tee ~/c30-leitura.txt
 ```
 
-O comando não grava arquivo na C30. Antes de seguir, conferir na saída:
+O mantenedor o executou em 27/12/2026. Os requisitos abaixo foram atendidos, sem atualização nem reinicialização. O comando não grava arquivo na C30. Ao repetir, conferir:
 
 - Docker Engine **28 ou superior**, exigido pela rede isolada do SAT-05.
 - Nenhuma rede ou rota sobreposta a `172.30.248.0/27`.
-- Espaço em `/armazenamento2` para dados novos e para a cópia preservada.
+- `/home` montado como volume próprio (`findmnt /home`), com espaço para dados novos e para a cópia preservada.
 - Memória disponível: os três processos de Satisfação admitem até 1 GiB cada.
 
 ## 2. Preservar a instalação anterior
 
-Na janela autorizada, com o serviço anterior parado. A cópia fica no mesmo disco: **não é backup** e não protege contra falha física.
+Na janela autorizada, com o serviço anterior parado. Os originais continuam no HDD e a cópia vai para o SSD, em outro disco. Ainda assim fica no mesmo host: **não é backup**.
 
-1. `sudo systemctl disable --now gaucha-staging.service`. Conferir que os cinco contêineres pararam.
-2. Criar `/armazenamento2/gaucha-gestao/preservado-AAAAMMDD` (root, 0700), que ainda não exista.
+1. `sudo systemctl disable --now gaucha-staging.service`. Conferir que os cinco contêineres pararam e que `docker inspect -f '{{.HostConfig.RestartPolicy.Name}}'` mostra `no` em todos; outra política os religaria após uma reinicialização, disputando a porta.
+2. Criar `/home/gaucha-gestao/preservado-AAAAMMDD` (root, 0700), que ainda não exista.
 3. Copiar com `cp -a` ou `tar --acls --xattrs --numeric-owner`: `staging/` em `/armazenamento2/gaucha-gestao`, `/etc/gaucha-gestao`, `/opt/gaucha-gestao`, `/etc/caddy`, `/var/backups/gaucha-gestao` e a unidade `gaucha-staging.service`.
 4. Guardar as imagens em uso com `docker image save`.
 5. Gerar manifesto SHA-256 e conferi-lo contra a origem antes de continuar.
 
-Os originais não são removidos: a composição nova usa caminhos, projeto e volumes próprios. Não usar `down -v` nem `prune`.
+Os originais não são removidos: a composição nova usa caminhos, projeto e volumes próprios. Não usar `down -v` nem `prune`. O contêiner parado de teste de restauração também permanece.
 
 ## 3. Instalar
 
@@ -68,7 +68,7 @@ cd /opt/gaucha-gestao/c30/current
 ```
 
 ```bash
-sudo python3 -I -B infra/c30/c30.py init --origin https://teste.gauchagestao.online --data-root /armazenamento2/gaucha-gestao/c30
+sudo python3 -I -B infra/c30/c30.py init --origin https://teste.gauchagestao.online --data-root /home/gaucha-gestao/c30
 ```
 
 ```bash
@@ -99,9 +99,19 @@ sudo python3 -I -B infra/c30/c30.py satisfaction --unit-code CODIGO
 
 Desabilitar `gaucha-c30.timer`, parar o projeto `gaucha-c30` sem remover volumes, restaurar o Caddyfile anterior e executar `sudo systemctl enable --now gaucha-staging.service`. Dados criados na instalação nova não retornam à anterior.
 
+## Rede
+
+A composição não depende do firewall do host: publica somente o gateway, em `127.0.0.1`; o banco não é publicado e as redes do SAT-05 são internas e isoladas. Um firewall como o UFW não filtraria portas publicadas pelo Docker. O acesso público continua apenas pelo Cloudflare Tunnel até o Caddy. A exposição dos demais serviços do host não muda e é avaliação separada.
+
+## Antes do primeiro lote real
+
+1. **Senha do administrador** guardada no gerenciador de senhas do mantenedor. A redefinição pela interface recusa a própria conta e contas administrativas, e não há e-mail de recuperação: um segundo administrador não resolve.
+2. **Recuperação emergencial**, a implementar com aprovação: comando local de root que confirma o alvo como administrador ativo, grava a senha digitada no terminal pela API administrativa do Auth, o que encerra as sessões, e registra auditoria; com ensaio.
+3. **Backup restaurável**: configurar o destino fora do host, capturar uma vez e **provar a importação** num ambiente descartável. A ferramenta verifica o pacote, mas a importação no banco e no Storage nunca foi ensaiada.
+
 ## Backup
 
-A ferramenta do [plano operacional](C30_BACKUP_OPERATIONAL_PLAN.md) reconhece a composição com `"profile": "gaucha-c30"` em `target.json`, com as imagens de `db` e dos oito serviços interrompidos. O perfil pressupõe a composição completa, com o consumidor já provisionado. `recovery.age` e `structure` precisam abranger `/etc/gaucha-gestao/c30` e `db-config`. **Instalar, agendar, capturar e restaurar são gates separados; nenhum foi executado.** A recuperação integral com Identity segue sem prova.
+A ferramenta do [plano operacional](C30_BACKUP_OPERATIONAL_PLAN.md) reconhece a composição com `"profile": "gaucha-c30"` em `target.json`, com as imagens de `db` e dos oito serviços interrompidos, e exige `/home` montado. O perfil pressupõe a composição completa, com o consumidor já provisionado. `recovery.age` e `structure` precisam abranger `/etc/gaucha-gestao/c30` e `db-config`. **Instalar, agendar, capturar e restaurar são gates separados; nenhum foi executado.** A recuperação integral com Identity segue sem prova.
 
 ## Fora do alcance desta preparação
 
@@ -119,13 +129,12 @@ Cria projeto, porta, rede `172.31.247.0/27`, diretórios e segredos próprios, u
 C30_REHEARSAL=descartavel python3 -B infra/c30/rehearse.py
 ```
 
-Cobre instalação limpa, repetição recusada, instância divergente, travas de DEV e CI, Identity, origem estranha, rotas brutas, upload e processamento, negativas de sessão, unidade e HBA, limites do worker, reconhecimento pelo backup, partida após parada total, dados ausentes, journal de captura e revogação.
+Cobre instalação limpa, repetição recusada, instância divergente, travas de DEV e CI, Identity, origem estranha, rotas brutas, acesso sem `apikey`, upload e processamento, negativas de sessão, unidade e HBA, limites do worker, reconhecimento pelo backup, partida após parada total, dados ausentes, journal de captura e revogação.
 
 **Não cobre:** reinicialização física, `systemd`, Caddy, Cloudflare, navegador, hardware da C30, carga, `mountpoint` real e captura ou restauração de backup.
 
 ## Decisões pendentes antes do GO
 
-1. Adequar o [ADR-008](../decisions/ADR-008-production-host-thinkstation-c30.md), que fixa o perfil mínimo do ADR-006, aos serviços acrescentados.
-2. Qual unidade o worker atende, e como tratar as demais.
-3. Aceitar ou não o gateway sem `key-auth`.
-4. Revisão de segurança aplicável, recuperação emergencial do administrador e recuperação integral ([D01](../planning/DECISION_REGISTER.md)).
+1. Aprovar o [ADR-009 proposto](../decisions/ADR-009-c30-servicos-adicionais.md), com os serviços adicionais, o SSD, o convívio com o ERP e o gateway sem `key-auth`.
+2. Aprovar o [consumidor compartilhado](../modules/satisfaction/SAT05_CONSUMIDOR_COMPARTILHADO.md) para várias unidades.
+3. Revisão de segurança aplicável, recuperação emergencial do administrador e recuperação integral ([D01](../planning/DECISION_REGISTER.md)).
