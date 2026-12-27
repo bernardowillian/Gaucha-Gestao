@@ -723,6 +723,8 @@ try {
   await expect(sat06("units"), 401, 403, 404);
 
   phase = "SAT-M01 · jornada sintética do Modelo 02";
+  // O trecho anterior deixa a unidade A inativa, e uma unidade inativa não recebe concessões.
+  sql(`update core.units set active=true where id='${unitA}';`);
   const m02 = await actor("m02-manager", { role: manager, unit: unitB });
   const m02Viewer = await actor("m02-viewer", { role: viewer, unit: unitB });
   const m02Other = await actor("m02-other", { role: manager, unit: unitA });
