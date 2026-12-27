@@ -798,3 +798,70 @@ Realizada pelo mantenedor no localhost, sobre o SHA `4ef567d22ee2a011fee1b168186
 **Ressalva do H7.** O mantenedor aceitou a consulta dos recibos no lugar da prévia, embora os ZIPs originais existam, para não habilitar o login do importador no DEV. A repetição de prévia, reserva e publicação após a migration foi executada somente no ensaio descartável da CI.
 
 **Não executado.** Prova de campo com impressão e digitalização reais, medição na C30 e revisão independente. A PR 2 não foi iniciada e o Modelo 02 permanece indisponível. **PROD NO-GO.**
+
+## SAT-M01 — PR 2
+
+Conclusão funcional dos dois modelos, sobre `047e8f3` (PR #170 integrada, CI pós-merge 11/11). Sem mudança no leitor OMR, na regra `best_marked_option_v1` (D1 e D2 mantidas) ou no importador SAT-07. Somente dados sintéticos. Sem revisão independente. **PROD NO-GO.**
+
+| Cobertura | Onde |
+| --- | --- |
+| Catálogos iguais aos do leitor, nomenclaturas, ponderação por votos válidos e ausência de votos válidos | `tests/satisfaction-models.test.tsx` |
+| Envio do modelo, catálogo por modelo, pesquisa vazia e recorte misto na ponte do frontend; painel misto; seletor bloqueado | `tests/satisfaction-models.test.tsx` |
+| Criação, troca enquanto vazia, bloqueio, manual, revisão, comentário, consolidado misto, Viewer e outra unidade, por Auth e RPC | `tests/integration/sat04.mjs` (CI) |
+| Habilitação, indisponibilidade como correção adiante, catálogo exato, recuperação de página retida com o catálogo do modelo | `tests/integration/sat05-ledger.sql` (CI) |
+| Recibos SAT-07 anteriores à SAT-M01 com a habilitação aplicada | `infra/local/rehearse-sat07-migration.py` (CI) |
+
+As matrizes de calibração da PR 1 e a prova de capacidade da SAT-09 não foram repetidas. A integração e o navegador são executados somente na CI descartável; o resultado por SHA fica registrado na PR.
+
+**Folha do modelo errado.** Nas amostras desta PR, a folha do Modelo 01 numa pesquisa do Modelo 02 é retida com `model02_grid`; a do Modelo 02 numa pesquisa do Modelo 01 foi retida com `rows` na homologação da PR 1. Nos dois casos nenhum voto é publicado. O motivo `incompatible_model` não é garantido.
+
+### Habilitação no DEV, somente após GO
+
+O frontend desta branch funciona no Modelo 01 sem a migration; escolher o Modelo 02 é recusado até ela ser aplicada. Os workers não mudam e não precisam ser reconstruídos.
+
+1. Conferir o checkout no SHA da PR e o ledger com 96 migrations.
+2. Gravar cópia do banco com `pg_dump -Fc` em pasta privada, fora do repositório.
+3. Aplicar somente `20261227120000`, com a entrada no ledger na mesma transação (`migration_batch` de [`local-dev.py`](../../../infra/local/local-dev.py), enviado ao `psql -v ON_ERROR_STOP=1` do contêiner do banco).
+4. Conferir 97 migrations e `modelo_02` disponível.
+5. Recarregar o frontend em `http://localhost:5173`.
+
+### Roteiro de homologação da PR 2
+
+Somente dados sintéticos. Use uma unidade e uma referência (mês) sem pesquisas, para o consolidado ter só os dados do roteiro. PDFs em `tmp/satm01-homologacao/`, não versionados.
+
+| # | Passo | Esperado |
+| --- | --- | --- |
+| H1 | Abrir pesquisas existentes e seus resultados | Identificadas como Modelo 01; totais e nomes das opções como antes |
+| H2 | Criar a pesquisa A sem mudar o modelo e a pesquisa B escolhendo o Modelo 02; trocar B para o 01 e voltar ao 02 | Modelo exibido na lista e no cabeçalho; troca aceita enquanto vazia |
+| H3 | Importar em B `H3-modelo02-preenchida.pdf` | Aviso do formulário esperado; 10 votos, 2 em cada opção; satisfação 40,0%; comentário pendente com recorte |
+| H4 | Editar B | Seletor de modelo bloqueado, com a explicação |
+| H5 | Importar em B `H5-folha-modelo01-na-pesquisa-02.pdf` | Página retida com o aviso da grade do Modelo 02; totais de B inalterados |
+| H6 | Recuperar a página retida, revisar um voto da folha do H3, transcrever o comentário e desfazer a recuperação | 10 critérios e opções Ótimo a Péssimo; histórico com os mesmos nomes; desfazer devolve a pendência |
+| H7 | Em A, lançar um formulário manual com 8 "Muito satisfeito" | 8 critérios; A com 100% |
+| H8 | Abrir o consolidado da unidade e referência | 18 votos válidos; satisfação 66,7% (12 de 18, e não a média de 70%); nomes combinados no geral; critérios separados, 8 e 10 |
+
+Os valores do H8 valem com H5 e H6 sem alterar os totais: a recuperação desfeita não conta e o voto revisado no H6 deve voltar ao valor original antes do H8.
+
+### Habilitação no DEV pessoal em 27/12/2026
+
+Com GO específico do mantenedor, sobre o SHA `1e9f8075c14be726ffdfcdce9c914f6ebc7a1f51`, somente a migration `20261227120000`. Antes: 96 migrations e nenhum job, operação ou tentativa ativos. A cópia privada do banco foi restaurada num contêiner sem rede, já removido: 0 erros, 48 tabelas, ledger e recibos iguais. Depois: 97 migrations, `modelo_02` disponível, 48 tabelas, totais de 20 pesquisas e 3 recibos SAT-07 sem alteração. Workers não reconstruídos, em execução e com o código do checkout; o logging deles não permite leitura. A leitura real do Modelo 02 foi conferida no H3.
+
+### Homologação humana da PR 2 em 27/12/2026
+
+Realizada pelo mantenedor no localhost, sobre o mesmo SHA, somente com dados sintéticos, um passo por vez. Não constitui review formal `APPROVED`, não autoriza merge nem deploy.
+
+| # | Resultado | Observado |
+| --- | --- | --- |
+| H1 | Aprovado | Declarado pelo mantenedor |
+| H2 | Aprovado | Banco: pesquisa do Modelo 02 criada, trocada para o 01 e de volta ao 02 enquanto vazia |
+| H3 | Aprovado | Banco: 10 votos válidos, 2 em cada opção, comentário detectado |
+| H4 | Aprovado | Declarado pelo mantenedor |
+| H5 | Aprovado | Banco: folha do Modelo 01 retida com `model02_grid`, sem voto |
+| H6 | **Parcial** | Recuperação com 10 critérios, nova decisão, marcas múltiplas e desfazer; histórico com os nomes do Modelo 02. A aba de revisão de votos não foi exercitada e o comentário não foi transcrito |
+| H7 | **Não executado** | Nenhum formulário manual em H-M01 |
+| H8 | **Não executado** | Consolidado misto não conferido na tela |
+
+**Encerramento.** O mantenedor determinou considerar o restante pronto e encerrar a homologação (27/12/2026). Risco residual aceito: cadastro manual, revisão de votos, transcrição de comentário e consolidado misto da PR 2 não passaram por conferência humana. Manual, revisão, comentário e dados do consolidado misto têm testes por Auth e RPC na CI; o painel misto tem teste de componente; nenhum deles substitui a jornada na tela.
+
+As pesquisas H-M01 e H-M02 do roteiro, inclusive as vazias criadas na unidade sem consumidor, permanecem no DEV pessoal. Sem prova de campo, medição na C30 ou revisão independente. **PROD NO-GO.**
+

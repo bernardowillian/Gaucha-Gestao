@@ -5,6 +5,7 @@ import { Notice } from "../../shared/ui";
 import { isUuid, listUnits, rpc, SAT_READ, SAT_ROOT, type Batch, type Research, type Unit } from "./api";
 import { Digitization } from "./Digitization";
 import { accessKey } from "./model";
+import { ScaleContext } from "./votes";
 import { Overview } from "./Overview";
 import { Manual, FormReview, PageReview, Review } from "./Review";
 import { ResearchHome, Researches } from "./Researches";
@@ -74,6 +75,7 @@ function ResearchWorkspace({ research, unit, reload }: { research: Research; uni
       { to: root+"/audit", text: "Conferência por página" },
     ]}/>
     {!unit.active && <Notice tone="warning">Unidade inativa. Os registros históricos continuam disponíveis para consulta.</Notice>}
+    <ScaleContext.Provider value={research.form_model ?? "modelo_01"}>
     <Routes>
       <Route index element={panel}/>
       <Route path="digitization" element={<Result query={batches} label="Carregando lotes…">{rows =>
@@ -92,6 +94,7 @@ function ResearchWorkspace({ research, unit, reload }: { research: Research; uni
       <Route path="pages/:document/:page" element={<PageRoute research={research} enabled={enabled}/>}/>
       <Route path="*" element={<Missing to={root}/>}/>
     </Routes>
+    </ScaleContext.Provider>
   </>;
 }
 

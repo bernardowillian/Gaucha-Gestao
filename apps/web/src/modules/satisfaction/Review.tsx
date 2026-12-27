@@ -7,10 +7,10 @@ import { Badge, Confirm, Drawer, EmptyState, Notice, Table } from "../../shared/
 import { errorText, focusEvidence, isUuid, rpc, SAT_ROOT, SatisfactionError, type Answer, type Batch, type Event,
   type FormDetail, type Page, type Research } from "./api";
 import { formatTimestamp } from "./format";
-import { indicatorLabel, indicators, stateLabel, voteLabel } from "./model";
+import { indicatorLabel, indicatorsFor, modelDescription, reasonLabel, stateLabel } from "./model";
 import { History, Missing, OperationError, PageButtons, Result, useData, useOperation } from "./shared";
 import { VoteFace } from "./VoteFace";
-import { options, voteColors } from "./votes";
+import { useVoteName, useVoteOptions, voteColors, voteOptions } from "./votes";
 
 const researchPath = (id: string) => `${SAT_ROOT}/researches/${id}`;
 function links(research: string, page: Page) {
@@ -194,6 +194,7 @@ function FileList({ research, document, page, focus }: Parameters<typeof PageFil
 
 function VoteSelect({ name, initial, states = ["blank"], label }: { name: string; initial?: string; states?: string[]; label: string }) {
   const [value, setValue] = useState(initial ?? "");
+  const options = useVoteOptions();
   return <div className="sat-choice"><label>{label}<select name={name} value={value} onChange={e => setValue(e.target.value)} required>
     <option value="" disabled>Selecione</option>
     {options.map(([code, text]) => <option key={code} value={code}>{text}</option>)}
@@ -202,7 +203,8 @@ function VoteSelect({ name, initial, states = ["blank"], label }: { name: string
 }
 
 function vote(value: string) {
-  const option = options.find(([code]) => code === value)?.[0];
+  // Só o código interessa aqui; a nomenclatura não muda o voto.
+  const option = voteOptions().find(([code]) => code === value)?.[0];
   return { state: option ? "valid" : value, option: option ?? null };
 }
 
@@ -254,9 +256,11 @@ export function Manual({ research }: { research: Research }) {
   const navigate = useNavigate();
   const root = researchPath(research.id);
   const scope = { unit_id: research.unit_id };
+  const options = useVoteOptions();
+  const indicators = indicatorsFor(research.form_model);
   if (research.closed_at || !can("satisfaction.form.create", scope)) return <Missing to={root}/>;
   return <section className="card sat-section">
-    <h2>Cadastro manual</h2><p>Registre um formulário por vez. Mantenha em branco os indicadores sem resposta.</p>
+    <h2>Cadastro manual</h2><p>{modelDescription(research.form_model)}. Registre um formulário por vez. Mantenha em branco os indicadores sem resposta.</p>
     <form onSubmit={event => {
       event.preventDefault();
       const draft = new FormData(event.currentTarget);
@@ -296,6 +300,7 @@ function VersionHistory({ load }: { load: (cursor: number, signal: AbortSignal) 
 
 export function FormReview({ form, research, reloaded, advance, focus }: { advance?: () => void; focus?: string; form: FormDetail; research: Research; reloaded: () => void }) {
   const { can } = useAuth();
+  const voteLabel = useVoteName();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [editing, setEditing] = useState<string | undefined>(focus || undefined);
@@ -420,6 +425,8 @@ export function PageReview({ research, page, enabled, reloaded, advance }: { adv
   research: Research; page: Page; enabled: boolean; reloaded: () => void;
 }) {
   const { can } = useAuth();
+  const voteLabel = useVoteName();
+  const indicators = indicatorsFor(research.form_model);
   const navigate = useNavigate();
   const [action, setAction] = useState<keyof typeof pageActions>();
   const [current, setCurrent] = useState(page);
@@ -469,7 +476,7 @@ export function PageReview({ research, page, enabled, reloaded, advance }: { adv
       <h2>{page.original_name} · página {page.page_number}</h2>
       <div className="actions">
         <Badge>{stateLabel(page.disposition ?? page.recovery_state ?? page.status)}</Badge>
-        {page.reason_code && <span>{page.reason_code}</span>}
+        {page.reason_code && <span>{reasonLabel(page.reason_code)}</span>}
         {page.form_id && <Link to={`${root}/forms/${page.form_id}`}>Conferir formulário</Link>}
       </div>
       {allowed && <div className="actions">

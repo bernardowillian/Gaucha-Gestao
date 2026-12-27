@@ -1,9 +1,11 @@
 import type { Summary } from './notifications'
+import type { FormModel } from '../model'
 
 export type Campaign = {
   version: number; id: string; name: string; unit: string; unit_id: string; unit_active: boolean
   reference_date: string; status: 'open' | 'closed'; created_at: string | null
   experimental?: boolean
+  form_model?: FormModel
   updated_at: string; closed_at: string | null; migrated_at: string | null
 }
 export type CampaignSummary = Campaign & Summary & {

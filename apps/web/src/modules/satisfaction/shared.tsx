@@ -4,7 +4,8 @@ import { useAuth } from "../../core/auth/AuthProvider";
 import { EmptyState, LoadingState, Notice, Table } from "../../shared/ui";
 import { errorText, SatisfactionError, type Event } from "./api";
 import { formatTimestamp } from "./format";
-import { indicatorLabel, stateLabel, voteLabel } from "./model";
+import { indicatorLabel, stateLabel } from "./model";
+import { useVoteName } from "./votes";
 
 type LoadResult<T> = { key: string; data?: T; error?: unknown };
 export function useData<T>(key: string, load: (signal: AbortSignal) => Promise<T>, poll = 0) {
@@ -81,6 +82,7 @@ export function PageButtons({ previous, next }: { previous?: () => void; next?: 
 }
 
 export function History({ events }: { events: Event[] }) {
+  const voteLabel = useVoteName();
   if (!events.length) return <p className="muted">Nenhum evento registrado.</p>;
   return <Table headers={["Data", "Decisão", "Autoria"]}>
     {events.map(event => <tr key={event.id ?? `${event.indicator ?? ""}:${event.version}`}>

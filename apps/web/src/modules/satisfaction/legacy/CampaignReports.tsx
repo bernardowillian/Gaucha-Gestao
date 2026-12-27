@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { ChartPie, Download, FileSpreadsheet, FileText } from 'lucide-react'
 import { type CommentImages, type DashboardData, downloadCampaignReport, errorMessage, request } from './api'
 import { type Campaign, campaignStatus } from './campaign'
+import { modelDescription } from '../model'
 import { formatNumber, periodLabel } from './format'
 import { ErrorState, useResource } from './ui'
 
@@ -53,6 +54,7 @@ export function CampaignReports({ campaign }: { campaign: Campaign }) {
     ['Pesquisa', campaign.name],
     ['Período de referência', periodLabel(campaign.reference_date)],
     ['Situação', campaignStatus[campaign.status]],
+    ['Modelo do formulário', modelDescription(campaign.form_model)],
     ['Formulários', formatNumber(data.surveys)],
     ['Votos válidos', formatNumber(data.valid)],
     ['Pendências de votos', data.pending ? formatNumber(data.pending) : 'Nenhuma'],

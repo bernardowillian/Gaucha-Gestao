@@ -163,8 +163,8 @@ def verify(project, apply_rest):
                 mutate(revert)
                 assert importer.call("preview", **request) == {"receipt": receipt}
 
-        # Modelo 02: indisponível para uso e para a importação histórica.
-        assert sql(project, "select available from satisfaction.form_models where code='modelo_02'") == "f"
+        # Modelo 02: habilitado para pesquisas novas, continua fora da importação histórica.
+        assert sql(project, "select available from satisfaction.form_models where code='modelo_02'") == "t"
         response = http(
             "/rest/v1/rpc/sat04_save_research",
             method="POST",
@@ -176,7 +176,7 @@ def verify(project, apply_rest):
                 "p_model": "modelo_02",
             },
         )
-        assert response[0] == 400, response[0]
+        assert response[0] == 200, response[0]
 
         def other_catalog(rows):
             rows["survey_indicators"][0].update(code="m02_variedade", label="Variedade do cardápio")
@@ -227,8 +227,8 @@ def verify(project, apply_rest):
         )
         print(
             "PASS SAT-M01 histórico: v1/v2 anteriores à migration com hashes e recibos iguais,"
-            " prévia, reserva e publicação idempotentes, divergências detectadas e"
-            f" Modelo 02 recusado ({refusal})."
+            " prévia, reserva e publicação idempotentes, divergências detectadas,"
+            f" Modelo 02 habilitado e recusado no histórico ({refusal})."
         )
 
 

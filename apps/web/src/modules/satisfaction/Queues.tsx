@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../../core/auth/AuthProvider";
 import { rpc, type Batch, type FormDetail, type Page, type Research } from "./api";
 import { formatTimestamp } from "./format";
-import { indicatorLabel, indicators, stateLabel } from "./model";
+import { indicatorLabel, indicatorsFor, stateLabel } from "./model";
 import { FinalizeBatch, FormReview, PageReview } from "./Review";
 import { PageButtons, Result, useData } from "./shared";
 
@@ -101,7 +101,7 @@ export function Queue({research,batches,area}: Scope & {area:"manual"|"comments"
         <option value="">Todos</option>{Array.from(new Set(query.data?.list.flatMap(f => f.answer_readings.map(r => r.reason_code)))).map(reason => reason && <option key={reason}>{reason}</option>)}
       </select></label>}
       {!comments && <label>Indicador<select value={get("indicator")} onChange={e => change("indicator",e.target.value)}><option value="">Todos</option>
-        {indicators.map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>}
+        {indicatorsFor(research.form_model).map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>}
     </div>}
     <Result query={query} label="Carregando fila…">{({list,next}) => {
       const match = (s: string | null) => get("state") === "all" || s === (get("state") || "pending");

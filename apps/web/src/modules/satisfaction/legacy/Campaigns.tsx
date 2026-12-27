@@ -1,4 +1,6 @@
 import { useAuth } from '../../../core/auth/AuthProvider'
+import { formModels, modelDescription, modelName, type FormModel } from '../model'
+import { ScaleContext } from '../votes'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, ClipboardList, Trash2 } from 'lucide-react'
 import { batchLabel, batchStatus, errorMessage, request, RequestError, type BatchHeader, type Unit } from './api'
@@ -29,6 +31,12 @@ export function CampaignForm({ campaign, unit, onSaved, onCancel }: {
 }) {
   const [reference, setReference] = useState(campaign?.reference_date.slice(0, 7) ?? currentCompetence())
   const [name, setName] = useState(campaign?.name ?? '')
+  const [model, setModel] = useState<FormModel>(campaign?.form_model ?? 'modelo_01')
+  const loadContent = useCallback((signal: AbortSignal) => campaign
+    ? request<{ empty: boolean }>(`/campaigns/${campaign.id}/content`, { signal })
+    : Promise.resolve({ empty: true }), [campaign?.id])
+  const content = useResource(String(campaign?.id), loadContent)
+  const locked = !content.data?.empty
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function save(event: FormEvent) {
@@ -37,7 +45,9 @@ export function CampaignForm({ campaign, unit, onSaved, onCancel }: {
     setBusy(true)
     setError('')
     try {
-      const fields = { name: name.trim() || suggestedName(reference), reference_date: reference }
+      const fields = { name: name.trim() || suggestedName(reference), reference_date: reference,
+        // Só envia o modelo quando há escolha a gravar; o banco decide se a troca cabe.
+        ...(model !== campaign?.form_model ? { form_model: model } : {}) }
       onSaved(await request<Campaign>(campaign ? `/campaigns/${campaign.id}` : '/campaigns', {
         method: campaign ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -54,6 +64,12 @@ export function CampaignForm({ campaign, unit, onSaved, onCancel }: {
       <CompetenceSelect label="Referência" value={reference} onChange={setReference} required />
       <label>Nome da pesquisa<input maxLength={120} value={name || (!campaign ? suggestedName(reference) : '')}
         onChange={event => setName(event.target.value)} required={!!campaign} /></label>
+      <label>Modelo do formulário<select value={model} disabled={locked}
+        onChange={event => setModel(event.target.value as FormModel)}>
+        {formModels.map(value => <option key={value} value={value}>{modelDescription(value)}</option>)}
+      </select>
+        {campaign && content.data && !content.data.empty && <small>O modelo não pode mudar: a pesquisa já tem formulários ou lotes.</small>}
+      </label>
     </fieldset>
     {error && <ErrorState message={error} />}
     <div className="form-actions">
@@ -104,7 +120,7 @@ export function CampaignCards({ items, history }: { items: CampaignSummary[]; hi
       {items.map(item => <article className="panel campaign-card" key={item.id}>
         <header className="panel-heading">
           <div><h2><a href={campaignHref(item.id, 'visao-geral', context)}>{item.name}</a></h2>
-            <p>{periodLabel(item.reference_date)}</p></div>
+            <p>{periodLabel(item.reference_date)} · {modelName(item.form_model)}</p></div>
           <span className={`status-pill status-${item.status === 'open' ? 'queued' : 'completed'}`}>{campaignStatus[item.status]}</span>
         </header>
         {!item.unit_active && <p className="notice notice-demo">Unidade inativa</p>}
@@ -218,7 +234,7 @@ export function CampaignWorkspace({ id, tab, params, onDeleted }: {
     <a className="campaign-back" href={withQuery(unitHref(campaign.unit_id, 'pesquisas'),
       new URLSearchParams(params.get('historico') ?? ''))}><ArrowLeft size={16} aria-hidden="true" /> Histórico da unidade</a>
     <section className="panel campaign-header" aria-label="Dados da pesquisa">
-      <PageHeading title={campaign.name} description={`${campaign.unit} · ${periodLabel(campaign.reference_date)} · ${campaignStatus[campaign.status]}`}
+      <PageHeading title={campaign.name} description={`${campaign.unit} · ${periodLabel(campaign.reference_date)} · ${campaignStatus[campaign.status]} · ${modelName(campaign.form_model)}`}
         actions={<>
           {can('satisfaction.research.manage', { unit_id: campaign.unit_id }) && <>
             <button type="button" className="button button-secondary" disabled={busy} onClick={() => setEdit(!edit)}>Editar pesquisa</button>
@@ -260,6 +276,7 @@ export function CampaignWorkspace({ id, tab, params, onDeleted }: {
         </a>
       })}
     </nav>
+    <ScaleContext.Provider value={campaign.form_model ?? 'modelo_01'}>
     {activeTab === 'visao-geral' && <>
       {batch !== 'manual' && !!count?.recovery && <p className="notice">
         <a href={recoveryHref(id, batch)}>Páginas aguardando recuperação{batch ? ' neste lote' : ` · ${count.recovery}`}</a>
@@ -276,6 +293,7 @@ export function CampaignWorkspace({ id, tab, params, onDeleted }: {
     {activeTab === 'conferencia' && <PageAudit key={String(params)} campaign={id} params={params} />}
     {activeTab === 'relatorios' && <CampaignReports campaign={campaign} />}
     {!activeTab && <ErrorState message="Aba da pesquisa não encontrada." />}
+    </ScaleContext.Provider>
   </>
 }
 

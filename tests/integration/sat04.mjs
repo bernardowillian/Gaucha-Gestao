@@ -20,6 +20,8 @@ const month = "2384-03-01";
 const nextMonth = "2384-04-01";
 const inScope = `select id from satisfaction.researches where unit_id in (${unitList})`;
 const codes = ["pratos_dia", "apresentacao", "temperatura", "cheiro", "sabor", "higiene_alimentos", "atendimento", "higiene_utensilios"];
+const codes02 = ["m02_variedade", "m02_pontualidade", "m02_integridade", "m02_apresentacao", "m02_temperatura",
+  "m02_sabor_aroma", "m02_higiene_alimentos", "m02_apresentacao_equipe", "m02_cordialidade", "m02_higiene_utensilios"];
 const sql = (input) => docker(sqlArgs, input).trim();
 let phase = "destino";
 let started = false;
@@ -719,6 +721,68 @@ try {
   console.log("PASS SAT-06-R04: paridade por pesquisa, mutações, paginação, escopos e revogação.");
   await expect(sat06("units", sat06Manager), 401, 403);
   await expect(sat06("units"), 401, 403, 404);
+
+  phase = "SAT-M01 · jornada sintética do Modelo 02";
+  // O trecho anterior deixa a unidade A inativa, e uma unidade inativa não recebe concessões.
+  sql(`update core.units set active=true where id='${unitA}';`);
+  const m02 = await actor("m02-manager", { role: manager, unit: unitB });
+  const m02Viewer = await actor("m02-viewer", { role: viewer, unit: unitB });
+  const m02Other = await actor("m02-other", { role: manager, unit: unitA });
+  const july = "2384-07-01";
+  const draft = { p_unit: unitB, p_name: "Modelo 02 sintético", p_competence: july, p_model: "modelo_02" };
+  await expect(rpc("save_research", m02Other, draft), 403);
+  await expect(rpc("save_research", m02Viewer, draft), 403);
+  await expect(rpc("save_research", m02, { ...draft, p_model: "modelo_99" }), 400);
+  const second02 = await expect(rpc("save_research", m02, draft), 200);
+  const model = async (id) => (await expect(rpc("researches", m02Viewer, { p_research: id }), 200))[0];
+  assert.equal((await model(second02)).form_model, "modelo_02");
+  // Enquanto vazia, a pesquisa pode trocar de modelo nos dois sentidos.
+  for (const next of ["modelo_01", "modelo_02"]) {
+    const { version } = await model(second02);
+    await expect(rpc("save_research", m02, {
+      p_research: second02, p_version: version, p_name: draft.p_name, p_competence: july, p_model: next,
+    }), 200);
+    assert.equal((await model(second02)).form_model, next);
+  }
+  await expect(manual(m02, second02, { [codes[0]]: "satisfeito" }), 400);
+  await expect(manual(m02Other, second02), 403);
+  const form02 = await expect(manual(m02, second02, {
+    m02_variedade: "muito_satisfeito", m02_pontualidade: "insatisfeito",
+  }, "Comentário sintético 02"), 200);
+  const locked = await model(second02);
+  await expect(rpc("save_research", m02, {
+    p_research: second02, p_version: locked.version, p_name: draft.p_name, p_competence: july, p_model: "modelo_01",
+  }), 409);
+  assert.equal((await model(second02)).form_model, "modelo_02");
+  let detail02 = await expect(rpc("form", m02Viewer, { p_form: form02 }), 200);
+  assert.deepEqual(detail02.answers.map(({ indicator }) => indicator).sort(), [...codes02].sort());
+  const review02 = { p_form: form02, p_indicator: "m02_temperatura", p_version: 1, p_state: "valid", p_option: "razoavel" };
+  await expect(rpc("review_answer", m02Viewer, review02), 403);
+  await expect(rpc("review_answer", m02Other, review02), 403);
+  await expect(rpc("review_answer", m02, { ...review02, p_indicator: codes[0] }), 400);
+  await expect(rpc("review_answer", m02, review02), 200);
+  await expect(comment(m02, form02, 1, "transcribed", "Comentário sintético 02 revisado"), 200);
+  detail02 = await expect(rpc("form", m02Viewer, { p_form: form02 }), 200);
+  assert.equal(detail02.body, "Comentário sintético 02 revisado");
+  assert.equal(await expect(rpc("form", m02Other, { p_form: form02 }), 200), null);
+  const first01 = await expect(rpc("save_research", m02, {
+    p_unit: unitB, p_name: "Modelo 01 sintético", p_competence: july,
+  }), 200);
+  assert.equal((await model(first01)).form_model, "modelo_01");
+  await expect(manual(m02, first01, { pratos_dia: "satisfeito" }), 200);
+  const valid = (data) => data.groups.filter((g) => g.state === "valid");
+  const only02 = await expect(rpc("dashboard", m02Viewer, { p_research: second02 }), 200);
+  assert.ok(only02.groups.every((g) => codes02.includes(g.indicator)));
+  assert.equal(valid(only02).reduce((sum, g) => sum + g.total, 0), 3);
+  const mixed02 = await expect(rpc("dashboard", m02Viewer, { p_unit: unitB, p_competence: july }), 200);
+  assert.deepEqual([mixed02.researches, mixed02.forms], [2, 2]);
+  assert.equal(valid(mixed02).reduce((sum, g) => sum + g.total, 0), 4);
+  assert.equal(valid(mixed02).filter((g) => ["muito_satisfeito", "satisfeito"].includes(g.option))
+    .reduce((sum, g) => sum + g.total, 0), 2);
+  assert.equal((await expect(rpc("dashboard", m02Other, { p_research: second02 }), 200)).forms, 0);
+  const overview02 = await expect(sat06("overview", m02Viewer, { p_competence: july }), 200);
+  assert.deepEqual(overview02.map((r) => r.form_model).sort(), ["modelo_01", "modelo_02"]);
+  console.log("PASS SAT-M01: Modelo 02 habilitado, troca só com a pesquisa vazia, manual, revisão, comentário, consolidado misto e isolamento.");
   console.log("PASS SAT-06: ACLs, Manager, Viewer, administrador global sem Manager, setor, duas unidades, histórico inativo, revogação e logout.");
   console.log("PASS SAT-04 R01: autoria manual, revisão de outro titular, perfil inativo e lote esvaziado.");
   console.log("PASS SAT-04: Auth, escopos, privilégios, integridade, autoria, concorrência e publicação.");

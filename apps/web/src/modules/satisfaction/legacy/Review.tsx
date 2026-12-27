@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ClipboardCheck } from 'lucide-react'
-import { batchLabel, errorMessage, options, request, type BatchHeader } from './api'
+import { batchLabel, errorMessage, request, type BatchHeader } from './api'
+import { useVoteName } from '../votes'
 import { campaignHref } from './campaign'
 import { formatNumber, periodLabel } from './format'
 import { PrivateCrop } from './PrivateMedia'
@@ -18,7 +19,6 @@ type Item = {
 type ReviewPage = { items: Item[]; more: boolean; totals: Record<'pending' | 'reviewed' | 'multiple', number> }
 const pageSize = 30
 const voteKey = (item: Item) => `${item.survey_id}/${item.indicator}`
-export const optionLabel = (code: string | null) => options.find(([value]) => value === code)?.[1]
 export const voteStates: Record<string, string> = {
   valid: 'Validado', blank: 'Em branco', pending: 'Pendente', invalid: 'Inválido', excluded: 'Desconsiderado',
 }
@@ -32,11 +32,12 @@ type History = {
   readings: { id: string; algorithm_version: string; automatic_state: string; automatic_option: string | null
     reason: string; has_evidence: boolean }[]
 }
-function decisionLabel(state: string, option: string | null) {
-  return option ? `${voteStates[state]} · ${optionLabel(option)}` : voteStates[state]
+function decisionLabel(state: string, option: string | null | undefined) {
+  return option ? `${voteStates[state]} · ${option}` : voteStates[state]
 }
 
 function OccurrenceHistory({ route }: { route: string }) {
+  const optionLabel = useVoteName()
   const load = useCallback((signal: AbortSignal) => request<History>(`${route}/history`, { signal }), [route])
   const history = useResource(route, load)
   if (history.error) return <ErrorState message={history.error} retry={history.reload} />
@@ -44,10 +45,10 @@ function OccurrenceHistory({ route }: { route: string }) {
   const { decisions, readings } = history.data
   return <ul className="page-details">
     {decisions.map((item, index) => <li key={`decision-${index}`}>
-      {new Date(item.at).toLocaleString('pt-BR')} · {decisionLabel(item.previous_state, item.previous_option)} → {decisionLabel(item.state, item.option)}
+      {new Date(item.at).toLocaleString('pt-BR')} · {decisionLabel(item.previous_state, optionLabel(item.previous_option))} → {decisionLabel(item.state, optionLabel(item.option))}
     </li>)}
     {readings.map(item => <li key={item.id}>
-      {item.algorithm_version} · {decisionLabel(item.automatic_state, item.automatic_option)} · {item.reason}
+      {item.algorithm_version} · {decisionLabel(item.automatic_state, optionLabel(item.automatic_option))} · {item.reason}
       {item.has_evidence && <> · Recorte arquivado indisponível</>}
     </li>)}
     {decisions.length + readings.length === 0 && <li>Histórico vazio.</li>}
@@ -68,6 +69,7 @@ function Occurrence({ item, busy, setBusy, onSaved, onPrevious, onNext }: {
   onSaved: (state: string, advance: boolean) => void
   onPrevious?: () => void; onNext?: () => void
 }) {
+  const optionLabel = useVoteName()
   const [selected, setSelected] = useState('')
   const [action, setAction] = useState<DecisionAction>()
   const [error, setError] = useState('')
@@ -98,12 +100,12 @@ function Occurrence({ item, busy, setBusy, onSaved, onPrevious, onNext }: {
       <h2>{item.label}</h2>
       <p>{item.campaign} · {item.unit} · {periodLabel(item.competence)}</p>
       <p className="review-source"><FormIdentification id={item.survey_id} numbering={item.numbering} /> <a href={campaignHref(item.campaign_id, 'importar', new URLSearchParams({ lote: String(item.batch_id) }))}>{batchLabel({ number: item.batch_number, name: item.batch_name })}</a> · {item.file} · página {item.page}</p>
-    </div><strong className="status-pill" role="status">{decisionLabel(item.state, item.option)}</strong></header>
+    </div><strong className="status-pill" role="status">{decisionLabel(item.state, optionLabel(item.option))}</strong></header>
     <PrivateCrop id={item.survey_id} selector={item.indicator}
       alt={`Recorte da marcação em ${item.label}`} />
     <div className="review-reading">
-      <p><strong>Opções detectadas </strong>{item.detected ? item.detected.map(optionLabel).join(', ') || 'Nenhuma' : 'Leitura indisponível'}</p>
-      <p><strong>Marcações confirmadas </strong>{item.confirmed?.map(optionLabel).join(', ') || 'Sem confirmação'}</p>
+      <p><strong>Opções detectadas </strong>{item.detected ? item.detected.map(code => optionLabel(code)).join(', ') || 'Nenhuma' : 'Leitura indisponível'}</p>
+      <p><strong>Marcações confirmadas </strong>{item.confirmed?.map(code => optionLabel(code)).join(', ') || 'Sem confirmação'}</p>
       <p><strong>Sugestão automática </strong>{optionLabel(item.suggestion) ?? 'Sem sugestão'}</p>
       {item.rule && <p><strong>Regra aplicada </strong>{item.rule}</p>}
       <p>{item.reason} <small>· {item.version}</small></p>

@@ -4,7 +4,7 @@ import { useAuth } from "../../core/auth/AuthProvider";
 import { Badge, Confirm, EmptyState, Metric, Notice, Table } from "../../shared/ui";
 import { errorText, rpc, SAT_ROOT, SatisfactionError, type Batch, type Job, type Research } from "./api";
 import { formatNumber, formatTimestamp } from "./format";
-import { stateLabel } from "./model";
+import { modelDescription, stateLabel } from "./model";
 import { History, OperationError, PageButtons, Result, useData, useOperation } from "./shared";
 import { completeFiles, OpeningRejected, MAX_MULTIPART, MAX_PDF, multipart, upload, uploadMetadata, uploadIntent, type UploadIntent, type UploadOutcome } from "./upload";
 
@@ -226,6 +226,7 @@ export function Digitization({ research, batches, refreshed }: { research: Resea
       {enabled && !research.closed_at && can("satisfaction.document.ingest", { unit_id: research.unit_id }) &&
         <UploadPanel research={research} batches={batches} refreshed={reload}/>}
     </>}</Result>
+    <Notice>Formulário esperado: {modelDescription(research.form_model)}. Envie somente folhas deste modelo; as de outro são retidas sem publicar votos.</Notice>
     <section className="card sat-section">
       <h2>Lotes importados</h2>
       <div className="sat-grid">{batches.map(b => <article key={b.id} className="card sat-section">

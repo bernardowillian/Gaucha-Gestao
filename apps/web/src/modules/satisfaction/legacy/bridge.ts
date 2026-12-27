@@ -2,7 +2,7 @@ import { client } from '../../../core/client'
 import { removeDeletionObjects } from '../../../shared/storageDeletion'
 import type { CampaignSummary } from './campaign'
 import { listOverview, listResearches, listUnits, rpc, SatisfactionError, type Batch, type Research, type Unit } from '../api'
-import { indicators, summarize } from '../model'
+import { indicatorsFor, modelsIn, summarize, type FormModel } from '../model'
 import { MAX_MULTIPART, MAX_PDF } from '../upload'
 import { RequestError } from './api'
 import { records } from './records'
@@ -86,8 +86,8 @@ export async function dispatch(path: string, init?: RequestInit): Promise<unknow
   const [, area, id, action] = pathname.split('/')
   const method = init?.method ?? 'GET'
   const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
-  const catalog = indicators.map(([code, label]) => ({ code, label }))
-  if (pathname === '/surveys/catalog') return { indicators: catalog }
+  const catalog = (model?: FormModel) => indicatorsFor(model).map(([code, label]) => ({ code, label }))
+  if (pathname === '/surveys/catalog') return { indicators: catalog((q.get('model') ?? undefined) as FormModel | undefined) }
   if (pathname === '/import-settings') {
     const [runtime] = await rpc('sat06_runtime', { p_research: q.get('campaign_id') }, signal)
     return {
@@ -133,12 +133,17 @@ export async function dispatch(path: string, init?: RequestInit): Promise<unknow
       return
     }
   }
+  if (area === 'campaigns' && action === 'content' && method === 'GET') {
+    const [row] = await listOverview({ p_research: id }, signal)
+    return { empty: !!row && !row.forms && !row.batches }
+  }
   if (method !== 'GET') {
     if (area === 'units') throw new Error('Operação indisponível nesta tela. Use a Administração do Core para cadastrar ou editar unidades.')
     if (area === 'campaigns' && ((!id && method === 'POST') || (id && !action && method === 'PUT'))) {
       const key = await rpc('sat04_save_research', {
         p_name: body.name,
         p_competence: body.reference_date + '-01',
+        ...(body.form_model ? { p_model: body.form_model } : {}),
         ...(id ? { p_research: id, p_version: body.version } : { p_unit: body.unit_id }),
       })
       return dispatch('/campaigns/' + key)
@@ -163,7 +168,8 @@ export async function dispatch(path: string, init?: RequestInit): Promise<unknow
       const key = await rpc('sat04_create_manual', {
         p_research: body.campaign_id,
         p_comment: body.comment.trim() || null,
-        p_answers: Object.fromEntries(catalog.map(({ code }) => [code, body.answers[code] ?? null])),
+        // O banco completa em branco os indicadores do modelo que não vierem.
+        p_answers: body.answers,
       })
       return rpc('sat04_form', { p_form: key })
     }
@@ -231,6 +237,11 @@ export async function dispatch(path: string, init?: RequestInit): Promise<unknow
       },
       signal,
     )
+    // Sem respostas no recorte, a pesquisa aberta ainda mostra os critérios do seu modelo.
+    const fixed = !data.groups.length && scope.p_research
+      ? (await rpc('sat04_researches', { p_research: scope.p_research }, signal))[0]?.form_model
+      : undefined
+    const models = modelsIn(data.groups.map((g) => g.indicator), fixed)
     if (id === 'comments') {
       const items = await Promise.all(
         data.comments.map(async (row) => {
@@ -283,7 +294,8 @@ export async function dispatch(path: string, init?: RequestInit): Promise<unknow
       manual_surveys: data.manual,
       imported_surveys: data.imported,
       recovered_surveys: data.recovered,
-      indicators: catalog.map((i) => ({ ...i, ...summarize(data.groups.filter((g) => g.indicator === i.code)) })),
+      models,
+      indicators: models.flatMap(catalog).map((i) => ({ ...i, ...summarize(data.groups.filter((g) => g.indicator === i.code)) })),
     }
   }
   if (area === 'comments' && id) {

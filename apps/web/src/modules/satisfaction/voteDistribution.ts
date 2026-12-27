@@ -1,7 +1,7 @@
-import { options, voteColors, type Counts, type VoteCode } from './votes'
+import { voteColors, voteOptions, type Counts, type Scale, type VoteCode } from './votes'
 
-export function voteDistribution({ distribution, valid }: Pick<Counts, 'distribution' | 'valid'>) {
-  return options.map(([code, name]) => ({
+export function voteDistribution({ distribution, valid }: Pick<Counts, 'distribution' | 'valid'>, scale?: Scale) {
+  return voteOptions(scale).map(([code, name]) => ({
     code, name, value: distribution[code], color: voteColors[code],
     percent: valid ? distribution[code] * 100 / valid : null,
   }))

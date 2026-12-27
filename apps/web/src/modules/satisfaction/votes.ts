@@ -1,12 +1,35 @@
-export const options = [
-  ['muito_satisfeito', 'Muito satisfeito'],
-  ['satisfeito', 'Satisfeito'],
-  ['razoavel', 'Razoável'],
-  ['insatisfeito', 'Insatisfeito'],
-  ['muito_insatisfeito', 'Muito insatisfeito'],
-] as const
+import { createContext, useContext } from 'react'
+import type { FormModel } from './model'
 
-export type VoteCode = (typeof options)[number][0]
+const codes = ['muito_satisfeito', 'satisfeito', 'razoavel', 'insatisfeito', 'muito_insatisfeito'] as const
+
+export type VoteCode = (typeof codes)[number]
+export type Scale = FormModel | 'mixed'
+
+const agreement = ['Muito satisfeito', 'Satisfeito', 'Razoável', 'Insatisfeito', 'Muito insatisfeito']
+// Colunas impressas no Modelo 02.
+const quality = ['Ótimo', 'Bom', 'Regular', 'Ruim', 'Péssimo']
+const names: Record<Scale, string[]> = {
+  modelo_01: agreement,
+  modelo_02: quality,
+  mixed: agreement.map((name, index) => `${name} / ${quality[index]}`),
+}
+
+const byScale = Object.fromEntries(Object.entries(names).map(([scale, labels]) =>
+  [scale, codes.map((code, index) => [code, labels[index]] as const)],
+)) as Record<Scale, (readonly [VoteCode, string])[]>
+
+export const voteOptions = (scale: Scale = 'modelo_01') => byScale[scale]
+export const voteName = (code: string | null | undefined, scale: Scale = 'modelo_01') =>
+  byScale[scale].find(([value]) => value === code)?.[1]
+
+// Nomenclatura da pesquisa aberta. Os resultados de várias pesquisas derivam a sua dos dados.
+export const ScaleContext = createContext<Scale>('modelo_01')
+export const useVoteOptions = () => voteOptions(useContext(ScaleContext))
+export function useVoteName() {
+  const scale = useContext(ScaleContext)
+  return (code: string | null | undefined) => voteName(code, scale)
+}
 
 export type Counts = {
   valid: number

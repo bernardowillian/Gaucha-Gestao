@@ -1,8 +1,10 @@
 import { FormIdentification, type FormNumbering } from './FormIdentification'
-import { batchLabel, options, voteColors, type BatchMetadata } from './api'
+import { batchLabel, voteColors, type BatchMetadata } from './api'
+import { useVoteName, useVoteOptions } from '../votes'
+import { reasonLabel } from '../model'
 import { formatNumber, formatPercent } from './format'
 import { indicatorTone } from './indicatorTone'
-import { optionLabel, voteStates } from './Review'
+import { voteStates } from './Review'
 import { RecoveryHistory, type RecoveryAttempt, type RecoveryEvent } from './PageRecovery'
 import { VoteFace } from './VoteFace'
 
@@ -25,6 +27,8 @@ export type Audit = {
 const decisionLabels = { manual: 'Revisão manual', multiple: 'Automática · múltiplas marcas', automatic: 'Automática' }
 
 export function PageVotes({ data, reviewHref, recoveryHref }: { data: Audit; reviewHref?: string; recoveryHref?: string }) {
+  const options = useVoteOptions()
+  const optionLabel = useVoteName()
   const { counts } = data
   const publishedFields = counts.valid + counts.blank + counts.pending + counts.excluded + counts.invalid
   const others = [
@@ -42,7 +46,7 @@ export function PageVotes({ data, reviewHref, recoveryHref }: { data: Audit; rev
   return <section className="panel import-panel page-votes" aria-label="Votos da página">
     <h2>Votos da página</h2>
     {data.algorithm_version && <p className="muted">OMR · {data.algorithm_version}</p>}
-    {notice && <p role="status">{notice} {data.recovery_state !== 'recovered' && data.page_reason}</p>}
+    {notice && <p role="status">{notice} {data.recovery_state !== 'recovered' && data.page_reason && reasonLabel(data.page_reason)}</p>}
     <dl className="page-counts">
       {options.map(([code, label]) => <div key={code}>
         <dt><VoteFace code={code} className="vote-option-face" style={{ color: voteColors[code] }} />{label}</dt><dd>{formatNumber(counts.distribution[code])}</dd>
@@ -69,13 +73,13 @@ export function PageVotes({ data, reviewHref, recoveryHref }: { data: Audit; rev
             <th scope="col">Resposta contabilizada</th><th scope="col">Validação e origem</th></tr></thead>
           <tbody>{form.votes.map(vote => <tr key={vote.indicator}>
             <th scope="row">{vote.label}</th>
-            <td>{vote.detected ? vote.detected.map(optionLabel).join(', ') || 'Sem marca detectada' : 'Leitura indisponível'}
+            <td>{vote.detected ? vote.detected.map(code => optionLabel(code)).join(', ') || 'Sem marca detectada' : 'Leitura indisponível'}
               {vote.automatic_option && <small>Sugestão · {optionLabel(vote.automatic_option)}</small>}</td>
             <td>{optionLabel(vote.final_option) ?? '—'}
               {!form.published && vote.final_option && <small>Fora dos resultados publicados</small>}</td>
             <td><span className={`status-pill audit-state-${vote.state}`}>{voteStates[vote.state]}</span>
               {vote.decision && <small>{decisionLabels[vote.decision]}</small>}
-              {vote.confirmed?.length ? <small>Marcas confirmadas · {vote.confirmed.map(optionLabel).join(', ')}</small> : null}
+              {vote.confirmed?.length ? <small>Marcas confirmadas · {vote.confirmed.map(code => optionLabel(code)).join(', ')}</small> : null}
               {vote.reason && <small>{vote.reason}</small>}</td>
           </tr>)}</tbody>
         </table>
