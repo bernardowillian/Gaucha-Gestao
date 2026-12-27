@@ -543,7 +543,8 @@ begin
     raise exception 'Revisão de página recuperada aceita';
   exception when sqlstate 'PT409' then null; end;
   if (select sum((g->>'total')::int) from jsonb_array_elements(public.sat04_dashboard(p_research=>r)->'groups') g
-      where g->>'state'='valid')<>10 then raise exception 'Totais do Modelo 02 divergentes'; end if;
+      -- Dez votos da página recuperada e um do cadastro manual feito acima.
+      where g->>'state'='valid')<>11 then raise exception 'Totais do Modelo 02 divergentes'; end if;
 end $$;
 reset role;
 set constraints all immediate;
