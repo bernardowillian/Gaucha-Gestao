@@ -385,36 +385,31 @@ def admin(values, email, name, password):
     print("Administrador inicial criado e Identity habilitado.")
 
 
-def satisfaction(values, unit_code):
+def satisfaction(values):
     check_marker(values)
     config = Path(values["C30_CONFIG_DIR"])
     workers = config / "workers.json"
     if workers.exists():
         refuse("o consumidor já foi provisionado.")
-    if not re.fullmatch(r"[A-Za-z0-9._ -]{1,40}", unit_code):
-        refuse("código de unidade inválido.")
-    unit = sql(values, f"select id from core.units where code='{unit_code}' and active")
-    if not unit:
-        refuse("unidade ativa não encontrada. Cadastre-a pela Administração.")
     if sql(values, "select private.identity_enabled()") != "t":
         refuse("Identity precisa estar habilitado.")
     user_id, email, password = str(uuid4()), f"sat05-{uuid4()}@tecnico.invalid", secrets.token_hex(24)
     create_account(values, user_id, email, password, technical=True)
     passwords = {name: (config / "secrets" / name).read_text().strip() for name in SECRETS}
     sql(values, f"""begin;
-      select satisfaction_control.register_consumer('{user_id}','{WORKER_ROLE}','{unit}');
+      select satisfaction_control.register_shared_consumer('{user_id}','{WORKER_ROLE}');
       alter role {WORKER_ROLE} password '{passwords['sat05_worker_password']}';
       alter role satisfaction_ingest_login password '{passwords['sat05_ingest_password']}' login;
       alter role satisfaction_transfer_login password '{passwords['sat05_transfer_password']}' login;
       update satisfaction_control.settings set enabled=true;
       commit;""", user="supabase_admin")
-    atomic_private(workers, json.dumps([{"user": user_id, "unit": unit, "email": email, "password": password,
+    atomic_private(workers, json.dumps([{"user": user_id, "email": email, "password": password,
                                          "generation": 1, "pending": True}]))
     values["SAT05_CONSUMERS"] = json.dumps({email: user_id}, separators=(",", ":"))
     write_env(config, values)
     compose(values, "up", "-d", "--no-build", "--pull", "never", "--force-recreate", "--no-deps",
             "satisfaction-transfer")
-    print("Consumidor técnico registrado para a unidade.")
+    print("Consumidor técnico compartilhado registrado.")
     reconcile(values)
 
 
@@ -461,8 +456,7 @@ def main(argv=None):
     first = commands.add_parser("admin", help="administrador inicial")
     first.add_argument("--email", required=True)
     first.add_argument("--name", required=True)
-    unit = commands.add_parser("satisfaction", help="consumidor SAT-05 de uma unidade")
-    unit.add_argument("--unit-code", required=True)
+    commands.add_parser("satisfaction", help="consumidor SAT-05 compartilhado entre as unidades")
     args = parser.parse_args(argv)
     os.umask(0o077)
     for key in [key for key in os.environ if key.startswith(("COMPOSE_", "DOCKER_"))]:
@@ -479,10 +473,9 @@ def main(argv=None):
         print("Pré-voo sem impedimentos.")
     elif args.command == "admin":
         admin(values, args.email, args.name, getpass.getpass("Senha do administrador inicial: "))
-    elif args.command == "satisfaction":
-        satisfaction(values, args.unit_code)
     else:
-        {"install": install, "migrate": migrate, "reconcile": reconcile, "web-env": web_env}[args.command](values)
+        {"install": install, "migrate": migrate, "reconcile": reconcile, "web-env": web_env,
+         "satisfaction": satisfaction}[args.command](values)
 
 
 if __name__ == "__main__":

@@ -300,6 +300,140 @@ select not exists(select from satisfaction.researches where id=:'second_id')
 \endif
 rollback to before_r05;
 \echo PASS SAT-06-R05: metadados, prévia, congelamento, remoção pendente, isolamento e recibo.
+-- SAT-05 consumidor compartilhado: unidade vem da pesquisa. A autoridade humana continua por unidade.
+savepoint shared_consumer;
+-- Fixtures de concessão são gravadas pelo operador, sem a sessão humana do ensaio.
+select set_config('request.jwt.claims','',true) as operator_claims \gset
+do $$ declare v_role text; begin
+  foreach v_role in array array['anon','authenticated','service_role'] loop
+    if has_function_privilege(v_role,'satisfaction_control.register_shared_consumer(uuid,name)','execute')
+        or has_function_privilege(v_role,'private.sat05_research_unit(uuid)','execute') then
+      raise exception 'Registro compartilhado ou resolução de unidade concedidos a %', v_role;
+    end if;
+  end loop;
+end $$;
+select gen_random_uuid() as shared, gen_random_uuid() as shared_session,
+  'satisfaction_consumer_' || left(replace(gen_random_uuid()::text, '-', ''), 16) as shared_worker \gset
+insert into private.technical_provision_intents(user_id) values (:'shared');
+insert into auth.users(id,raw_app_meta_data) values (:'shared','{"gg_identity_kind":"technical"}');
+insert into auth.sessions(id,user_id) values (:'shared_session',:'shared');
+select satisfaction_control.register_shared_consumer(:'shared',:'shared_worker') as shared_registered \gset
+select satisfaction_control.bind_consumer(:'shared',:'shared_session',1) as shared_bound \gset
+-- Unidade, pesquisa e trabalho criados depois do provisionamento.
+select gen_random_uuid() as unit_b, gen_random_uuid() as research_b, gen_random_uuid() as batch_b,
+  gen_random_uuid() as operation_b, gen_random_uuid() as file_b \gset
+insert into core.units(id,code,name) values (:'unit_b','SATB-'||left(:'shared',12),'Segunda unidade sintética');
+insert into core.user_role_assignments(user_id,role_id,scope_type,unit_id)
+  select :'actor',id,'unit',:'unit_b' from core.roles where key='satisfaction_manager';
+insert into satisfaction.researches(id,unit_id,name,competence) values (:'research_b',:'unit_b','Unidade B','2086-07-01');
+insert into satisfaction.batches(id,research_id) values (:'batch_b',:'research_b');
+insert into satisfaction.documents(id,research_id,batch_id,original_name,custody_state,object_key)
+  values (:'file_b',:'research_b',:'batch_b','Sintético.pdf','online',:'file_b'||'.pdf');
+insert into satisfaction.pages(research_id,batch_id,document_id,page_number) values (:'research_b',:'batch_b',:'file_b',1);
+insert into satisfaction_control.operations select (jsonb_populate_record(o, jsonb_build_object('id',:'operation_b',
+  'unit_id',:'unit_b','research_id',:'research_b','batch_id',:'batch_b','request_id',gen_random_uuid()))).*
+  from satisfaction_control.operations o where o.id=:'operation_id';
+insert into satisfaction_control.files select (jsonb_populate_record(f, jsonb_build_object('id',:'file_b',
+  'operation_id',:'operation_b','transfer_proof',gen_random_uuid()))).* from satisfaction_control.files f where f.id=:'file';
+insert into satisfaction_control.jobs(research_id,batch_id,document_id,accepted_by,permission_key)
+  values (:'research_b',:'batch_b',:'file_b',:'actor','satisfaction.document.ingest');
+select set_config('sat05_fixture.file_a',:'file',true) as file_a_set, set_config('sat05_fixture.file_b',:'file_b',true) as file_b_set \gset
+insert into storage.objects(bucket_id,name,version,owner_id)
+  values ('satisfaction-originals',:'file_b'||'.pdf','sat05-synthetic-b',:'actor');
+savepoint two_units;
+
+-- Primeira unidade: prova, transferência e Storage presos à própria tentativa.
+set session authorization :"shared_worker";
+select attempt_id as a_attempt, fence as a_fence, object_key as a_key, proof as a_proof from satisfaction_work.claim() \gset
+select satisfaction_work.renew(:'a_attempt',:a_fence) is not null and not exists(select from satisfaction_work.claim()) as a_leased \gset
+reset session authorization;
+set session authorization satisfaction_transfer_login;
+select not exists(select from satisfaction_transfer.authorize_transfer(:'shared',:'shared_session','satisfaction-originals',
+  :'file_b'||'.pdf','GET',:'a_proof')) as other_denied \gset
+select transfer_id as a_get from satisfaction_transfer.authorize_transfer(:'shared',:'shared_session','satisfaction-originals',
+  :'a_key','GET',:'a_proof') \gset
+reset session authorization;
+select set_config('request.jwt.claims', json_build_object('sub',:'shared','role','authenticated',
+  'session_id',:'shared_session')::text,true) as shared_claims \gset
+set local storage.operation = 'storage.object.get_authenticated';
+set local role authenticated;
+select count(*)=1 and min(name)=:'a_key' as object_bound from storage.objects
+  where bucket_id='satisfaction-originals' and name in (:'a_key',:'file_b'||'.pdf') \gset
+reset role;
+select set_config('request.jwt.claims','',true) as restored \gset
+\if :a_leased
+  \if :other_denied
+    \if :object_bound
+    \else
+      do $$ begin raise exception 'Storage alcançou objeto de outro trabalho'; end $$;
+    \endif
+  \else
+    do $$ begin raise exception 'Prova de um trabalho autorizou outro objeto'; end $$;
+  \endif
+\else
+  do $$ begin raise exception 'Primeira unidade não adquirida ou fila sem limite de um trabalho'; end $$;
+\endif
+set session authorization :"shared_worker";
+select satisfaction_work.fail(:'a_attempt',:a_fence,'processing') as a_failed \gset
+select object_key = :'file_b'||'.pdf' as b_next from satisfaction_work.claim() \gset
+reset session authorization;
+\if :b_next
+\else
+  do $$ begin raise exception 'Falha da primeira unidade reteve a segunda'; end $$;
+\endif
+rollback to two_units;
+
+-- Sem permissão na unidade A: trabalho suspenso e a unidade B segue.
+delete from core.user_role_assignments where user_id=:'actor' and unit_id=:'unit';
+set session authorization :"shared_worker";
+select count(*)=0 as a_skipped from satisfaction_work.claim() \gset
+select object_key = :'file_b'||'.pdf' as b_served from satisfaction_work.claim() \gset
+reset session authorization;
+select (select state from satisfaction_control.jobs where document_id=:'file')='suspended' as a_suspended \gset
+\if :b_served
+\else
+  do $$ begin raise exception 'Unidade autorizada não foi atendida'; end $$;
+\endif
+\if :a_suspended
+\else
+  do $$ begin raise exception 'Trabalho sem autoridade não foi suspenso'; end $$;
+\endif
+rollback to two_units;
+
+-- Unidade inativada: nenhuma aquisição, e a promoção de um lease anterior é recusada.
+set session authorization :"shared_worker";
+select attempt_id as c_attempt, fence as c_fence from satisfaction_work.claim() \gset
+reset session authorization;
+update core.units set active=false where id in (:'unit',:'unit_b');
+set session authorization :"shared_worker";
+select satisfaction_work.renew(:'c_attempt',:c_fence) is null as c_denied \gset
+select count(*)=0 as none_first from satisfaction_work.claim() \gset
+select count(*)=0 as none_second from satisfaction_work.claim() \gset
+reset session authorization;
+select not exists(select from satisfaction_control.jobs where document_id in (:'file',:'file_b') and state<>'suspended') as inactive_ok \gset
+\if :inactive_ok
+\else
+  do $$ begin raise exception 'Unidade inativa conservou trabalho ativo'; end $$;
+\endif
+\if :c_denied
+\else
+  do $$ begin raise exception 'Lease de unidade inativa renovado'; end $$;
+\endif
+rollback to two_units;
+
+-- Original indisponível não repete indefinidamente o mesmo item.
+update satisfaction_control.files set state='expired', confirmed_at=null, object_id=null, object_version=null, verified_at=null
+  where id=:'file';
+set session authorization :"shared_worker";
+select count(*)=0 as missing_skipped from satisfaction_work.claim() \gset
+select object_key = :'file_b'||'.pdf' as b_after_missing from satisfaction_work.claim() \gset
+reset session authorization;
+\if :b_after_missing
+\else
+  do $$ begin raise exception 'Original indisponível bloqueou a fila'; end $$;
+\endif
+rollback to shared_consumer;
+\echo PASS SAT-05 compartilhado: unidades em sequência, autoridade por unidade, prova vinculada, inativação e fila sem bloqueio.
 select gen_random_uuid() as technical, gen_random_uuid() as technical_session,
   'satisfaction_consumer_' || left(replace(gen_random_uuid()::text, '-', ''), 16) as worker \gset
 insert into private.technical_provision_intents(user_id) values (:'technical');

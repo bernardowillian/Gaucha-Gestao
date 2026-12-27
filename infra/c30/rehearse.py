@@ -199,8 +199,8 @@ def rehearse(temporary):
             check(status >= 400, f"rota indevida aceita: {path}")
         passed("origem estranha, CORS, cadastro público, administração do Auth e rotas brutas recusados.")
 
-        c30.satisfaction(values, "ENSAIO-1")
-        refused("segundo consumidor", c30.satisfaction, values, "ENSAIO-2")
+        c30.satisfaction(values)
+        refused("segundo consumidor", c30.satisfaction, values)
         research = client.json("POST", "/rest/v1/rpc/sat04_save_research", (200,), "criação da pesquisa",
                                token=manager, body={"p_name": "Pesquisa sintética C30",
                                                     "p_competence": "2097-01-01", "p_unit": units["ENSAIO-1"]})
@@ -212,6 +212,8 @@ def rehearse(temporary):
         check(int(c30.sql(values, "select count(*) from storage.objects where bucket_id='satisfaction-evidence'",
                           user="supabase_admin")) > 0, "evidências ausentes")
         passed("PDF sintético enviado, conferido byte a byte e processado pelo worker com evidências.")
+
+        shared_units(values, client, admin_token, role, people["ENSAIO-2"], units["ENSAIO-2"], variant(variant(variant(pdf))))
 
         check(client.upload(None, research, pdf)[0] == 401, "upload sem sessão")
         check(client.upload(people["ENSAIO-2"], research, pdf)[0] in (401, 403, 404),
@@ -284,6 +286,32 @@ def variant(pdf):
     """Mesmo formulário com bytes diferentes, para não ser tratado como duplicata."""
     start = pdf.rindex(b"startxref")
     return pdf[:start] + b"%" + uuid4().hex.encode() + b"\n" + pdf[start:]
+
+
+def shared_units(values, client, admin_token, role, second_manager, second_unit, pdf):
+    """O consumidor já está provisionado: nada abaixo toca o host por unidade."""
+    def research_for(token, unit, name):
+        return client.json("POST", "/rest/v1/rpc/sat04_save_research", (200,), "criação da pesquisa",
+                           token=token, body={"p_name": name, "p_competence": "2097-01-01", "p_unit": unit})
+
+    process_pdf(values, client, second_manager, research_for(second_manager, second_unit, "Segunda unidade"), pdf)
+    passed("segunda unidade processada em sequência pelo mesmo consumidor.")
+
+    unit = str(uuid4())
+    c30.sql(values, f"insert into core.units(id,code,name) values ('{unit}','ENSAIO-3','Unidade sintética posterior')")
+    email, password = "gestor-ensaio-3@c30-ensaio.test", "Definitiva-" + uuid4().hex
+    created = client.json("POST", "/auth/v1/identity/users", (201,), "cadastro posterior", token=admin_token,
+                          headers={"Origin": ORIGIN},
+                          body={"operation": str(uuid4()), "name": "Gestor posterior", "email": email,
+                                "roleId": role, "unitId": unit, "sectorId": None, "verified": True})
+    first = client.login(email, created["temporaryPassword"])
+    client.json("POST", "/auth/v1/identity/me/password", (200,), "troca da senha posterior", token=first,
+                headers={"Origin": ORIGIN},
+                body={"operation": str(uuid4()), "password": password, "confirmation": password,
+                      "currentPassword": created["temporaryPassword"]})
+    token = client.login(email, password)
+    process_pdf(values, client, token, research_for(token, unit, "Unidade posterior"), variant(pdf))
+    passed("unidade cadastrada depois do provisionamento processada sem ação no host.")
 
 
 def verify_anonymous_surface(values, client):
