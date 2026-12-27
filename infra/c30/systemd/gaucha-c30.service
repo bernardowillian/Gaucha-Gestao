@@ -1,0 +1,14 @@
+[Unit]
+Description=Partida e retomada da Gaúcha Gestão na C30
+Requires=docker.service
+After=docker.service
+RequiresMountsFor=/armazenamento2
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+ExecStart=/usr/bin/python3 -I -B /opt/gaucha-gestao/c30/current/infra/c30/c30.py reconcile
+TimeoutStartSec=10min

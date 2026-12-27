@@ -1,0 +1,14 @@
+# Origem local do Cloudflare Tunnel. Ajustar somente host e release, validar e recarregar
+# (caddy validate / systemctl reload caddy) na janela autorizada.
+http://teste.gauchagestao.online:4181 {
+	bind 127.0.0.1
+	@api path /auth/v1/* /rest/v1/* /storage/v1/* /api/satisfaction/v1/*
+	handle @api {
+		reverse_proxy 127.0.0.1:54321
+	}
+	handle {
+		root * /opt/gaucha-gestao/c30/web/current
+		try_files {path} /index.html
+		file_server
+	}
+}

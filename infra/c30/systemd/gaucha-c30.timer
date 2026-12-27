@@ -1,0 +1,10 @@
+[Unit]
+Description=Verificar a Gaúcha Gestão após a partida e periodicamente
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
