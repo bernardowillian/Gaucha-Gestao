@@ -141,7 +141,7 @@ Os códigos das cinco opções são os mesmos; só o nome exibido muda:
 | Insatisfeito | Ruim | Insatisfeito / Ruim |
 | Muito insatisfeito | Péssimo | Muito insatisfeito / Péssimo |
 
-O recorte misto usa o nome combinado nos totais gerais; o detalhamento por critério é separado por modelo e usa o nome do próprio modelo. A grafia combinada foi adotada na PR 2 e depende de confirmação na homologação.
+O recorte misto usa o nome combinado nos totais gerais; o detalhamento por critério é separado por modelo e usa o nome do próprio modelo. O mantenedor confirmou a grafia combinada em 27/12/2026.
 
 O leitor do Modelo 02 (`omr-m02-1.0`) localiza a grade pelas proporções impressas e recusa a página quando não a confirma. Com mais de uma marca confirmada na mesma linha, vale a regra existente `best_marked_option_v1`. Por decisão do mantenedor em 26/12/2026, ela permanece nos dois modelos, com a limitação conhecida de publicar uma opção rasurada quando ela é mais favorável que a marca mantida.
 

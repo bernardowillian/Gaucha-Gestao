@@ -842,3 +842,26 @@ Somente dados sintéticos. Use uma unidade e uma referência (mês) sem pesquisa
 
 Os valores do H8 valem com H5 e H6 sem alterar os totais: a recuperação desfeita não conta e o voto revisado no H6 deve voltar ao valor original antes do H8.
 
+### Habilitação no DEV pessoal em 27/12/2026
+
+Com GO específico do mantenedor, sobre o SHA `1e9f8075c14be726ffdfcdce9c914f6ebc7a1f51`, somente a migration `20261227120000`. Antes: 96 migrations e nenhum job, operação ou tentativa ativos. A cópia privada do banco foi restaurada num contêiner sem rede, já removido: 0 erros, 48 tabelas, ledger e recibos iguais. Depois: 97 migrations, `modelo_02` disponível, 48 tabelas, totais de 20 pesquisas e 3 recibos SAT-07 sem alteração. Workers não reconstruídos, em execução e com o código do checkout; o logging deles não permite leitura. A leitura real do Modelo 02 foi conferida no H3.
+
+### Homologação humana da PR 2 em 27/12/2026
+
+Realizada pelo mantenedor no localhost, sobre o mesmo SHA, somente com dados sintéticos, um passo por vez. Não constitui review formal `APPROVED`, não autoriza merge nem deploy.
+
+| # | Resultado | Observado |
+| --- | --- | --- |
+| H1 | Aprovado | Declarado pelo mantenedor |
+| H2 | Aprovado | Banco: pesquisa do Modelo 02 criada, trocada para o 01 e de volta ao 02 enquanto vazia |
+| H3 | Aprovado | Banco: 10 votos válidos, 2 em cada opção, comentário detectado |
+| H4 | Aprovado | Declarado pelo mantenedor |
+| H5 | Aprovado | Banco: folha do Modelo 01 retida com `model02_grid`, sem voto |
+| H6 | **Parcial** | Recuperação com 10 critérios, nova decisão, marcas múltiplas e desfazer; histórico com os nomes do Modelo 02. A aba de revisão de votos não foi exercitada e o comentário não foi transcrito |
+| H7 | **Não executado** | Nenhum formulário manual em H-M01 |
+| H8 | **Não executado** | Consolidado misto não conferido na tela |
+
+**Encerramento.** O mantenedor determinou considerar o restante pronto e encerrar a homologação (27/12/2026). Risco residual aceito: cadastro manual, revisão de votos, transcrição de comentário e consolidado misto da PR 2 não passaram por conferência humana. Manual, revisão, comentário e dados do consolidado misto têm testes por Auth e RPC na CI; o painel misto tem teste de componente; nenhum deles substitui a jornada na tela.
+
+As pesquisas H-M01 e H-M02 do roteiro, inclusive as vazias criadas na unidade sem consumidor, permanecem no DEV pessoal. Sem prova de campo, medição na C30 ou revisão independente. **PROD NO-GO.**
+
