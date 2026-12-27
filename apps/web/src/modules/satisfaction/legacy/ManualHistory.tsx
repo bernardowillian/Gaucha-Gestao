@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { ClipboardList, Eye, Pencil, Trash2 } from 'lucide-react'
-import { errorMessage, options, request, voteColors, type VoteCode } from './api'
+import { errorMessage, request, voteColors, type VoteCode } from './api'
+import { useVoteName } from '../votes'
 import { canAddEntries, type Campaign } from './campaign'
 import { formatNumber, formatTimestamp } from './format'
 import { FormIdentification, type FormNumbering } from './FormIdentification'
@@ -30,6 +31,7 @@ type Selection = { id: string; action: Action; trigger: HTMLButtonElement }
 function FormDialog({ selection, endpoint, onClose, onSaved }: {
   selection: Selection; endpoint: string; onClose: () => void; onSaved: (action: Action) => void
 }) {
+  const voteName = useVoteName()
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
   const { action, id, trigger } = selection
@@ -123,7 +125,7 @@ function FormDialog({ selection, endpoint, onClose, onSaved }: {
             <dt>{field.label}</dt>
             <dd className="manual-vote">{field.option && <VoteFace code={field.option}
               className="vote-option-face" style={{ color: voteColors[field.option] }} />}
-              {field.option ? options.find(([code]) => code === field.option)?.[1] : voteStates[field.state]}</dd>
+              {field.option ? voteName(field.option) : voteStates[field.state]}</dd>
           </div>)}</dl>
           <h3>Comentário</h3><p className="comment-text">{item.comment ?? 'Sem comentário.'}</p>
         </>}

@@ -5,7 +5,8 @@ import { Modal, Notice } from "../../shared/ui";
 import { rpc, SAT_ROOT, type Dashboard, type Research, type Unit } from "./api";
 import { formatNumber as number, formatPercent as percent, formatTimestamp, periodLabel } from "./format";
 import { indicatorTone } from "./indicatorTone";
-import { indicators, summarize } from "./model";
+import { indicatorsFor, modelName, modelsIn, scaleOf, summarize, type FormModel } from "./model";
+import { voteOptions, type Scale } from "./votes";
 import { CommentSource } from "./Overview";
 import { PageButtons, Result, useData } from "./shared";
 import { VoteFace } from "./VoteFace";
@@ -13,8 +14,8 @@ import { faceInk, sliceFacePosition, voteDistribution } from "./voteDistribution
 import type { Counts } from "./votes";
 import "./consolidated.css";
 
-function Donut({ counts }: { counts: Counts }) {
-  const votes = voteDistribution(counts);
+function Donut({ counts, scale }: { counts: Counts; scale: Scale }) {
+  const votes = voteDistribution(counts, scale);
   let start = 0;
   return <div className="sat-distribution">
     <svg viewBox="0 0 320 320" role="img" aria-label={number(counts.valid) + " votos válidos por opção"}>
@@ -41,8 +42,9 @@ function Donut({ counts }: { counts: Counts }) {
   </div>;
 }
 
-function Score({ counts }: { counts: Counts }) {
+function Score({ counts, scale }: { counts: Counts; scale: Scale }) {
   const [help, setHelp] = useState(false);
+  const [[, first], [, second]] = voteOptions(scale);
   const { muito_satisfeito: very, satisfeito: good } = counts.distribution;
   return <section className="sat-overall" data-tone={indicatorTone(counts.satisfaction)} aria-label="Satisfação geral">
     <div className="sat-head"><h2><Icon name="actionPlan"/>Satisfação geral</h2>
@@ -50,8 +52,8 @@ function Score({ counts }: { counts: Counts }) {
     <strong>{percent(counts.satisfaction)}</strong><p>Percentual de avaliações favoráveis</p>
     {help && <Modal title="Como calculamos a satisfação?" closeOnBackdrop onClose={() => setHelp(false)}>
       <div className="sat-explain">
-        <p>Consideramos favoráveis as avaliações Muito satisfeito e Satisfeito. O índice mostra a proporção dessas avaliações entre todos os votos válidos.</p>
-        <dl>{[["Muito satisfeito",very],["Satisfeito",good],["Avaliações favoráveis",very+good],["Votos válidos",counts.valid]].map(([label,value]) =>
+        <p>Consideramos favoráveis as avaliações {first} e {second}. O índice mostra a proporção dessas avaliações entre todos os votos válidos.</p>
+        <dl>{[[first,very],[second,good],["Avaliações favoráveis",very+good],["Votos válidos",counts.valid]].map(([label,value]) =>
           <div key={label}><dt>{label}</dt><dd>{number(Number(value))}</dd></div>)}</dl>
         <p className="sat-equation">{counts.valid ? "(" + number(very) + " + " + number(good) + ") ÷ " + number(counts.valid) + " × 100 = " + percent(counts.satisfaction)
           : "Não é possível calcular o índice sem votos válidos."}</p>
@@ -77,15 +79,20 @@ function Sample({ data, counts, researches }: { data: Dashboard; counts: Counts;
   )}</div>;
 }
 
-const criteria: [IconName,string][] = [
-  ["audit","Pratos do dia"],["search","Apresentação visual"],["costs","Temperatura"],["sectors","Cheiro"],
-  ["actionPlan","Sabor"],["roles","Higiene dos alimentos"],["users","Atendimento"],["success","Higiene de utensílios"],
-];
+const criteria: Record<string, [IconName,string?]> = {
+  pratos_dia: ["audit","Pratos do dia"], apresentacao: ["search","Apresentação visual"], temperatura: ["costs","Temperatura"],
+  cheiro: ["sectors","Cheiro"], sabor: ["actionPlan","Sabor"], higiene_alimentos: ["roles","Higiene dos alimentos"],
+  atendimento: ["users","Atendimento"], higiene_utensilios: ["success","Higiene de utensílios"],
+  m02_variedade: ["audit"], m02_pontualidade: ["logs"], m02_integridade: ["file"], m02_apresentacao: ["search"],
+  m02_temperatura: ["costs"], m02_sabor_aroma: ["actionPlan"], m02_higiene_alimentos: ["roles"],
+  m02_apresentacao_equipe: ["users"], m02_cordialidade: ["users"], m02_higiene_utensilios: ["success"],
+};
 
-function Indicators({ data }: { data: Dashboard }) {
+function Indicators({ data, model, suffix }: { data: Dashboard; model: FormModel; suffix: string }) {
   const [order,setOrder] = useState("form");
-  const rows = indicators.map(([key,label],i) => ({
-    key,label,icon:criteria[i][0],name:criteria[i][1],counts:summarize(data.groups.filter(g => g.indicator === key))
+  const [[, first], [, second]] = voteOptions(model);
+  const rows = indicatorsFor(model).map(([key,label]) => ({
+    key,label,icon:criteria[key][0],name:criteria[key][1] ?? label,counts:summarize(data.groups.filter(g => g.indicator === key))
   }));
   const sorted = [...rows];
   if (order !== "form") sorted.sort((a,b) => {
@@ -94,8 +101,8 @@ function Indicators({ data }: { data: Dashboard }) {
     return order === "highest" ? y-x : x-y;
   });
   return <>
-    <section><h2>Satisfação favorável por critério</h2>
-      <p>Percentual de “Muito satisfeito” e “Satisfeito” entre os votos válidos de cada critério.</p>
+    <section><h2>Satisfação favorável por critério{suffix}</h2>
+      <p>Percentual de “{first}” e “{second}” entre os votos válidos de cada critério.</p>
       <div className="sat-criteria">{rows.map(({key,name,icon,counts:c}) =>
         <article className="card" key={key} data-tone={indicatorTone(c.satisfaction)}>
           <h3><Icon name={icon}/>{name}</h3><strong>{percent(c.satisfaction)}</strong>
@@ -104,12 +111,12 @@ function Indicators({ data }: { data: Dashboard }) {
         </article>)}</div>
     </section>
     <section className="card"><div className="sat-head">
-      <div><h2>Satisfação por indicador</h2><p>Distribuição dos votos válidos por critério.</p></div>
-      <select aria-label="Ordem dos indicadores" value={order} onChange={e => setOrder(e.target.value)}>
+      <div><h2>Satisfação por indicador{suffix}</h2><p>Distribuição dos votos válidos por critério.</p></div>
+      <select aria-label={"Ordem dos indicadores" + suffix} value={order} onChange={e => setOrder(e.target.value)}>
         <option value="form">Ordem do formulário</option><option value="highest">Maior satisfação</option><option value="lowest">Menor satisfação</option>
       </select></div>
       {sorted.map(({key,label,counts:c}) => {
-        const votes = voteDistribution(c);
+        const votes = voteDistribution(c, model);
         return <article className="sat-criterion" key={key}>
           <div className="sat-head"><h3>{label}</h3><strong data-tone={indicatorTone(c.satisfaction)}>{percent(c.satisfaction)}</strong></div>
           <p>{number(c.valid)} votos válidos</p>
@@ -149,19 +156,21 @@ function Comments({ data, offset, move, href }: {data:Dashboard;offset:number;mo
 function Analysis({ data, researches, children }: { data: Dashboard; researches: number; children?: ReactNode }) {
   const [help,setHelp] = useState(false);
   const counts = summarize(data.groups);
+  const models = modelsIn(data.groups.map(g => g.indicator));
+  const scale = scaleOf(models);
   return <>
     {data.provisional && <Notice tone="warning">Resultados provisórios. {counts.pending} votos pendentes · {data.comments_pending} comentários pendentes · {data.batches_unconfirmed} lotes sem confirmação · {data.batches_incomplete} incompletos.</Notice>}
-    <Score counts={counts}/>
+    <Score counts={counts} scale={scale}/>
     <Sample data={data} counts={counts} researches={researches}/>
     <section className="card"><div className="sat-head"><div><h2>Distribuição de respostas</h2><p>Votos válidos por opção de resposta.</p></div>
       <button aria-haspopup="dialog" onClick={() => setHelp(true)}><Icon name="info"/>Entenda os dados</button></div>
-      <Donut counts={counts}/>
+      <Donut counts={counts} scale={scale}/>
       {help && <Modal title="Entenda os dados da pesquisa" closeOnBackdrop onClose={() => setHelp(false)}>
-        <div className="sat-explain"><p>Cada formulário tem oito critérios. Cada resposta válida conta uma vez na distribuição. A porcentagem de cada opção usa o total de votos válidos do recorte.</p>
+        <div className="sat-explain"><p>Cada formulário tem os critérios do seu modelo: oito no Modelo 01 e dez no Modelo 02. Cada resposta válida conta uma vez na distribuição. A porcentagem de cada opção usa o total de votos válidos do recorte.</p>
           <p>Brancos não têm marcação. Pendências aguardam revisão. Votos inválidos e excluídos ficam fora do índice. Um resultado provisório pode mudar após a conferência.</p></div>
       </Modal>}
     </section>
-    <Indicators data={data}/>
+    {models.map(model => <Indicators key={model} data={data} model={model} suffix={models.length > 1 ? " · " + modelName(model) : ""}/>)}
     {children}
     <section className="card"><h2>Amostra analisada</h2><p>{number(counts.valid)} votos válidos · {number(counts.blank+counts.pending+counts.invalid+counts.excluded)} campos fora do índice · {number(counts.invalid)} inválidos</p></section>
   </>;
@@ -171,7 +180,7 @@ export function Demo() {
   const data: Dashboard = {
     forms: 10, manual: 10, imported: 0, recovered: 0, batches: 0, batches_incomplete: 0,
     batches_unconfirmed: 0, comments_pending: 0, comments_registered: 0, comments: [], provisional: false,
-    groups: indicators.flatMap(([indicator],i) => [
+    groups: indicatorsFor().flatMap(([indicator],i) => [
       {indicator, state:"valid", option:"muito_satisfeito",total:4},
       {indicator, state:"valid", option:"satisfeito",total:5-i%4},
       {indicator, state:"valid", option:"razoavel",total:1+i%4}

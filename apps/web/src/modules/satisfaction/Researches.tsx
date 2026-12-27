@@ -4,8 +4,9 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../core/auth/AuthProvider";
 import { Badge, Confirm, Drawer, EmptyState, Form, Notice, PageTitle, Table } from "../../shared/ui";
-import { listResearches, rpc, SAT_ROOT, SatisfactionError, errorText, type Research, type Unit } from "./api";
+import { listOverview, listResearches, rpc, SAT_ROOT, SatisfactionError, errorText, type Research, type Unit } from "./api";
 import { currentCompetence, formatTimestamp, periodLabel } from "./format";
+import { formModels, modelDescription, modelName } from "./model";
 import { History, PageButtons, Result, useData } from "./shared";
 
 export function Researches({ units }: { units: Unit[] }) {
@@ -30,11 +31,11 @@ export function Researches({ units }: { units: Unit[] }) {
       <label>Competência<input type="month" value={month} onChange={e => setMonth(e.target.value)}/></label>
     </div>
     <Result query={query} label="Carregando pesquisas…">{rows => rows.length ? <section className="card">
-      <Table headers={["Pesquisa", "Unidade", "Competência", "Situação"]}>
+      <Table headers={["Pesquisa", "Unidade", "Competência", "Modelo", "Situação"]}>
         {rows.map(row => <tr key={row.id}>
           <th scope="row"><Link to={`${SAT_ROOT}/researches/${row.id}`}>{row.name}</Link></th>
           <td>{units.find(unit => unit.id === row.unit_id)?.name ?? "Unidade indisponível"}</td>
-          <td>{periodLabel(row.competence)}</td><td><Badge>{row.closed_at ? "Concluída" : "Aberta"}</Badge></td>
+          <td>{periodLabel(row.competence)}</td><td>{modelName(row.form_model)}</td><td><Badge>{row.closed_at ? "Concluída" : "Aberta"}</Badge></td>
         </tr>)}
       </Table>
     </section> : <EmptyState title="Nenhuma pesquisa">Ajuste a unidade ou a competência para consultar outro recorte.</EmptyState>}</Result>
@@ -51,12 +52,20 @@ export function ResearchEditor({ research, units, close, saved, revalidate }: {
   const [current, setCurrent] = useState<Research>();
   const [conflict, setConflict] = useState(false);
   const [reloadError, setReloadError] = useState("");
+  const [model, setModel] = useState(research?.form_model ?? "modelo_01");
+  // O banco é quem decide; a consulta só evita oferecer uma troca que ele recusaria.
+  const content = useData(research?.id ?? "new", async signal => {
+    if (!research) return true;
+    const [row] = await listOverview({ p_research: research.id }, signal);
+    return !!row && !row.forms && !row.batches;
+  });
   return <Drawer label={research ? "Editar pesquisa" : "Nova pesquisa"} onClose={close}>
     <Form onCancel={close} formatError={errorText} saveDisabled={conflict} onSave={async form => {
       try {
         const id = await rpc("sat04_save_research", {
           p_name: form.get("name"), p_competence: `${form.get("competence")}-01`,
           ...(research ? { p_research: research.id, p_version: version } : { p_unit: form.get("unit") }),
+          ...(model !== research?.form_model ? { p_model: model } : {}),
         });
         saved(id);
       } catch (e) {
@@ -70,6 +79,11 @@ export function ResearchEditor({ research, units, close, saved, revalidate }: {
       </select></label>}
       <label>Nome da pesquisa<input name="name" required maxLength={120} defaultValue={research?.name}/></label>
       <label>Competência<input type="month" name="competence" required defaultValue={research?.competence.slice(0, 7) ?? currentCompetence()}/></label>
+      <label>Modelo do formulário<select value={model} disabled={!content.data}
+        onChange={e => setModel(e.target.value as typeof model)}>
+        {formModels.map(value => <option key={value} value={value}>{modelDescription(value)}</option>)}
+      </select></label>
+      {content.data === false && <p className="muted">O modelo não pode mudar: a pesquisa já tem formulários ou lotes.</p>}
       {conflict && <div className="actions"><button type="button" onClick={async () => {
         try {
           const latest = await revalidate?.();
@@ -80,7 +94,7 @@ export function ResearchEditor({ research, units, close, saved, revalidate }: {
           setReloadError("");
         } catch (e) { setReloadError(errorText(e)); }
       }}>Recarregar estado atual</button></div>}
-      {current && <Notice tone="warning">Versão vigente {current.version} · {current.name} · {periodLabel(current.competence)}. Confira os valores antes de salvar seu rascunho.</Notice>}
+      {current && <Notice tone="warning">Versão vigente {current.version} · {current.name} · {periodLabel(current.competence)} · {modelName(current.form_model)}. Confira os valores antes de salvar seu rascunho.</Notice>}
       {reloadError && <Notice error>{reloadError}</Notice>}
     </Form>
   </Drawer>;
@@ -99,7 +113,7 @@ export function ResearchHome({ research, unit, reload }: { research: Research; u
   const manage = can("satisfaction.research.manage", { unit_id: unit.id });
   const closing = !research.closed_at;
   return <>
-    <PageTitle title={research.name} description={unit.name + " · " + periodLabel(research.competence)}>
+    <PageTitle title={research.name} description={unit.name + " · " + periodLabel(research.competence) + " · " + modelName(research.form_model)}>
       <Badge>{closing ? "Em andamento" : "Concluída em " + formatTimestamp(research.closed_at)}</Badge>
         {manage && <>
           <button onClick={() => setDeleting(true)}>Excluir pesquisa</button>

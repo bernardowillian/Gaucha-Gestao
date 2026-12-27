@@ -6,6 +6,7 @@ import { useUnitCovers } from "../../core/unitCovers";
 import { Badge, Metric, PageTitle } from "../../shared/ui";
 import { listOverview, SAT_ROOT, type Research, type Unit } from "./api";
 import { formatPercent, periodLabel } from "./format";
+import { modelName } from "./model";
 import { Consolidated, Demo } from "./Consolidated";
 import { indicatorTone } from "./indicatorTone";
 import { Icon } from "../../shared/icons";
@@ -157,7 +158,7 @@ export function Registry({ units }: { units: Unit[] }) {
           <label>Pendência<select value={get("task")} onChange={e => change("task",e.target.value)}><option value="">Todas</option>{tasks.map(([title],i) => <option value={i+1} key={title}>{title}</option>)}</select></label></div>}
         {!visible.length && <p>Nenhuma pesquisa encontrada.</p>}
         <div className="sat-grid sat-directory">{visible.map(r => <Link key={r.id} className="card sat-tile" to={path(r)} state={{ from: base + (tab === "resumo" ? "" : "/pesquisas") + "?" + params }}>
-          <div><Badge>{r.closed_at ? "Concluída" : "Em andamento"}</Badge><h3>{r.name}</h3>{periodLabel(r.competence)}
+          <div><Badge>{r.closed_at ? "Concluída" : "Em andamento"}</Badge><h3>{r.name}</h3>{periodLabel(r.competence)} · {modelName(r.form_model)}
           <p><strong data-tone={indicatorTone(r.satisfaction)}>{formatPercent(r.satisfaction)}</strong> · {r.forms} formulários · {r.valid} válidos</p>{pending(r) && "Com pendências"}</div>
         </Link>)}</div>
         <p className="muted">Importação histórica, arquivamento, restauração e exclusão definitiva indisponíveis nesta etapa.</p>

@@ -1,5 +1,5 @@
 import { rpc, type Batch, type FormDetail, type Page } from '../api'
-import { indicatorLabel, indicators, summarize } from '../model'
+import { indicatorLabel, indicatorsFor, reasonLabel, summarize } from '../model'
 import { unavailable } from './bridge'
 import type { Campaign } from './campaign'
 import type { BatchHeader } from './api'
@@ -175,7 +175,7 @@ export async function records(
         documents: docs,
         reasons: [...new Set(rows.flatMap((p) => (p.reason ? [p.reason] : [])))].map((code) => ({
           code,
-          label: code,
+          label: reasonLabel(code),
         })),
         counts: Object.fromEntries(
           ['pending', 'recovered', 'rescan', 'disregarded'].map((s) => [
@@ -346,7 +346,7 @@ export async function records(
     const count = (group: Page[], status: string) =>
       group.filter((p) => p.status === status || p.recovery_state === status || p.disposition === status).length
     const references = count(sheets, 'reference'),
-      expected = (Math.max(b.expected_sheets ?? 0, b.pages_found) - references) * indicators.length
+      expected = (Math.max(b.expected_sheets ?? 0, b.pages_found) - references) * indicatorsFor(c.form_model).length
     const final = summarize(data.groups)
     const readings = list
       .filter((f) => f.published)

@@ -1,20 +1,58 @@
 import type { AccessGrant } from "../../core/auth/permissions";
-import { options, type Counts } from "./votes";
+import { voteName, voteOptions, type Counts, type Scale } from "./votes";
 import type { CountGroup } from "./api";
 
-export const indicators = [
-  ["pratos_dia", "Satisfação com os pratos do dia (proteínas e guarnições)"],
-  ["apresentacao", "Apresentação visual dos pratos"],
-  ["temperatura", "Temperatura dos alimentos"],
-  ["cheiro", "Cheiro das preparações"],
-  ["sabor", "Sabor das preparações"],
-  ["higiene_alimentos", "Higiene dos alimentos"],
-  ["atendimento", "Atendimento da equipe"],
-  ["higiene_utensilios", "Higiene de utensílios"],
-] as const;
+// Mesmos códigos, rótulos e ordem de `satisfaction_domain/catalog.py` e do catálogo do banco.
+const catalogs = {
+  modelo_01: [
+    ["pratos_dia", "Satisfação com os pratos do dia (proteínas e guarnições)"],
+    ["apresentacao", "Apresentação visual dos pratos"],
+    ["temperatura", "Temperatura dos alimentos"],
+    ["cheiro", "Cheiro das preparações"],
+    ["sabor", "Sabor das preparações"],
+    ["higiene_alimentos", "Higiene dos alimentos"],
+    ["atendimento", "Atendimento da equipe"],
+    ["higiene_utensilios", "Higiene de utensílios"],
+  ],
+  modelo_02: [
+    ["m02_variedade", "Variedade do cardápio"],
+    ["m02_pontualidade", "Pontualidade no fornecimento de refeições"],
+    ["m02_integridade", "Integridade nas embalagens/utensílios"],
+    ["m02_apresentacao", "Apresentação visual"],
+    ["m02_temperatura", "Temperatura"],
+    ["m02_sabor_aroma", "Sabor e aroma"],
+    ["m02_higiene_alimentos", "Higiene dos alimentos"],
+    ["m02_apresentacao_equipe", "Apresentação da equipe"],
+    ["m02_cordialidade", "Cordialidade da equipe"],
+    ["m02_higiene_utensilios", "Higiene de utensílios e equipamentos"],
+  ],
+} as const;
 
-export const indicatorLabel = (code: string) => indicators.find(([key]) => key === code)?.[1] ?? code;
-export const voteLabel = (code: string | null) => options.find(([key]) => key === code)?.[1] ?? "—";
+export type FormModel = keyof typeof catalogs;
+export const formModels = Object.keys(catalogs) as FormModel[];
+export const modelName = (model: FormModel = "modelo_01") => model === "modelo_02" ? "Modelo 02" : "Modelo 01";
+export const indicatorsFor = (model: FormModel = "modelo_01"): readonly (readonly [string, string])[] => catalogs[model];
+export const modelDescription = (model: FormModel = "modelo_01") =>
+  `${modelName(model)} · ${indicatorsFor(model).length} indicadores · ${voteOptions(model)[0][1]} a ${voteOptions(model)[4][1]}`;
+export const modelOfIndicator = (code: string): FormModel => code.startsWith("m02_") ? "modelo_02" : "modelo_01";
+/** Modelos com respostas no recorte; sem respostas, vale o modelo informado. */
+export function modelsIn(codes: string[], fallback: FormModel = "modelo_01") {
+  const found = formModels.filter(model => codes.some(code => modelOfIndicator(code) === model));
+  return found.length ? found : [fallback];
+}
+export const scaleOf = (models: FormModel[]): Scale => models.length > 1 ? "mixed" : models[0];
+
+const allIndicators: readonly (readonly [string, string])[] = formModels.flatMap(model => indicatorsFor(model));
+export const indicatorLabel = (code: string) => allIndicators.find(([key]) => key === code)?.[1] ?? code;
+export const voteLabel = (code: string | null, scale?: Scale) => voteName(code, scale) ?? "—";
+
+// Códigos do leitor que precisam de explicação; os demais aparecem como vieram.
+const reasons: Record<string, string> = {
+  incompatible_model: "A folha é de outro modelo de formulário. Nenhum voto foi publicado.",
+  // O leitor do Modelo 02 recusa assim tanto a folha de outro modelo quanto a grade ilegível.
+  model02_grid: "Não foi possível confirmar a grade do Modelo 02. Confira o modelo da folha. Nenhum voto foi publicado.",
+};
+export const reasonLabel = (code: string) => reasons[code] ?? code;
 
 const labels: Record<string, string> = {
   valid: "Válida", blank: "Em branco", pending: "Pendente", invalid: "Inválida", excluded: "Excluída",

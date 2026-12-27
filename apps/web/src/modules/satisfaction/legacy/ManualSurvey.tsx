@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react'
+import { useCallback, useState, type FormEvent } from 'react'
+import { modelDescription } from '../model'
 import { ClipboardCheck } from 'lucide-react'
 import { errorMessage, request } from './api'
 import { formatTimestamp } from './format'
@@ -10,10 +11,11 @@ import { ErrorState, PageHeading, useResource } from './ui'
 
 type Catalog = { indicators: ManualIndicator[] }
 type Receipt = { id: string; created_at: string; numbering: FormNumbering }
-const loadCatalog = (signal: AbortSignal) => request<Catalog>('/surveys/catalog', { signal })
 
 export function ManualSurvey({ campaign }: { campaign: Campaign }) {
-  const catalog = useResource('catalog', loadCatalog)
+  const model = campaign.form_model ?? 'modelo_01'
+  const loadCatalog = useCallback((signal: AbortSignal) => request<Catalog>(`/surveys/catalog?model=${model}`, { signal }), [model])
+  const catalog = useResource(model, loadCatalog)
   const [answers, setAnswers] = useState<ManualAnswerValues>({})
   const [comment, setComment] = useState('')
   const [receipt, setReceipt] = useState<Receipt>()
@@ -43,7 +45,7 @@ export function ManualSurvey({ campaign }: { campaign: Campaign }) {
 
   return <>
     <PageHeading title="Cadastro manual" description="Registre um formulário respondido e deixe em branco os indicadores sem resposta." />
-    <p className="notice campaign-destination"><strong>Destino</strong> {campaign.name} — {campaign.unit}</p>
+    <p className="notice campaign-destination"><strong>Destino</strong> {campaign.name} — {campaign.unit} · {modelDescription(campaign.form_model)}</p>
     {!canAddEntries(campaign) && <p className="notice notice-demo">O cadastro está pausado para esta pesquisa.</p>}
     {catalog.error && <ErrorState message={catalog.error} retry={catalog.reload} />}
     {canAddEntries(campaign) && catalog.data && <form className="panel import-panel" onSubmit={event => void submit(event)}>

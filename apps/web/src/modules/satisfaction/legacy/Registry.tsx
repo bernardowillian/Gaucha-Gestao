@@ -1,6 +1,7 @@
 import { InstitutionalCards } from './Isolation'
 import { UnitCardFrame } from '../../../core/UnitIdentity'
 import { useUnitCovers } from '../../../core/unitCovers'
+import { modelName } from '../model'
 import { Badge, Notice } from '../../../shared/ui'
 import { indicatorTone } from './indicatorTone'
 import { CampaignTransfer } from './CampaignTransfer'
@@ -248,7 +249,7 @@ export function UnitWorkspace({ id, tab, params, deleted }: {
       {!!unit.campaigns.length && <section className="unit-activity">
         <div className="home-section-heading"><h2>Pesquisas recentes</h2><a className="button button-secondary" href={unitHref(id, 'pesquisas')}>Ver histórico completo</a></div>
         <ul className="panel campaign-history unit-recent">{unit.campaigns.slice(0, 5).map(item => <li key={item.id}>
-          <a href={campaignHref(item.id)}>{item.name}</a><span>{periodLabel(item.reference_date)}</span>
+          <a href={campaignHref(item.id)}>{item.name}</a><span>{periodLabel(item.reference_date)} · {modelName(item.form_model)}</span>
           <span>{item.status === 'closed' ? 'Concluída' : 'Em andamento'}</span>
         </li>)}</ul>
       </section>}

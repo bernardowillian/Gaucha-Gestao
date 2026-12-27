@@ -30,7 +30,7 @@ Estados usados nas etapas: **concluída** (etapa de análise, decisão ou propos
 | SAT-08 | Arquivamento, restauração e continuidade | Postergada integralmente | [Contrato](CONTRACT.md#storage-arquivamento-e-transferência), [Paridade](SAT06_PARIDADE.md) |
 | SAT-09 | Homologação integral e capacidade | Concluída (23/12/2026): frentes #162, #165, #167 e #169, com jornada final aprovada. Prova de campo, medição na C30 e revisão independente não executadas | [Contrato](CONTRACT.md#planejamento-aprovado), [Guia Mestre](../../planning/GUIA_MESTRE_PREPARACAO_USO_GAUCHA_GESTAO_2026-11-04.md) |
 | SAT-10 | Piloto e transição operacional | Preparação e execução condicionadas aos gates aplicáveis | [Contrato](CONTRACT.md#planejamento-aprovado), [Guia Mestre](../../planning/GUIA_MESTRE_PREPARACAO_USO_GAUCHA_GESTAO_2026-11-04.md) |
-| SAT-M01 | Dois modelos de formulário | PR 1 (fundação e processamento) homologada no DEV pessoal em 27/12/2026, com ressalvas; aguarda revisão final e autorização de merge. PR 2 (interface, resultados e homologação) não iniciada. Modelo 02 indisponível para uso | [Contrato](CONTRACT.md#sat-m01--dois-modelos-de-formulário), [validação](VALIDATION.md#homologação-humana-em-27122026) |
+| SAT-M01 | Dois modelos de formulário | PR 1 (fundação e processamento) integrada em 27/12/2026 pela PR #170 (`047e8f3`), com CI pós-merge 11/11. PR 2 (interface, resultados e habilitação) implementada, em Draft; migration de habilitação não aplicada no DEV e homologação pendente | [Contrato](CONTRACT.md#sat-m01--dois-modelos-de-formulário), [validação](VALIDATION.md#sat-m01--pr-2) |
 | SAT-11 | Exportações Excel, PDF e evoluções | Postergada | [Contrato](CONTRACT.md#planejamento-aprovado), [Paridade](SAT06_PARIDADE.md) |
 
 ---
@@ -204,7 +204,7 @@ Os registros acima são históricos. Prevalecem o aceite integral e os [adiament
 
 ### Próximas ações
 
-1. Decidir a próxima frente. A SAT-10 permanece condicionada aos gates aplicáveis; SAT-08 e SAT-11 seguem adiadas. Nada começa sem autorização.
+1. Homologar a PR 2 da SAT-M01. Depois, decidir a próxima frente. A SAT-10 permanece condicionada aos gates aplicáveis; SAT-08 e SAT-11 seguem adiadas. Nada começa sem autorização.
 
 ### Bloqueios e decisões pendentes
 

@@ -5,16 +5,17 @@ import { Badge, EmptyState, Metric, Notice, PageTitle, Table } from "../../share
 import { isUuid, listResearches, rpc, SAT_ROOT, type Dashboard, type Unit } from "./api";
 import { formatNumber, formatPercent, formatTimestamp } from "./format";
 import { indicatorTone } from "./indicatorTone";
-import { indicators, summarize } from "./model";
+import { formModels, indicatorsFor, modelName, modelOfIndicator, modelsIn, scaleOf, summarize, type FormModel } from "./model";
+import { voteOptions, type Scale } from "./votes";
 import { PageButtons, Result, useData } from "./shared";
 import { voteDistribution } from "./voteDistribution";
 import type { Counts } from "./votes";
 
 import { VoteFace } from "./VoteFace";
 
-function Distribution({ counts }: { counts: Counts }) {
+function Distribution({ counts, scale }: { counts: Counts; scale: Scale }) {
   return <ul className="sat-votes">
-    {voteDistribution(counts).map(vote => <li key={vote.code}>
+    {voteDistribution(counts, scale).map(vote => <li key={vote.code}>
       <span className="sat-face"><VoteFace width={23} color={vote.color} code={vote.code}/>{vote.name}</span>
       {vote.percent === null ? <span aria-hidden="true">—</span> : <progress max={100} value={vote.percent} aria-label={vote.name} style={{ accentColor: vote.color }}/>}
       <span>{formatNumber(vote.value)} · {formatPercent(vote.percent)}</span>
@@ -23,6 +24,7 @@ function Distribution({ counts }: { counts: Counts }) {
 }
 
 function ring(counts: Counts) {
+  // As cores não dependem da nomenclatura.
   if (!counts.valid) return "var(--color-border)";
   let end = 0;
   return "conic-gradient(" + voteDistribution(counts).map(v => {
@@ -32,17 +34,22 @@ function ring(counts: Counts) {
   }).join(",") + ")";
 }
 
-function Summary({ data, indicator }: { data: Dashboard; indicator: string }) {
+function Summary({ data, indicator, fixed }: { data: Dashboard; indicator: string; fixed?: FormModel }) {
   const total = summarize(data.groups);
+  const models = indicator ? [modelOfIndicator(indicator)] : modelsIn(data.groups.map(group => group.indicator), fixed);
+  const scale = scaleOf(models);
+  const [[, first], [, second]] = voteOptions(scale);
   const [order, setOrder] = useState("");
-  const results = indicators.filter(([key]) => !indicator || key === indicator).map(([key,label]) => ({
-    key, label, counts: summarize(data.groups.filter(group => group.indicator === key))
-  }));
-  if (order) results.sort((a,b) => {
-    const x = a.counts.satisfaction, y = b.counts.satisfaction;
-    if (x === null || y === null) return Number(x === null) - Number(y === null);
-    return order === "asc" ? x-y : y-x;
-  });
+  const resultsFor = (model: FormModel) => {
+    const results = indicatorsFor(model).filter(([key]) => !indicator || key === indicator).map(([key,label]) => ({
+      key, label, counts: summarize(data.groups.filter(group => group.indicator === key))
+    }));
+    return order ? results.sort((a,b) => {
+      const x = a.counts.satisfaction, y = b.counts.satisfaction;
+      if (x === null || y === null) return Number(x === null) - Number(y === null);
+      return order === "asc" ? x-y : y-x;
+    }) : results;
+  };
   return <div className="sat-stack">
     {data.provisional && <Notice tone="warning">Resultados provisórios. Há pendências na conferência, nas respostas ou nos comentários.</Notice>}
     <div className="sat-metrics sat-sample">
@@ -58,18 +65,19 @@ function Summary({ data, indicator }: { data: Dashboard; indicator: string }) {
     <section className="card sat-section" aria-label="Distribuição de votos">
       <h2>Distribuição de votos</h2>
       <div className="sat-chart"><div className="sat-ring" data-tone={indicatorTone(total.satisfaction)} style={{ background: ring(total) }}><strong>{formatPercent(total.satisfaction)}</strong></div>
-      <Distribution counts={total}/></div>
-      <details><summary>Como calculamos a satisfação?</summary>Somamos os votos muito satisfeito e satisfeito e dividimos pelos votos válidos. Brancos, pendentes, inválidos e excluídos ficam fora do cálculo. Cada voto válido tem o mesmo peso.</details>
+      <Distribution counts={total} scale={scale}/></div>
+      <details><summary>Como calculamos a satisfação?</summary>Somamos os votos {first} e {second} e dividimos pelos votos válidos. Brancos, pendentes, inválidos e excluídos ficam fora do cálculo. Cada voto válido tem o mesmo peso.</details>
     </section>
     <section className="card sat-section"><h2>Resultados por indicador</h2>
       <label>Ordem dos indicadores<select value={order} onChange={e => setOrder(e.target.value)}>
         <option value="">Formulário</option><option value="asc">Menor satisfação primeiro</option><option value="desc">Maior satisfação primeiro</option>
       </select></label>
-      {results.map(({key,label,counts}) => {
+      {models.map(model => <div key={model}>{models.length > 1 && <h3>{modelName(model)}</h3>}
+      {resultsFor(model).map(({key,label,counts}) => {
         return <details key={key}><summary data-tone={indicatorTone(counts.satisfaction)}><Badge tone={({ empty:"neutral", high:"success", moderate:"warning", low:"danger" } as const)[indicatorTone(counts.satisfaction)]}>{formatPercent(counts.satisfaction)}</Badge> {label} · {counts.valid} válidos
-          <span className="sat-bar">{voteDistribution(counts).map(v => <span key={v.code} style={{width:(v.percent ?? 0)+"%",background:v.color}}/>)}</span></summary>
-          <Distribution counts={counts}/><p>{counts.blank} em branco · {counts.pending} pendentes · {counts.invalid} inválidos · {counts.excluded} excluídos</p></details>;
-      })}
+          <span className="sat-bar">{voteDistribution(counts, model).map(v => <span key={v.code} style={{width:(v.percent ?? 0)+"%",background:v.color}}/>)}</span></summary>
+          <Distribution counts={counts} scale={model}/><p>{counts.blank} em branco · {counts.pending} pendentes · {counts.invalid} inválidos · {counts.excluded} excluídos</p></details>;
+      })}</div>)}
     </section>
   </div>;
 }
@@ -109,9 +117,11 @@ export function Overview({ units, commentsOnly = false, fixed }: { units: Unit[]
     }
     return rows;
   });
+  const fixedModel = research ? list.data?.find(row => row.id === research)?.form_model : undefined;
+  const indicatorModels = research ? [fixedModel ?? "modelo_01" as FormModel] : formModels;
   const valid = unitValid && monthValid && researchValid && (!batch || batchList.data?.some(row => row.id === batch))
     && (!origin || origin === "manual" || origin === "imported")
-    && (!indicator || indicators.some(([code]) => code === indicator))
+    && (!indicator || indicatorModels.some(model => indicatorsFor(model).some(([code]) => code === indicator)))
     && Number.isSafeInteger(offset) && offset <= 2147483617;
   const data = useData(`dashboard:${params}:${valid}`, signal => valid
     ? rpc("sat04_dashboard", {
@@ -164,13 +174,15 @@ export function Overview({ units, commentsOnly = false, fixed }: { units: Unit[]
       </>}
       {!commentsOnly && <label>Indicador<select value={indicator} onChange={e => change("indicator", e.target.value)}>
         <option value="">Todos</option>
-        {indicators.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+        {indicatorModels.map(model => indicatorModels.length > 1
+          ? <optgroup key={model} label={modelName(model)}>{indicatorsFor(model).map(([code, label]) => <option key={code} value={code}>{label}</option>)}</optgroup>
+          : indicatorsFor(model).map(([code, label]) => <option key={code} value={code}>{label}</option>))}
       </select></label>}
     </div>
     {list.error && <Notice error>Não foi possível carregar as pesquisas. <button onClick={list.reload}>Tentar novamente</button></Notice>}
     {batchList.error && <Notice error>Não foi possível carregar os lotes. <button onClick={batchList.reload}>Tentar novamente</button></Notice>}
     <Result query={data} label="Carregando resultados…">{result => result ? <>
-      {!commentsOnly && <Summary data={result} indicator={indicator}/>}
+      {!commentsOnly && <Summary data={result} indicator={indicator} fixed={fixedModel}/>}
       <section className="card sat-section">
         <h2>{commentsOnly ? "Comentários transcritos" : "Comentários publicados"}</h2>
         <p>{result.comments_registered} transcritos · {result.comments_pending} pendentes</p>

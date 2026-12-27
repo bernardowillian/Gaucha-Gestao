@@ -1,4 +1,5 @@
 import { useAuth } from '../../../core/auth/AuthProvider'
+import { modelDescription, reasonLabel } from '../model'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { FileUp, Trash2, UploadCloud } from 'lucide-react'
 import { batchLabel, batchStatus, errorMessage, notificationsChanged, periodLabel, request, uploadImport, type BatchHeader, type UploadStatus, type UploadReceipt, type BatchMetadata } from './api'
@@ -82,7 +83,7 @@ function DocumentPages({ doc, busy, active, revision, action, campaign, batch }:
             {page.recovery_state === 'recovered' ? 'Consultar recuperação' : 'Recuperar página'}
           </a>}
           {page.profile && <span> · {page.profile}</span>}
-          {page.reason && <span> · {page.reason}</span>}
+          {page.reason && <span> · {reasonLabel(page.reason)}</span>}
           {page.possible_duplicate && <span> · Imagem idêntica em outra página. Confira a origem.</span>}
           {page.comment_status && <span> · {commentLabels[page.comment_status]}</span>}
           <button type="button" className="button button-secondary" aria-expanded={original === key}
@@ -543,6 +544,8 @@ export function Imports({ initialBatch, initialActionRequired, pendingBatches, c
   return <>
     <PageHeading title="Importar PDFs" description="Envie PDFs digitalizados para reconhecer as marcações e conferir o resultado por página." />
     <p className="notice campaign-destination"><strong>Destino</strong> {campaign.name} — {campaign.unit}</p>
+    <p className="notice campaign-destination"><strong>Formulário esperado</strong> {modelDescription(campaign.form_model)}.
+      Envie somente folhas deste modelo; as de outro são retidas sem publicar votos.</p>
     {!canAddEntries(campaign) && <p className="notice notice-demo">Novos envios estão pausados para esta pesquisa.</p>}
     {managementMessage && <p className="notice" role="status">{managementMessage}</p>}
     {batches.error && <ErrorState message={batches.error} retry={batches.reload} />}

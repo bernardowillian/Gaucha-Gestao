@@ -2,15 +2,10 @@ export { periodLabel } from './format'
 
 export type Mode = 'local' | 'demo'
 
-export const options = [
-  ['muito_satisfeito', 'Muito satisfeito'],
-  ['satisfeito', 'Satisfeito'],
-  ['razoavel', 'Razoável'],
-  ['insatisfeito', 'Insatisfeito'],
-  ['muito_insatisfeito', 'Muito insatisfeito'],
-] as const
-
-export type VoteCode = (typeof options)[number][0]
+import type { VoteCode } from '../votes'
+import type { FormModel } from '../model'
+export type { VoteCode }
+export { voteColors } from '../votes'
 
 export type Counts = {
   valid: number
@@ -38,17 +33,11 @@ export type DashboardData = Counts & {
   batches_incomplete: number
   batches_unconfirmed: number
   indicators: (Counts & { code: string; label: string })[]
+  /** Modelos com respostas no recorte. */
+  models?: FormModel[]
 }
 
 export type Unit = { id: string; code: string; name: string; active: boolean }
-export const voteColors = {
-  muito_satisfeito: 'var(--chart-very-positive)',
-  satisfeito: 'var(--chart-positive)',
-  razoavel: 'var(--chart-neutral)',
-  insatisfeito: 'var(--chart-negative)',
-  muito_insatisfeito: 'var(--chart-very-negative)',
-}
-
 export const notificationsChanged = 'gaucha:notifications-changed'
 
 export class RequestError extends Error {

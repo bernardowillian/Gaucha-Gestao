@@ -1,7 +1,7 @@
 import { Suspense, useState, type ComponentType, type ReactNode } from 'react'
 import {
-  AlertCircle, ChartPie, ChefHat, ClipboardList, Eye, FileX2, ListChecks, ScanLine,
-  ShieldCheck, Sparkles, Target, Thermometer, Users, Utensils, Wind, type LucideIcon,
+  AlertCircle, ChartPie, ChefHat, ClipboardList, Clock, Eye, FileX2, ListChecks, Package, ScanLine,
+  ShieldCheck, Shirt, Sparkles, Target, Thermometer, Users, Utensils, Wind, type LucideIcon,
 } from 'lucide-react'
 import type { DashboardData } from './api'
 import { formatNumber, formatPercent } from './format'
@@ -9,6 +9,14 @@ import { DashboardHelp } from './DashboardHelp'
 import { indicatorTone } from './indicatorTone'
 import { VoteFace } from './VoteFace'
 import { faceInk, voteDistribution } from './voteDistribution'
+import { modelName, modelOfIndicator, scaleOf, type FormModel } from '../model'
+import { voteOptions, type Scale } from '../votes'
+
+const scaleFor = (data: DashboardData) => scaleOf(data.models ?? ['modelo_01'])
+const favorableNames = (scale: Scale) => {
+  const [[, first], [, second]] = voteOptions(scale)
+  return [first, second] as const
+}
 
 function countLabel(count: number, singular: string, plural: string) {
   return `${formatNumber(count)} ${count === 1 ? singular : plural}`
@@ -39,9 +47,10 @@ function HelpCounts({ counts }: { counts: { value: number; label: string }[] }) 
 function Satisfaction({ data }: { data: DashboardData }) {
   const { muito_satisfeito: verySatisfied, satisfeito: satisfied } = data.distribution
   const percent = formatPercent(data.satisfaction)
+  const [first, second] = favorableNames(scaleFor(data))
   const counts = [
-    { value: verySatisfied, label: 'Muito satisfeito' },
-    { value: satisfied, label: 'Satisfeito' },
+    { value: verySatisfied, label: first },
+    { value: satisfied, label: second },
     { value: verySatisfied + satisfied, label: 'Total de avaliações favoráveis' },
     { value: data.valid, label: 'Total de votos válidos' },
   ]
@@ -53,7 +62,7 @@ function Satisfaction({ data }: { data: DashboardData }) {
         <h2 id="satisfaction-title">Satisfação geral</h2>
       </div>
       <DashboardHelp label="Como calculamos?" title="Como calculamos a satisfação?">
-        <p>Consideramos favoráveis as avaliações Muito satisfeito e Satisfeito. O índice de satisfação
+        <p>Consideramos favoráveis as avaliações {first} e {second}. O índice de satisfação
           corresponde à proporção dessas avaliações entre todos os votos válidos.</p>
         <HelpCounts counts={counts} />
         {data.valid === 0
@@ -71,9 +80,22 @@ function Satisfaction({ data }: { data: DashboardData }) {
   </section>
 }
 
+// Cada formulário tem todos os critérios do seu modelo; o total de um critério é o de formulários.
+function sample(data: DashboardData) {
+  const models = data.models ?? ['modelo_01']
+  return models.map(model => {
+    const rows = data.indicators.filter(item => models.length === 1 || modelOfIndicator(item.code) === model)
+    const forms = models.length === 1 ? data.surveys
+      : Math.max(0, ...rows.map(item => item.valid + item.blank + item.pending + item.invalid + item.excluded))
+    return { model, criteria: rows.length, forms }
+  })
+}
+
 function ResponseBase({ data }: { data: DashboardData }) {
-  const criteria = data.indicators.length
-  const expected = data.surveys * criteria
+  const groups = sample(data)
+  const mixed = groups.length > 1
+  const expected = groups.reduce((total, group) => total + group.forms * group.criteria, 0)
+  const forms = groups.reduce((total, group) => total + group.forms, 0)
   const verySatisfied = data.distribution.muito_satisfeito
   const counts = [
     { value: data.valid, label: 'Votos válidos' },
@@ -84,12 +106,13 @@ function ResponseBase({ data }: { data: DashboardData }) {
   ]
   const recorded = counts.reduce((total, { value }) => total + value, 0)
   return <>
-    <p>Cada cartão pode gerar até {formatNumber(criteria)} votos, um por critério. Por isso, a quantidade de
+    <p>Cada cartão pode gerar até um voto por critério do seu modelo. Por isso, a quantidade de
       votos pode ser superior à quantidade de formulários respondidos.</p>
-    <p className="dashboard-help-equation">
-      {countLabel(data.surveys, 'formulário', 'formulários')} × {countLabel(criteria, 'critério', 'critérios')} =
-      {' '}<strong>{countLabel(expected, 'campo possível', 'campos possíveis')}</strong>
-    </p>
+    {groups.map(group => <p className="dashboard-help-equation" key={group.model}>
+      {mixed && `${modelName(group.model)}: `}
+      {countLabel(group.forms, 'formulário', 'formulários')} × {countLabel(group.criteria, 'critério', 'critérios')} =
+      {' '}<strong>{countLabel(group.forms * group.criteria, 'campo possível', 'campos possíveis')}</strong>
+    </p>)}
     <HelpCounts counts={[
       ...counts,
       { value: recorded, label: 'Total de campos contabilizados' },
@@ -98,11 +121,11 @@ function ResponseBase({ data }: { data: DashboardData }) {
     <p className="dashboard-help-equation">
       {counts.map(({ value }) => formatNumber(value)).join(' + ')} = <strong>{formatNumber(recorded)}</strong>
     </p>
-    {recorded === expected
+    {recorded === expected && forms === data.surveys
       ? <p>Os totais contabilizado e esperado coincidem.</p>
       : <p className="dashboard-help-discrepancy"><strong>Divergência na base.</strong> Foram contabilizados
         {' '}{formatNumber(recorded)} de {formatNumber(expected)} campos esperados.</p>}
-    <p>“Muito satisfeito” foi a opção em {countLabel(verySatisfied, 'voto individual', 'votos individuais')}.
+    <p>“{favorableNames(scaleFor(data))[0]}” foi a opção em {countLabel(verySatisfied, 'voto individual', 'votos individuais')}.
       Esses votos correspondem a respostas por critério, sem equivalência direta com o número de pessoas ou formulários.</p>
     <p>Os percentuais do gráfico circular usam apenas os votos válidos como denominador.</p>
     <p className="dashboard-help-note">A conferência verifica a soma dos campos. A precisão do reconhecimento
@@ -113,7 +136,7 @@ function ResponseBase({ data }: { data: DashboardData }) {
 type Chart = ComponentType<Parameters<typeof import('./DistributionChart').default>[0]>
 
 function Distribution({ data, showHelp, chart: DistributionChart }: { data: DashboardData; showHelp: boolean; chart: Chart }) {
-  const votes = voteDistribution(data)
+  const votes = voteDistribution(data, scaleFor(data))
   return <section className="panel chart-panel distribution-panel" aria-labelledby="distribution-title">
     <header className="panel-heading distribution-heading">
       <div><h2 id="distribution-title">Distribuição de respostas</h2><p>Votos válidos por opção de resposta.</p></div>
@@ -152,16 +175,39 @@ const indicatorAppearance: Record<string, { icon: LucideIcon; name?: string }> =
   higiene_alimentos: { icon: ShieldCheck },
   atendimento: { icon: Users },
   higiene_utensilios: { icon: Sparkles },
+  m02_variedade: { icon: Utensils },
+  m02_pontualidade: { icon: Clock },
+  m02_integridade: { icon: Package },
+  m02_apresentacao: { icon: Eye },
+  m02_temperatura: { icon: Thermometer },
+  m02_sabor_aroma: { icon: ChefHat },
+  m02_higiene_alimentos: { icon: ShieldCheck },
+  m02_apresentacao_equipe: { icon: Shirt },
+  m02_cordialidade: { icon: Users },
+  m02_higiene_utensilios: { icon: Sparkles },
 }
 
-function IndicatorSummary({ data }: { data: DashboardData }) {
-  return <section aria-labelledby="indicator-summary-title">
+// Cada modelo tem critérios e nomenclatura próprios; não se misturam na mesma lista.
+function byModel(data: DashboardData) {
+  const models = data.models ?? ['modelo_01']
+  return models.map(model => ({
+    model, suffix: models.length > 1 ? ` · ${modelName(model)}` : '',
+    indicators: data.indicators.filter(item => models.length === 1 || modelOfIndicator(item.code) === model),
+  }))
+}
+
+type ModelGroup = { model: FormModel; suffix: string; indicators: DashboardData['indicators'] }
+
+function IndicatorSummary({ model, suffix, indicators }: ModelGroup) {
+  const [first, second] = favorableNames(model)
+  const title = `indicator-summary-title${suffix && `-${model}`}`
+  return <section aria-labelledby={title}>
     <header className="panel-heading indicator-summary-heading">
-      <div><h2 id="indicator-summary-title">Satisfação favorável por critério</h2>
-        <p>Percentual de “Muito satisfeito” e “Satisfeito” entre os votos válidos de cada critério.</p></div>
+      <div><h2 id={title}>Satisfação favorável por critério{suffix}</h2>
+        <p>Percentual de “{first}” e “{second}” entre os votos válidos de cada critério.</p></div>
     </header>
     <ul className="indicator-summary-grid">
-      {data.indicators.map(({ code, label, satisfaction, valid, distribution }) => {
+      {indicators.map(({ code, label, satisfaction, valid, distribution }) => {
         const favorable = distribution.muito_satisfeito + distribution.satisfeito
         const { icon: Icon, name } = indicatorAppearance[code] ?? { icon: ListChecks }
         const percent = valid > 0 ? satisfaction : null
@@ -181,15 +227,16 @@ function IndicatorSummary({ data }: { data: DashboardData }) {
   </section>
 }
 
-function Indicators({ data }: { data: DashboardData }) {
+function Indicators({ model, suffix, indicators: items }: ModelGroup) {
   const [sort, setSort] = useState('form')
-  const indicators = sort === 'form' ? data.indicators : [...data.indicators].sort((a, b) =>
+  const title = `indicators-title${suffix && `-${model}`}`
+  const indicators = sort === 'form' ? items : [...items].sort((a, b) =>
     (sort === 'highest' ? (b.satisfaction ?? -1) - (a.satisfaction ?? -1)
       : (a.satisfaction ?? 101) - (b.satisfaction ?? 101)))
-  return <section className="panel chart-panel" aria-labelledby="indicators-title">
+  return <section className="panel chart-panel" aria-labelledby={title}>
     <header className="panel-heading">
-      <div><h2 id="indicators-title">Satisfação por indicador</h2><p>Distribuição dos votos válidos por critério.</p></div>
-      <select aria-label="Ordem dos indicadores" value={sort} onChange={event => setSort(event.target.value)}>
+      <div><h2 id={title}>Satisfação por indicador{suffix}</h2><p>Distribuição dos votos válidos por critério.</p></div>
+      <select aria-label={`Ordem dos indicadores${suffix}`} value={sort} onChange={event => setSort(event.target.value)}>
         <option value="form">Ordem do formulário</option>
         <option value="highest">Maior satisfação</option>
         <option value="lowest">Menor satisfação</option>
@@ -197,7 +244,7 @@ function Indicators({ data }: { data: DashboardData }) {
     </header>
     <ul className="indicator-list">
       {indicators.map(indicator => {
-        const votes = voteDistribution(indicator)
+        const votes = voteDistribution(indicator, model)
         return <li key={indicator.code} className="indicator-row">
           <div className="indicator-label"><h3>{indicator.label}</h3>
             <strong data-tone={indicatorTone(indicator.satisfaction)} aria-label={`Satisfação: ${formatPercent(indicator.satisfaction)}`}>{formatPercent(indicator.satisfaction)}</strong>
@@ -275,8 +322,8 @@ export function DashboardView({ data, fixedCampaign = false, consolidated = fals
     <div className="dashboard-charts" id={portable ? 'indicadores' : undefined}>
       {fixedCampaign && <Satisfaction data={data} />}
       <Distribution data={data} showHelp={showSummary} chart={chart} />
-      {showSummary && <IndicatorSummary data={data} />}
-      <Indicators data={data} />
+      {showSummary && byModel(data).map(group => <IndicatorSummary key={group.model} {...group} />)}
+      {byModel(data).map(group => <Indicators key={group.model} {...group} />)}
     </div>
     {comments}
     <section className="panel sample-note" aria-label="Amostra analisada">

@@ -448,13 +448,17 @@ select set_config('sat06_fixture.file',:'file',true) as fixture_file,
     'comment_version',0,'marks',jsonb_object_agg(code,case when ordinal=1 then '[]'::jsonb
       else '["insatisfeito","satisfeito"]'::jsonb end))::text,true) as fixture_payload
   from satisfaction.indicators where model='modelo_01' \gset
--- SAT-M01: modelo indisponível, troca só com a pesquisa vazia e catálogo exato por modelo.
+-- SAT-M01: habilitação, modelo indisponível, troca só com a pesquisa vazia e catálogo exato por modelo.
 savepoint sat_m01;
 do $$
 declare r uuid := current_setting('sat06_fixture.research')::uuid;
   unit uuid; f uuid;
 begin
   select unit_id into unit from satisfaction.researches where id=r;
+  if not exists (select from satisfaction.form_models where code='modelo_02' and available) then
+    raise exception 'Modelo 02 não habilitado pela migration'; end if;
+  -- A indisponibilidade segue como correção adiante e precisa continuar valendo no banco.
+  update satisfaction.form_models set available=false where code='modelo_02';
   begin
     insert into satisfaction.researches(unit_id,name,competence,form_model) values (unit,'Indisponível','2086-08-01','modelo_02');
     raise exception 'Modelo indisponível aceito';
@@ -494,8 +498,55 @@ begin
     raise exception 'Resposta de outro modelo aceita';
   exception when check_violation then null; end;
 end $$;
+-- Recuperação, revisão e desfazer de uma página de pesquisa do Modelo 02.
+do $$
+declare r uuid := current_setting('sat_m01.research')::uuid; b uuid; d uuid := gen_random_uuid();
+begin
+  insert into satisfaction.batches(research_id,status) values (r,'completed') returning id into b;
+  insert into satisfaction.documents(id,research_id,batch_id,original_name,byte_size)
+    values (d,r,b,'sintetico-modelo-02.pdf',1);
+  insert into satisfaction.pages(research_id,batch_id,document_id,page_number,status,recovery_state,reason_code)
+    values (r,b,d,1,'failed','pending','incompatible_model');
+  perform set_config('sat_m01.document',d::text,true);
+  perform set_config('sat_m01.marks',(select jsonb_object_agg(code,'["satisfeito"]'::jsonb)::text
+    from satisfaction.indicators where model='modelo_02'),true);
+  perform set_config('sat_m01.other_marks',(select jsonb_object_agg(code,'["satisfeito"]'::jsonb)::text
+    from satisfaction.indicators where model='modelo_01'),true);
+end $$;
+set local role authenticated;
+do $$
+declare
+  r uuid := current_setting('sat_m01.research')::uuid;
+  d uuid := current_setting('sat_m01.document')::uuid;
+  marks jsonb; f jsonb; form uuid;
+begin
+  if (public.sat04_dashboard(p_research=>r)->>'recovered')::int<>0 then raise exception 'Página retida publicada'; end if;
+  marks := current_setting('sat_m01.other_marks')::jsonb;
+  begin
+    perform public.sat05_decide_page(d,1,0,gen_random_uuid(),'save',null,
+      jsonb_build_object('comment','none','text',null,'comment_version',0,'marks',marks));
+    raise exception 'Recuperação com catálogo de outro modelo aceita';
+  exception when sqlstate '22023' then null; end;
+  marks := current_setting('sat_m01.marks')::jsonb;
+  perform public.sat05_decide_page(d,1,0,gen_random_uuid(),'save',null,
+    jsonb_build_object('comment','transcribe','text','Comentário sintético do Modelo 02','comment_version',0,'marks',marks));
+  select form_id into strict form from public.sat06_pages(r,null,d,1) where received_at is not null;
+  f := public.sat04_form(form);
+  if jsonb_array_length(f->'answers')<>10 or f->>'body' is distinct from 'Comentário sintético do Modelo 02'
+    or exists (select from jsonb_array_elements(f->'answers') a where a->>'indicator' not like 'm02\_%')
+    then raise exception 'Recuperação do Modelo 02 divergente'; end if;
+  -- Página recuperada de leitura recusada não entra na revisão de votos.
+  begin
+    perform public.sat04_review_answer(form,'m02_variedade',1,'valid','insatisfeito');
+    raise exception 'Revisão de página recuperada aceita';
+  exception when sqlstate 'PT409' then null; end;
+  if (select sum((g->>'total')::int) from jsonb_array_elements(public.sat04_dashboard(p_research=>r)->'groups') g
+      where g->>'state'='valid')<>10 then raise exception 'Totais do Modelo 02 divergentes'; end if;
+end $$;
+reset role;
+set constraints all immediate;
 rollback to sat_m01;
-\echo PASS SAT-M01: disponibilidade, bloqueio do modelo e catálogo exato por modelo.
+\echo PASS SAT-M01: disponibilidade, bloqueio do modelo, catálogo exato e recuperação do Modelo 02.
 savepoint without_scope;
 delete from core.user_role_assignments where user_id=:'actor' and unit_id=:'unit';
 set local role authenticated;

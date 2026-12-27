@@ -127,9 +127,21 @@ Decisões do mantenedor para os formulários "Modelo 01" (8 indicadores) e "Mode
 2. O OMR lê apenas votos e comentários. Data, horário e identificação do respondente não são lidos.
 3. Cada modelo tem catálogo próprio. O Modelo 01 mantém os códigos existentes; o Modelo 02 usa códigos com prefixo `m02_`. O banco exige o conjunto exato do modelo em cada formulário.
 4. Folha de um modelo enviada à pesquisa do outro não publica votos.
-5. Em resultados mistos, o consolidado geral soma os votos válidos, com detalhamento separado por modelo e nomenclatura combinada.
-6. `satisfaction.form_models` controla a disponibilidade. O Modelo 02 permanece indisponível até a PR 2, que entrega a seleção na interface, a revisão humana e os resultados.
+5. Em resultados mistos, o consolidado geral soma os votos válidos, com detalhamento separado por modelo e nomenclatura combinada. A satisfação geral continua sendo os votos das duas primeiras opções sobre todos os votos válidos, sem média entre modelos.
+6. `satisfaction.form_models` controla a disponibilidade. A migration `20261227120000` habilita o Modelo 02, junto da seleção na interface, da revisão humana e dos resultados. Correção adiante, se necessária: voltar `available` para `false`, o que impede novas escolhas do modelo sem alterar pesquisas e respostas existentes.
 7. A importação histórica SAT-07 (ZIP v1/v2) continua exclusiva do Modelo 01. No hash do estado publicado, `form_model` fica de fora quando é `modelo_01`, para preservar os recibos anteriores; outro modelo aparece como divergência.
+
+Os códigos das cinco opções são os mesmos; só o nome exibido muda:
+
+| Modelo 01 | Modelo 02 | Recorte misto |
+| --- | --- | --- |
+| Muito satisfeito | Ótimo | Muito satisfeito / Ótimo |
+| Satisfeito | Bom | Satisfeito / Bom |
+| Razoável | Regular | Razoável / Regular |
+| Insatisfeito | Ruim | Insatisfeito / Ruim |
+| Muito insatisfeito | Péssimo | Muito insatisfeito / Péssimo |
+
+O recorte misto usa o nome combinado nos totais gerais; o detalhamento por critério é separado por modelo e usa o nome do próprio modelo. A grafia combinada foi adotada na PR 2 e depende de confirmação na homologação.
 
 O leitor do Modelo 02 (`omr-m02-1.0`) localiza a grade pelas proporções impressas e recusa a página quando não a confirma. Com mais de uma marca confirmada na mesma linha, vale a regra existente `best_marked_option_v1`. Por decisão do mantenedor em 26/12/2026, ela permanece nos dois modelos, com a limitação conhecida de publicar uma opção rasurada quando ela é mais favorável que a marca mantida.
 

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { client } from "../../core/client";
 import type { VoteCode } from "./votes";
+import type { FormModel } from "./model";
 
 export const SAT_READ = "satisfaction.research.read";
 export const SAT_ROOT = "/satisfaction";
@@ -8,7 +9,7 @@ export const isUuid = (value: string) => /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{
 
 export type Unit = { id: string; code: string; name: string; active: boolean };
 export type Research = {
-  id: string; unit_id: string; name: string; created_at?: string; updated_at?: string; competence: string; version: number; closed_at: string | null;
+  id: string; unit_id: string; name: string; created_at?: string; updated_at?: string; competence: string; version: number; closed_at: string | null; form_model?: FormModel;
 };
 export type OverviewRow = Research & {
   forms: number; manual: number; imported: number; recovered: number;
@@ -146,6 +147,12 @@ export async function rpc<Name extends keyof Contracts>(name: Name, args: Args =
   }
   if (status === 409 && error.message === "Confirme a conclusão com pendências") {
     throw new SatisfactionError("Há pendências. Confirme se deseja concluir a pesquisa.", "confirmation");
+  }
+  if (status === 409 && error.message === "O modelo não pode mudar após a entrada de formulários") {
+    throw new SatisfactionError("O modelo só pode mudar com a pesquisa vazia, sem formulários, lotes ou importação em andamento.", "conflict");
+  }
+  if (error.message === "Modelo de formulário indisponível") {
+    throw new SatisfactionError("Este modelo de formulário ainda não está disponível neste ambiente.", "input");
   }
   if (status === 409 || error.code === "40001" || error.code === "40P01") {
     throw new SatisfactionError("A operação encontrou um conflito. Recarregue o estado atual antes de tentar novamente.", "conflict");

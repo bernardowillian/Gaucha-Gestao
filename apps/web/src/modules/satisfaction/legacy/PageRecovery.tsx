@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { FileSearch } from 'lucide-react'
-import { batchLabel, errorMessage, options, request, type BatchHeader } from './api'
+import { batchLabel, errorMessage, request, type BatchHeader } from './api'
+import { useVoteOptions } from '../votes'
+import { indicatorLabel, modelDescription, reasonLabel } from '../model'
 import { canAddEntries, campaignHref, type Campaign } from './campaign'
 import { formatPercent, formatTimestamp } from './format'
 import { indicatorTone } from './indicatorTone'
@@ -57,6 +59,7 @@ export function recoveryHref(campaign: string, batch?: string, file?: string, pa
 }
 
 export function RecoveryHistory({ history, attempts }: { history: RecoveryEvent[]; attempts: RecoveryAttempt[] }) {
+  const options = useVoteOptions()
   return <details className="page-recovery-history">
     <summary>Histórico de leituras e decisões</summary>
     <ul className="page-details">
@@ -64,17 +67,18 @@ export function RecoveryHistory({ history, attempts }: { history: RecoveryEvent[
         {formatTimestamp(item.at)} · {actionLabels[item.action] ?? item.action}
         {item.justification && <span>{item.justification}</span>}
         {item.marks && <ul>{Object.entries(item.marks).map(([indicator, marks]) =>
-          <li key={indicator}>{criterionLabels[indicator]} · {marks.map(mark => options.find(([code]) => code === mark)?.[1]).join(', ') || 'Em branco'}</li>)}</ul>}
+          <li key={indicator}>{criterionLabels[indicator] ?? indicatorLabel(indicator)} · {marks.map(mark => options.find(([code]) => code === mark)?.[1]).join(', ') || 'Em branco'}</li>)}</ul>}
       </li>)}
       {attempts.map((item, index) => <li key={index}>
         {formatTimestamp(item.at)} · {item.algorithm_version ?? 'OMR'} · {item.status === 'recognized' ? 'Leitura concluída' : 'Leitura rejeitada'}
-        {item.reason && <span>{item.reason}</span>}
+        {item.reason && <span>{reasonLabel(item.reason)}</span>}
       </li>)}
     </ul>
   </details>
 }
 
 export function PageRecovery({ campaign, params }: { campaign: Campaign; params: URLSearchParams }) {
+  const options = useVoteOptions()
   const view = usePageView()
   const path = `/campaigns/${campaign.id}/page-recovery`
   const [batches, setBatches] = useState<BatchHeader[]>([])
@@ -142,7 +146,7 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
     void work(async () => {
       const [batches, catalog] = await Promise.all([
         request<BatchHeader[]>(`/imports?campaign_id=${campaign.id}`),
-        request<{ indicators: ManualIndicator[] }>('/surveys/catalog'),
+        request<{ indicators: ManualIndicator[] }>(`/surveys/catalog?model=${campaign.form_model ?? 'modelo_01'}`),
         load(filter, 0, page ? `${file}/${page}` : undefined),
       ])
       if (alive.current) { setBatches(batches); setCatalog(catalog.indicators) }
@@ -254,6 +258,7 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
 
   return <>
     <PageHeading title="Recuperação de páginas" description="Confira o PDF original e registre as respostas das páginas rejeitadas." />
+    <p className="notice campaign-destination"><strong>Formulário</strong> {modelDescription(campaign.form_model)}</p>
     <fieldset className="panel import-fields import-panel review-filters" aria-label="Filtros da recuperação" disabled={busy}>
       <label>Lote<select value={batch} onChange={event => changeFilters({ batch: event.target.value, file: '', reason: '' })}>
         <option value="">Todos os lotes</option>
@@ -289,7 +294,7 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
               disabled={busy} onClick={() => select((queue?.offset ?? 0) + index)}>
               <strong>{row.filename} · Página {row.page}</strong>
               <span>{batchLabel({ number: row.batch_number, name: row.batch_name })} · {campaign.name}</span>
-              {row.reason && <small>{row.reason}</small>}
+              {row.reason && <small>{reasonLabel(row.reason)}</small>}
               <span className="status">{recoveryStates[row.state]}</span>
             </button></li>)}</ul>
           {queue && queue.total > PAGE_SIZE && <div className="form-actions">
@@ -303,7 +308,7 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
           <h2>{detail.filename} · Página {detail.page}</h2>
           <p>{batchLabel({ number: detail.batch_number, name: detail.batch_name })} · {campaign.name}</p>
           <p><strong>{recoveryStates[detail.state]}</strong></p>
-          {detail.reason && <p>{detail.reason}</p>}
+          {detail.reason && <p>{reasonLabel(detail.reason)}</p>}
           {detail.algorithm_version && <p className="muted">OMR · {detail.algorithm_version}</p>}
           <PdfPageViewer view={view} key={detail.batch_id} document={detail.document_id} page={detail.page} transcription />
           <h3>Respostas da página</h3>

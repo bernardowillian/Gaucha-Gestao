@@ -1,10 +1,12 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { options, voteColors } from './api'
+import { voteColors } from './api'
+import { useVoteOptions } from '../votes'
 import { VoteFace } from './VoteFace'
 
 export function VoteOptions({ name, value, onChange, children, marks }: {
   name: string; value?: string; marks?: string[]; onChange: (code: string) => void; children?: ReactNode
 }) {
+  const options = useVoteOptions()
   return <div className="vote-options">
     {options.map(([code, label]) => <label className="vote-option" key={code}
       style={{ '--vote-color': voteColors[code] } as CSSProperties}>
