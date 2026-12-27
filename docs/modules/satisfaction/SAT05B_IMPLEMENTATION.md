@@ -171,7 +171,7 @@ Para revogar, o operador confirma `disable_consumer` e então executa `drain_con
 
 Em reconciliação, use somente a chave exata e aguarde o fim da janela de transferência. Um original divergente fica fora da fila. `reconcile_original` serializa a inspeção, conserva o fingerprint quando existe objeto ou falta evidência da ausência física, e registra a observação do operador. A liberação exige confirmação da ausência física ou limpeza específica autorizada. `reconcile_evidence` inventaria a instância de uma tentativa encerrada sem excluir arquivos. Interrompa o perfil e desabilite os consumidores antes de uma intervenção.
 
-As mudanças privilegiadas têm trilha separada em `satisfaction_control.platform_changes`. A reversão operacional começa pelo perfil desabilitado e pelos logins em `NOLOGIN`. Um retorno autorizado das ACLs compara `acl_before` com o catálogo e restaura somente a concessão de `PUBLIC` nas assinaturas registradas, preservando os grants explícitos e os objetos. Com essas concessões presentes, a condição de habilitação SQL falha.
+As mudanças privilegiadas têm trilha separada em `satisfaction_control.platform_changes`. Fora de DEV e CI, só a [instalação persistente da C30](../../operations/C30_INSTALLATION.md) tem etapa própria, com escopo `persistent_c30`, ainda sem GO de execução. A reversão operacional começa pelo perfil desabilitado e pelos logins em `NOLOGIN`. Um retorno autorizado das ACLs compara `acl_before` com o catálogo e restaura somente a concessão de `PUBLIC` nas assinaturas registradas, preservando os grants explícitos e os objetos. Com essas concessões presentes, a condição de habilitação SQL falha.
 
 
 ## SAT-05B-R01 — Revisão dos estados, da autoridade e das provas
