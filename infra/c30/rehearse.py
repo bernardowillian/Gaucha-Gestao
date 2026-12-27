@@ -59,7 +59,7 @@ class Client:
 
     def call(self, method, path, *, token=None, body=None, headers=None):
         connection = HTTPConnection("127.0.0.1", self.port, timeout=60)
-        headers = {"apikey": self.anon, **(headers or {})}
+        headers = {**({"apikey": self.anon} if self.anon else {}), **(headers or {})}
         if token:
             headers["Authorization"] = "Bearer " + token
         if isinstance(body, dict):
@@ -233,6 +233,9 @@ def rehearse(temporary):
         check(limits == f"2000000000 {1024 ** 3} true no", "limites do worker: " + limits)
         passed("negativas de sessão, unidade, anônimo e HBA; loopback único; worker com 2 CPUs e 1 GiB.")
 
+        verify_anonymous_surface(values, Client(port, None))
+        passed("sem apikey: nada é lido; anônimo sem relações, tabelas com RLS e só duas funções inertes.")
+
         verify_backup_profile(values, data)
         passed("perfil de backup reconhece a composição; parada ordenada limpa e banco sem escritores.")
 
@@ -281,6 +284,34 @@ def variant(pdf):
     """Mesmo formulário com bytes diferentes, para não ser tratado como duplicata."""
     start = pdf.rindex(b"startxref")
     return pdf[:start] + b"%" + uuid4().hex.encode() + b"\n" + pdf[start:]
+
+
+def verify_anonymous_surface(values, client):
+    """O gateway não exige apikey: a fronteira precisa estar no Identity, nos grants e na RLS."""
+    for method, path, schema in (("GET", "/rest/v1/profiles?select=id", "core"),
+                                 ("GET", "/rest/v1/units?select=id", "core"),
+                                 ("GET", "/rest/v1/inspections?select=id", "audit"),
+                                 ("GET", "/rest/v1/plans?select=id", "action_plans"),
+                                 ("POST", "/rest/v1/rpc/sat04_create_manual", "public"),
+                                 ("GET", "/storage/v1/bucket", "public"),
+                                 ("GET", "/auth/v1/admin/users", "public")):
+        status, _, _ = client.call(method, path, headers={"Accept-Profile": schema, "Content-Profile": schema})
+        check(status >= 400, f"sem apikey aceitou {path}: HTTP {status}")
+    exposed = "('public','graphql_public','core','audit','action_plans','abc')"
+    relations = c30.sql(values, f"""select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace
+        where n.nspname in {exposed} and c.relkind in ('r','v','m','p','f')
+        and (has_table_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,DELETE')
+          or has_any_column_privilege('anon',c.oid,'SELECT,INSERT,UPDATE'))""", user="supabase_admin")
+    check(relations == "0", "anônimo com privilégio em relações: " + relations)
+    open_tables = c30.sql(values, f"""select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace
+        where n.nspname in {exposed} and c.relkind in ('r','p') and not c.relrowsecurity""", user="supabase_admin")
+    check(open_tables == "0", "tabela exposta sem RLS: " + open_tables)
+    functions = c30.sql(values, f"""select n.nspname||'.'||p.proname from pg_proc p
+        join pg_namespace n on n.oid=p.pronamespace where n.nspname in {exposed}
+        and has_schema_privilege('anon',n.oid,'USAGE') and has_function_privilege('anon',p.oid,'EXECUTE')
+        order by 1""", user="supabase_admin").split()
+    check(functions == ["graphql_public.graphql", "public.identity_pre_request"],
+          "funções do anônimo: " + ", ".join(functions))
 
 
 def verify_backup_profile(values, data):

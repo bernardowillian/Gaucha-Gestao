@@ -40,7 +40,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
       C30_INSTANCE_ID: ${C30_INSTANCE_ID:?}
     volumes:
-      # create_host_path=false: sem o HDD montado a partida falha em vez de criar um banco vazio.
+      # create_host_path=false: sem o volume de dados montado a partida falha em vez de criar um banco vazio.
       - {type: bind, source: "${C30_DATA_ROOT:?}/postgres", target: /var/lib/postgresql/data, bind: {create_host_path: false}}
       - db-config:/etc/postgresql-custom
       - {type: bind, source: "${C30_CONFIG_DIR:?}/pg_hba.conf", target: /gg-pg-hba.conf, read_only: true, bind: {create_host_path: false}}

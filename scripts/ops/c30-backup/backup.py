@@ -27,18 +27,20 @@ SHARED_CLIENT = "202264815644.apps.googleusercontent.com"
 RCLONE = ("-o", "rclone.program=/usr/bin/rclone", "-o",
           "rclone.args=serve restic --stdio --append-only --retries 2 --contimeout 15s --timeout 60s")
 ENV = {"PATH": "/usr/bin:/bin", "HOME": "/var/lib/gaucha-backup", "LC_ALL": "C", "TZ": "UTC"}
-DATA = "/armazenamento2/gaucha-gestao"
+# A composição persistente mantém os dados no SSD, no volume /home.
+C30_DATA = "/home/gaucha-gestao/c30"
 # Composições reconhecidas. A ordem de WRITERS é a de parada; a retomada usa a inversa.
 # Cada rede do banco admite exatamente os serviços listados.
 PROFILES = {
     "gaucha-staging": {
-        "writers": WRITERS, "storage": STORAGE, "storage_mount": "/var/lib/storage", "pgdata": PGDATA,
+        "writers": WRITERS, "storage": STORAGE, "storage_mount": "/var/lib/storage", "pgdata": PGDATA, "host_mount": "/armazenamento2",
         "marker": "staging", "db_networks": {"default": ("db", *WRITERS)}, "idle_workers": False,
     },
     "gaucha-c30": {
         "writers": ("kong", "satisfaction-upload", "satisfaction-worker", "satisfaction-transfer",
                     "rest", "identity", "auth", "storage"),
-        "storage": Path(DATA + "/c30/storage"), "storage_mount": "/mnt", "pgdata": DATA + "/c30/postgres",
+        "storage": Path(C30_DATA + "/storage"), "storage_mount": "/mnt", "pgdata": C30_DATA + "/postgres",
+        "host_mount": "/home",
         "marker": "c30_persistent",
         # A imagem desta composição mantém os processos do pg_cron e do pg_net ligados ao banco.
         "idle_workers": True,
@@ -241,7 +243,7 @@ def capture():
     building = STATE / "building"
     require(not any(p.exists() for p in (journal, package, building)), "capture-state-exists")
     require(STORAGE.is_dir() and STORAGE.resolve() == STORAGE, "storage-path")
-    command("mountpoint", "-q", "/armazenamento2")
+    command("mountpoint", "-q", PROFILE["host_mount"])
     containers = target(cfg)
     structure = CONFIG / "structure"
     recovery = CONFIG / "recovery.age"

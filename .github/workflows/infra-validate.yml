@@ -253,6 +253,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"  # Versão do Ubuntu 22.04 da C30.
       - name: Guardas da composição persistente e do backup, sem Docker
         run: |
           python3 -B -m unittest discover -s tests/infra -p 'test_c30.py'

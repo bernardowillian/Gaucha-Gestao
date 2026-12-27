@@ -32,6 +32,8 @@ local_dev = runpy.run_path(str(ROOT / "infra/local/local-dev.py"))
 CONFIG = Path("/etc/gaucha-gestao/c30")
 STATE = Path("/var/lib/gaucha-backup")
 MACHINE_ID = Path("/etc/machine-id")
+# Dados no SSD, em volume separado da raiz e do Docker.
+DATA_MOUNT = "/home"
 DOCKER_HOST = "unix:///var/run/docker.sock"
 WORKER_ROLE = "satisfaction_consumer_c30"
 BASE = ("db", "auth", "rest", "storage", "identity", "kong")
@@ -144,20 +146,20 @@ def check_mount(values):
     if values["C30_MOUNT"]:
         root = Path(values["C30_DATA_ROOT"])
         if not os.path.ismount(values["C30_MOUNT"]) or Path(values["C30_MOUNT"]) not in root.parents:
-            refuse("o HDD exigido não está montado sob os dados.")
+            refuse("o volume exigido não está montado sob os dados.")
     for name in ("postgres", "db-config", "storage"):
         path = Path(values["C30_DATA_ROOT"]) / name
         if path.is_symlink() or not path.is_dir():
             refuse(f"diretório de dados ausente: {path}. Não recriar sem investigar.")
 
 
-def init(config, origin, data_root, *, mount="/armazenamento2", api_port=54321, prefix="172.30.248",
+def init(config, origin, data_root, *, mount=DATA_MOUNT, api_port=54321, prefix="172.30.248",
          runtime_uid=61005, project="gaucha-c30"):
     parse_origin(origin)
     parse_prefix(prefix)
     data_root = Path(data_root).resolve()
     if mount and (not os.path.ismount(mount) or Path(mount) not in data_root.parents):
-        refuse("o HDD exigido não está montado sob os dados.")
+        refuse("o volume exigido não está montado sob os dados.")
     if config.exists() and any(config.iterdir()):
         refuse("configuração já existe. Nada foi sobrescrito.")
     if data_root.exists() and any(data_root.iterdir()):

@@ -2,7 +2,7 @@
 Description=Partida e retomada da Gaúcha Gestão na C30
 Requires=docker.service
 After=docker.service
-RequiresMountsFor=/armazenamento2
+RequiresMountsFor=/home
 
 [Service]
 Type=oneshot
