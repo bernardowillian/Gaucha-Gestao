@@ -3,6 +3,7 @@
 > **Evidência STAGING posterior — 30/10/2026:** C30 opera aplicação de testes via Cloudflare Tunnel em `teste.gauchagestao.online`, com login e fluxo de auditoria/fotos relatados. Ver [AS-BUILT](../operations/C30_STAGING_CLOUDFLARE_AS_BUILT_20261030.md). Este uso **não** atende automaticamente aos critérios de aceite físico, recuperação/backup, segurança, capacidade e monitoramento exigidos para produção. **Estado de produção permanece NO-GO; nenhuma decisão deste ADR é substituída.**
 
 **Status: Aceito (decisão de arquitetura, não aceite operacional)**  
+**Adequado em 27/12/2026:** os itens de runtime e host dedicado, pelo [ADR-009](ADR-009-c30-servicos-adicionais.md).  
 **Data: 15/10/2026**  
 **Substitui:** somente a escolha de host físico do [ADR-004](ADR-004-platform-stack.md) (HP ProLiant ML350 e VM Linux). As demais decisões do ADR-004 permanecem válidas.  
 **Relacionado:** [ADR-006](ADR-006-infra-v1-reused-hardware.md) (perfil mínimo Compose) e [Plano Diretor 2026](../planning/PLANO_DIRETOR_2026.md).

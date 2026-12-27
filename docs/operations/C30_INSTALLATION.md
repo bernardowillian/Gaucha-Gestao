@@ -238,10 +238,10 @@ Cobre instalação limpa, repetição recusada, instância divergente, travas de
 
 ## Decisões pendentes antes do GO
 
-1. Aprovar o [ADR-009 proposto](../decisions/ADR-009-c30-servicos-adicionais.md), com os serviços adicionais, o SSD, o convívio com o ERP e o gateway sem `key-auth`.
-2. Aceitar a PR, com os riscos do [consumidor compartilhado](../modules/satisfaction/SAT05_CONSUMIDOR_COMPARTILHADO.md#riscos-residuais), e decidir sobre a homologação no localhost antes do merge, já que as três migrations novas não foram aplicadas ao DEV.
-3. Aceitar a revisão de segurança disponível para este piloto ou pedir outra. A revisão de 27/12/2026 foi feita por agente e não é aprovação humana.
-4. Dar o GO específico da janela, com data, SHA e uso de dados reais de pesquisa.
+O ADR-009, a revisão de segurança, os riscos residuais e a integração foram [aceitos em 27/12/2026](../planning/DECISION_REGISTER.md#c30--aceites-para-integrar-a-pr-172--27122026), com a homologação na C30 no lugar da homologação prévia no localhost. Faltam:
+
+1. O GO específico da janela de instalação, com data e SHA integrado, para uso de dados sintéticos.
+2. Depois da homologação online, a autorização específica para contar pesquisas reais. Os demais módulos não recebem dados reais nesta etapa.
 
 A [D01](../planning/DECISION_REGISTER.md) continua aberta, inclusive quanto à recuperação integral. **PROD NO-GO.**
 
@@ -276,5 +276,5 @@ A [D01](../planning/DECISION_REGISTER.md) continua aberta, inclusive quanto à r
 **Antes do primeiro lote real**
 
 - [ ] Prova de campo: um lote pequeno de formulários reais dos dois modelos, conferido à mão contra o resultado.
-- [ ] PDFs originais guardados no computador do mantenedor.
-- [ ] Aceite explícito da homologação e liberação da contagem. Problema sem correção imediata: suspender os lançamentos.
+- [ ] PDFs originais guardados no computador do mantenedor e formulários físicos preservados.
+- [ ] Aceite explícito da homologação e autorização específica da contagem. Somente pesquisas de satisfação: nenhum outro módulo recebe dados reais. Problema sem correção imediata: suspender os lançamentos.

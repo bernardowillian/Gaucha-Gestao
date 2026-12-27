@@ -66,6 +66,20 @@ Em 11/12/2026, o mantenedor aprovou a reorganização da [sequência SAT-03 a SA
 
 **Continuam abertos:** as [pendências A1, A2 e A3](../operations/C30_BACKUP_OPERATIONAL_PLAN.md#pendências-da-composição-gaucha-c30), a recuperação integral exigida pela D01, D02 a D04 e os gates O1, O3 e O4. **PROD NO-GO.**
 
+## C30 · aceites para integrar a PR #172 · 27/12/2026
+
+**Aceites do mantenedor em 27/12/2026**, registrados a partir de mensagem dele na sessão de trabalho:
+
+1. [ADR-009](../decisions/ADR-009-c30-servicos-adicionais.md) aprovado.
+2. Aceita a revisão técnica e de segurança independente realizada pelo Codex. O relatório não está versionado neste repositório, e o registro não equivale a segunda revisão humana.
+3. Para a PR #172, **e somente para ela**, a homologação operacional na C30 substitui a homologação manual prévia no localhost. Essa homologação **não foi executada**.
+4. Aceitos os [riscos residuais do consumidor SAT-05 compartilhado](../modules/satisfaction/SAT05_CONSUMIDOR_COMPARTILHADO.md#riscos-residuais).
+5. Aceita temporariamente a possibilidade de perda dos lançamentos, correções manuais, comentários e históricos das pesquisas de satisfação. O mantenedor preservará os PDFs e os formulários físicos originais.
+6. Os demais módulos da instalação nova **não** estão autorizados a receber dados reais nesta etapa.
+7. Autorizado o merge da PR #172 a partir do HEAD `95f7935e3c8ceff3f089475a360225bd5bced793`, com as ressalvas registradas e, se necessário, um commit documental adicional com CI aprovada.
+
+**Não autorizado:** migrations no DEV persistente, intervenção na C30, deploy ou dados reais. A instalação aguarda GO específico da janela. A contagem real depende da homologação online e de autorização própria. **PROD NO-GO.**
+
 ## Planos de Ação
 
 - **AP-01 — decisão integrada e homologada em 27/11/2026.** A [PR #139](https://github.com/The-Vonky/Gaucha-Gestao/pull/139) foi integrada em `1e894d4`. Quality e Platform Administrator podem excluir definitivamente planos no escopo autorizado, com prévia, confirmação, trilha, remoção de objetos pelo Storage e retomada quando necessária. A auditoria e os cadastros são preservados. [Contrato AP-01](../modules/audit/EXCLUSAO_DEFINITIVA.md#ap-01--exclusão-definitiva-de-planos-de-ação).

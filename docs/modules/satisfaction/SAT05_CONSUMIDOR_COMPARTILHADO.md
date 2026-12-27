@@ -1,6 +1,6 @@
 # SAT-05 — processamento de várias unidades
 
-**Estado: opção B autorizada pelo mantenedor em 27/12/2026 e implementada na PR #172, sem merge. Provada em ambiente descartável. Não aplicada ao DEV persistente nem à C30. PROD NO-GO.**
+**Estado: opção B autorizada pelo mantenedor em 27/12/2026 e implementada na PR #172, com integração e riscos residuais [aceitos em 27/12/2026](../../planning/DECISION_REGISTER.md#c30--aceites-para-integrar-a-pr-172--27122026). Provada em ambiente descartável. Não aplicada ao DEV persistente nem à C30. PROD NO-GO.**
 
 ## Contrato
 
