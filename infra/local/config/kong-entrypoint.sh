@@ -30,5 +30,19 @@ if [ "${GG_SAT05_INGRESS:-false}" = "true" ]; then
   test "${GG_IDENTITY_INGRESS:-false}" = "true"
   cat /gg/kong-sat05.yml >> "$KONG_DECLARATIVE_CONFIG"
 fi
+# Ambiente persistente: CORS restrito a uma origem HTTPS exata. Sem a variável, o DEV não muda.
+if [ -n "${GG_CORS_ORIGIN:-}" ]; then
+  case "$GG_CORS_ORIGIN" in *[!a-z0-9.:/-]*) exit 1 ;; esac
+  case "$GG_CORS_ORIGIN" in https://*) ;; *) exit 1 ;; esac
+  awk '
+    { print }
+    /^ *- name: cors$/ {
+      indent = $0; sub(/-.*/, "", indent)
+      print indent "  config:"
+      print indent "    origins: [\"" ENVIRON["GG_CORS_ORIGIN"] "\"]"
+    }
+  ' "$KONG_DECLARATIVE_CONFIG" > "$KONG_DECLARATIVE_CONFIG.cors"
+  mv "$KONG_DECLARATIVE_CONFIG.cors" "$KONG_DECLARATIVE_CONFIG"
+fi
 unset GG_AUTHORIZATION expression key
 exec /docker-entrypoint.sh kong docker-start

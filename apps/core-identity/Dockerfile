@@ -2,6 +2,6 @@ FROM docker.io/library/node:22.23.4-bookworm-slim@sha256:5ec23b7c622b00547753bc6
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
-COPY server.mjs storage.mjs ./
+COPY server.mjs storage.mjs origins.mjs ./
 USER node
 CMD ["node", "server.mjs"]
