@@ -231,6 +231,8 @@ jobs:
             < tests/integration/sat05-schema-fingerprint.sql
       - name: Isolamento de rede e jornada sintética SAT-05 no Compose descartável
         run: "$RUNNER_TEMP/sat02-venv/bin/python -B infra/local/rehearse-sat05-network.py"
+      - name: Históricos SAT-07 anteriores à SAT-M01 em Compose descartável próprio
+        run: "$RUNNER_TEMP/sat02-venv/bin/python -B infra/local/rehearse-sat07-migration.py"
       - name: Publicar capturas sintéticas da SAT-06
         if: always()
         uses: actions/upload-artifact@v4

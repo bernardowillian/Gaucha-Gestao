@@ -1,0 +1,9 @@
+branch semente 70708 lidas 293 de 300 rejeições {'continuity': 7}
+branch semente 31338 lidas 295 de 300 rejeições {'continuity': 4, 'rows': 1}
+branch semente 9002 lidas 291 de 300 rejeições {'continuity': 8, 'rows': 1}
+main semente 70708 lidas 293 de 300 rejeições {'continuity': 7}
+main semente 31338 lidas 295 de 300 rejeições {'continuity': 4, 'rows': 1}
+main semente 9002 lidas 291 de 300 rejeições {'continuity': 8, 'rows': 1}
+semente 70708: folha a folha idêntico à main
+semente 31338: folha a folha idêntico à main
+semente 9002: folha a folha idêntico à main

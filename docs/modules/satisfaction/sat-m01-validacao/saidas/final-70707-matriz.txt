@@ -1,0 +1,8 @@
+== Modelo 02 no leitor 02: 587/600 lidas (97.83%) rejeições {'model02_grid': 13}
+  votos {'certo': 3776, 'branco_certo': 2012, 'pendente': 82} | comentário (escrito,status) {(True, 'possible'): 193, (False, 'none'): 393, (False, 'possible'): 1}
+  errados por marca {} tempo mediano/máx 1.26 3.71
+== Modelo 01 no leitor 01: 293/300 lidas (97.67%) rejeições {'continuity': 7}
+  votos {'certo': 1544, 'branco_certo': 800} | comentário (escrito,status) {(True, 'possible'): 98, (False, 'none'): 190, (False, 'unreadable'): 3, (True, 'unreadable'): 2}
+  errados por marca {} tempo mediano/máx 1.9 4.58
+== CRUZADO folha 02 no leitor 01: 0/200 lidas (0.00%) rejeições {'rows': 148, 'label_border': 17, 'continuity': 22, 'grid_extent': 13}
+== CRUZADO folha 01 no leitor 02: 0/200 lidas (0.00%) rejeições {'model02_grid': 200}

@@ -700,3 +700,101 @@ O mantenedor aprovou integralmente os sete passos no localhost, com o checkout n
 ### Encerramento da SAT-09
 
 Encerrada por decisão do mantenedor, com efeito na integração da [#169](https://github.com/bernardowillian/Gaucha-Gestao/pull/169). Não foram executados e continuam pendentes, sem GO: a prova de campo prevista no [contrato](CONTRACT.md#planejamento-aprovado), a medição na C30 e a revisão humana independente. O encerramento não libera piloto, dados reais nem deploy. **PROD NO-GO.**
+
+## SAT-M01 — PR 1
+
+Validação concluída em 26/12/2026 sobre amostras sintéticas; nenhum documento real. Homologação humana em [27/12/2026](#homologação-humana-em-27122026). **A meta de detecção do Modelo 02 não foi atingida na semente final.** Scripts, saídas e reprodução em [sat-m01-validacao](sat-m01-validacao/README.md). Sem revisão independente. **PROD NO-GO.**
+
+| Critério | Resultado | Situação |
+| --- | --- | --- |
+| Detecção do Modelo 02 de pelo menos 98% (semente 70707) | 587/600 = 97,83% | **Não atendido** (falta 1 folha). Aceito com ressalva (D1) |
+| Zero voto em célula errada na matriz | 0 em 3.776 votos (Modelo 02) e 0 em 1.544 (Modelo 01) | Atendido |
+| Zero voto publicado em modelo incompatível | 0/200 folhas lidas em cada sentido; 0 nos 130 casos adversariais de cada sentido | Atendido |
+| Referência determinística do Modelo 01 (384 amostras) | SHA-256 `a84172e0…a260`, igual à da `main` | Atendido |
+| Nenhuma nova rejeição no Modelo 01 | 900 folhas (sementes 70708, 31338 e 9002) idênticas à `main`, folha a folha | Atendido |
+| Riscos, dobras e cortes | Nenhum voto errado | Atendido |
+| Marcas ambíguas encaminhadas para revisão | Ponto solto e traço sobre divisória: revisão. Duas marcas e rasura: regra existente publica a mais favorável | **Parcial**. Limitação aceita (D2) |
+| Comentários e evidências | 193/193 comentários detectados no Modelo 02; 1 falso "possível" em 394 folhas sem comentário | Atendido, com a ressalva |
+| Negativas de integridade, autorização e concorrência | Ledger SAT-05 nos dois modelos, catálogo SAT-09 e corrida de troca de modelo, em banco descartável | Atendido |
+| Compatibilidade com ZIPs históricos v1/v2 | Testes Python aprovados (204); integração SAT-07 aprovada na CI de `cfa5aec` | Atendido; R1 corrigido |
+| Tempo por página, limite de 20 s | Modelo 02: mediana 1,26 s, máximo 3,71 s (8 leituras simultâneas) | Atendido |
+
+**Rejeições do Modelo 02.** As 13 são do estilo com todas as marcas rasuradas (13/70; 0/530 nos demais estilos). A página é retida sem publicar voto. O localizador não mudou desde a calibração; nas sementes 9001 e 31337 ele leu 592/600 e 593/600. Esses resultados são informativos e não substituem o da semente final.
+
+**Histórico das sementes finais.** A 9001 mostrou um ponto solto publicado como voto; a 31337, um voto errado por traço sobre a divisória. Cada achado gerou uma regra de revisão exclusiva do Modelo 02 antes da 70707.
+
+**Rasuras concorrentes.** Com uma opção rasurada mais favorável e um X na mesma linha, `best_marked_option_v1` publica a rasurada, nos dois modelos (96/96 no Modelo 01; 110 casos no Modelo 02). A regra não foi alterada.
+
+**Custo da guarda no Modelo 01.** Em série, mediana de 0,43 s na `main` e 0,62 s nesta branch.
+
+### Decisões do mantenedor em 26/12/2026
+
+Aceite expresso, limitado a estes dois pontos da PR 170 sobre `cfa5aec`. Não vale como aprovação da PR nem autoriza merge, DEV ou deploy. Os resultados acima permanecem como medidos.
+
+- **D1.** A detecção sintética de 97,83% (587/600) é aceita com ressalva. A meta original de 98% não foi atingida. As 13 folhas rejeitadas ficam retidas, sem publicar voto.
+- **D2.** `best_marked_option_v1` permanece nos dois modelos, inclusive com a limitação conhecida em rasuras concorrentes: uma opção rasurada mais favorável que o X da mesma linha é publicada.
+
+### Revisão do diff em 26/12/2026
+
+Revisão do próprio autor, sem segunda revisão independente. Banco descartável restaurado do schema do DEV, com a migration aplicada como `postgres`.
+
+- Funções recriadas diferem da versão anterior somente no que a SAT-M01 pretende; donos, `SECURITY DEFINER`, configurações, ACLs, membros e privilégios de schema permaneceram.
+- Modelo 02 indisponível por chamada direta: criação e troca por RPC recusadas (22023); escrita direta por `authenticated` negada. Só `postgres` libera `form_models`.
+- Chamada de `sat04_save_research` sem `p_model`, como a do frontend atual, continua aceita.
+- Abertura, confirmação e criação manual bloqueiam a linha da pesquisa; confirmação de operação vencida é recusada.
+- Ledger SAT-05 e catálogo SAT-09 aprovados.
+
+**R1, hash histórico, corrigido em 26/12/2026.** `satisfaction_history.snapshot` calcula o hash da linha inteira da pesquisa, e a coluna `form_model` o mudava: os recibos SAT-07 publicados antes da migration passariam a falhar com "Estado incorporado divergente". A migration agora redefine a função e retira `form_model` somente quando é `modelo_01`, o que reproduz a representação anterior. Outro modelo entra no hash. Nenhum recibo é recalculado ou alterado. A migration não estava aplicada em ambiente persistente quando foi editada (DEV em `20261223025341`; nenhum projeto Supabase remoto; C30 documentada em uma base anterior de 18 migrations).
+
+Regressão em [`rehearse-sat07-migration.py`](../../../infra/local/rehearse-sat07-migration.py), último passo do job `identity-integration`, em Compose próprio: importa os ZIPs sintéticos v1 e v2 sem a migration, grava recibos e hashes, aplica-a e exige os mesmos valores; repete prévia, reserva e publicação sem mudança de dados; detecta alteração de nome, de resposta e de modelo; e recusa Modelo 02 no uso, no pacote e num plano adulterado. Em banco descartável local, o hash ficou igual antes e depois, com o mesmo dono, atributos e ACL da função.
+
+### Condições para o DEV persistente
+
+Leitura em 26/12/2026: 95 migrations, só `20261224120000` pendente; 19 pesquisas (3 históricas), 567 formulários, todos com 8 respostas; nenhum job ativo, operação vigente ou transação em andamento; 47 MB. A migration é incremental, transacional e sem reversão própria: correção adiante ou restauração. Exige GO específico.
+
+### Procedimento no DEV, somente após GO
+
+1. Conferir o checkout no SHA aprovado, o ledger com 95 migrations e nenhum job ativo ou operação aberta.
+2. Anotar os totais da visão geral e conferir os recibos: `select count(*) filter (where receipt->'state' = satisfaction_history.snapshot(id)), count(*) from satisfaction_history.transfers where published_at is not null;` (leitura de 26/12: 3 de 3).
+3. Gravar cópia do banco com `pg_dump -Fc` em pasta privada, fora do repositório.
+4. Parar `satisfaction-worker` e `satisfaction-secondary`.
+5. Aplicar somente `20261224120000`, com a entrada no ledger na mesma transação (`migration_batch` de [`local-dev.py`](../../../infra/local/local-dev.py), enviado ao `psql -v ON_ERROR_STOP=1` do contêiner do banco).
+6. Repetir a consulta do passo 2, esperando o mesmo resultado, e conferir 96 migrations e `modelo_02` indisponível.
+7. Marcar a imagem atual dos workers, reconstruir e subir somente os dois, com os mesmos arquivos Compose e de ambiente em uso.
+8. Iniciar o frontend e seguir o roteiro abaixo.
+
+Se o passo 5 falhar, a transação não deixa efeito. Se o passo 6 divergir, parar e restaurar a cópia.
+
+### Roteiro de homologação da PR 1
+
+Somente dados sintéticos, depois do procedimento acima. Preparação: conferir SHA, ledger com 96 migrations, imagens reconstruídas e frontend em `http://localhost:5173` (parado nesta data).
+
+| # | Passo | Esperado |
+| --- | --- | --- |
+| H1 | Abrir pesquisas existentes, visão geral e resultados | Mesmos totais anotados antes da migration |
+| H2 | Criar e editar pesquisa; lançar formulário manual | Funciona sem escolher modelo; 8 indicadores |
+| H3 | Importar PDF sintético do Modelo 01 | Votos, comentário e recortes como antes |
+| H4 | Revisar e recuperar uma página; desfazer | 8 indicadores; histórico preservado |
+| H5 | Importar folha sintética do Modelo 02 numa pesquisa do Modelo 01 | Página retida com `incompatible_model`, nenhum voto |
+| H6 | Consultar `satisfaction.form_models` e pesquisas | `modelo_02` indisponível; toda pesquisa em `modelo_01` |
+| H7 | Repetir a prévia de um ZIP histórico já importado | Devolve o recibo, sem divergência. Sem o ZIP original, vale a consulta do passo 2 |
+
+### Homologação humana em 27/12/2026
+
+Realizada pelo mantenedor no localhost, sobre o SHA `4ef567d22ee2a011fee1b168186e3126ad16a349`, somente com dados sintéticos, um passo por vez. A preparação do DEV pessoal foi feita em 26/12/2026, com GO específico: cópia do banco restaurada e conferida, somente a migration `20261224120000` aplicada (ledger com 96), 3 recibos SAT-07 e totais iguais antes e depois, `modelo_02` indisponível e os dois workers reconstruídos. O resultado abaixo é o declarado pelo mantenedor, conferido no banco em somente leitura quando indicado. Não constitui review formal `APPROVED`, não autoriza merge nem deploy.
+
+| # | Resultado | Observado |
+| --- | --- | --- |
+| H1 | Aprovado | Totais das pesquisas históricas inalterados |
+| H2 | Aprovado | Banco: pesquisa criada e editada em `modelo_01`; um formulário manual com 8 respostas |
+| H3 | Aprovado | Banco: duas páginas reconhecidas com os votos e o comentário esperados; a terceira retida por geometria, sem voto |
+| H4 | Aprovado | Banco: recuperação gravada e desfeita, página novamente pendente, histórico preservado |
+| H5 | Aprovado, com ressalva | Banco: folha retida, sem formulário nem voto. Motivo `rows`, e não o `incompatible_model` previsto |
+| H6 | Aprovado | Sem escolha de modelo na interface. Banco: `modelo_02` indisponível e 20 pesquisas em `modelo_01` |
+| H7 | Aprovado, com ressalva | Banco: 3 de 3 recibos iguais ao estado atual. A prévia dos ZIPs não foi repetida |
+
+**Ressalva do H5.** O leitor do Modelo 01 recusou a folha na conferência da grade, antes de classificá-la como modelo incompatível. A jornada humana não exercitou o motivo `incompatible_model`; o resultado exigido, nenhum voto publicado, foi atendido.
+
+**Ressalva do H7.** O mantenedor aceitou a consulta dos recibos no lugar da prévia, embora os ZIPs originais existam, para não habilitar o login do importador no DEV. A repetição de prévia, reserva e publicação após a migration foi executada somente no ensaio descartável da CI.
+
+**Não executado.** Prova de campo com impressão e digitalização reais, medição na C30 e revisão independente. A PR 2 não foi iniciada e o Modelo 02 permanece indisponível. **PROD NO-GO.**

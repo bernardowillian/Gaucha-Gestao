@@ -1,0 +1,2 @@
+modelo_02 {('pending', 'muito_insatisfeito', 'multiple_uncertain'): 351, ('pending', 'muito_insatisfeito', 'printed_rule'): 40, ('valid', 'muito_insatisfeito', 'single'): 6, ('pending', 'insatisfeito', 'neighbor_ink'): 3}
+modelo_01 {('valid', 'muito_insatisfeito', 'single'): 320}
