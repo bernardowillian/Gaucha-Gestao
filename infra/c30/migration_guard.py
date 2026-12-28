@@ -1,38 +1,73 @@
-"""Classifica migrations pendentes antes de aplicá-las sobre dados persistentes, sem backup restaurável.
+"""Triagem auxiliar das migrations pendentes. Não prova segurança nem compatibilidade.
 
-Lista de permissões: o que não for reconhecido como seguro é risco. Não substitui a revisão da PR;
-o corpo de funções não é analisado.
+Não substitui a revisão técnica do SQL nem a autorização do mantenedor por arquivo e SHA.
+Só os comandos de topo e o texto dos blocos `do` são lidos; o que uma função faz quando é
+chamada não é analisado.
 
-  aditiva  o código anterior continua funcionando. Retorno de código permitido.
-  adiante  preserva registros, mas muda comportamento existente. Só se corrige adiante.
-  risco    pode alterar ou perder dados, ou não é reconhecida. Recusada.
+  aditiva     só formas reconhecidas, sem execução de código. O código anterior pode voltar.
+  adiante     compatibilidade não garantida ou não analisável. Exige decisão específica e
+              não admite retorno de código.
+  destrutiva  remove ou reescreve dados de forma reconhecível, ou impede a leitura do
+              arquivo. Recusada, sem contorno.
 """
 import re
 
-ADDITIVE, FORWARD, RISK = "aditiva", "adiante", "risco"
-ORDER = (ADDITIVE, FORWARD, RISK)
+ADDITIVE, FORWARD, DESTRUCTIVE = "aditiva", "adiante", "destrutiva"
+ORDER = (ADDITIVE, FORWARD, DESTRUCTIVE)
 NAME = r'((?:[a-z_0-9]+\.)?[a-z_0-9]+)'
-TOKEN = re.compile(r"""--[^\n]*|/\*.*?\*/|'(?:''|[^'])*'|"(?:""|[^"])*"|(\$[a-z_0-9]*\$).*?\1|;|[^-/'"$;]+|.""",
-                   re.S | re.I)
+# A ordem importa: E'...' antes de palavra, e palavra (que aceita `$`) antes de texto `$tag$`.
+TOKEN = re.compile(
+    r"""--[^\n]*|/\*.*?\*/|e'(?:\\.|''|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|[^\W\d][\w$]*"""
+    r"""|(\$(?:[^\W\d]\w*)?\$).*?\1|;|[^-/'"$;\w]+|.""", re.S | re.I)
+LOSS = re.compile(
+    r"\bdelete\s+from\b|\bthen\s+delete\b"
+    r"|\btruncate\s+(?:table\s+)?(?!on\b)[\w%]"
+    r"|\bdrop\s+(?:table|schema|column|attribute|type|database|sequence|materialized|extension|role|user|owned"
+    r"|domain|foreign)\b"
+    r"|\balter\s+table\b[^;]*?[\s,]drop\s+(?!constraint\b|default\b|not\s+null\b|identity\b|expression\b)"
+    r"|\balter\s+table\b[^;]*?\balter\s+(?:column\s+)?[\w.]+\s+(?:set\s+data\s+)?type\b"
+    r"|\bdrop\b[^;]*(?<!on delete )(?<!on update )\bcascade\b")  # `on delete cascade` não remove nada.
+LITERAL = r"(?:''(?:::[a-z_.]+)?|-?\d+(?:\.\d+)?|true|false|null|now\(\)|gen_random_uuid\(\))"
+ROW = rf"\( ?{LITERAL}(?: ?, ?{LITERAL})* ?\)"
+COLUMNS = r"\([a-z_0-9, ]+\)"
+INSERT = (rf"insert into {NAME} ?(?:{COLUMNS} ?)?values ?{ROW}(?: ?, ?{ROW})*"
+          rf"(?: on conflict(?: ?{COLUMNS})? do nothing)?$")
+COLUMN = (r"add column (?:if not exists )?[a-z_0-9]+ [a-z_][a-z_0-9.]*"
+          r"(?: precision| varying| with time zone| without time zone)?(?: ?\([0-9, ]+\))?(?:\[\])*"
+          rf"(?: not null| null| default {LITERAL})*$")
+APPLICATION = {"authenticated", "service_role"}
 
 
 def statements(source):
-    """Comandos de topo, em minúsculas, sem comentários e com textos e corpos substituídos por ''."""
-    current = []
+    """(comando em minúsculas, sem comentários e com textos como '', textos originais)."""
+    current, texts = [], []
+
+    def flush():
+        return " ".join("".join(current).lower().split()), texts
+
     for match in TOKEN.finditer(source):
         token = match[0]
         if token == ";":
-            yield " ".join("".join(current).lower().split())
-            current = []
-        elif token.startswith(("--", "/*")):
+            yield flush()
+            current, texts = [], []
+        elif token.startswith("--"):
             current.append(" ")
-        elif token.startswith(("'", "$")) and len(token) > 1:
+        elif token.startswith("/*"):
+            # O PostgreSQL aninha comentários; este leitor não. A barra invertida marca o comando como ilegível.
+            current.append(" \\ " if "/*" in token[2:] else " ")
+        elif len(token) > 1 and (token[0] in "'$" or token[:2].lower() == "e'"):
             current.append("''")
+            texts.append(token[len(match[1]):-len(match[1])] if match[1] else token[token.index("'") + 1:-1])
         else:
             current.append(token.replace('"', ""))
-    rest = " ".join("".join(current).lower().split())
-    if rest:
-        yield rest
+    if "".join(current).strip():
+        yield flush()
+
+
+def code(body):
+    """Corpo de um bloco `do` sem comentários, mantendo os textos: SQL dinâmico também é lido."""
+    kept = [" " if token[0].startswith(("--", "/*")) else token[0] for token in TOKEN.finditer(body)]
+    return " ".join("".join(kept).lower().replace('"', "").split())
 
 
 def split_actions(text):
@@ -47,67 +82,78 @@ def split_actions(text):
     return [*result, current.strip()]
 
 
-def classify_statement(text, created, granted):
+def classify_statement(text, texts, created):
+    """`created` guarda (tipo, nome) do que o próprio lote cria com certeza (sem `if not exists`)."""
     def match(pattern):
         return re.match(pattern, text)
 
-    if not text or match(r"(begin|commit)$|(set|reset) |notify |comment on |create role "):
+    def new(kind, name):
+        return ADDITIVE if (kind, name) in created else FORWARD
+
+    if not text:
         return ADDITIVE
-    found = match(r"create (?:unlogged )?table (?:if not exists )?" + NAME)
-    if found:
-        created.add(found[1])
+    if "\\" in text or "standard_conforming_strings" in text:  # Meta-comando do psql ou leitura não confiável.
+        return DESTRUCTIVE
+    if match(r"do\b"):
+        return DESTRUCTIVE if any(LOSS.search(code(body)) for body in texts) else FORWARD
+    if LOSS.search(text):
+        return DESTRUCTIVE
+    if match(r"(begin|commit)$|notify |comment on |set (local )?(lock_timeout|statement_timeout|search_path"
+             r"|client_min_messages)\b"):
         return ADDITIVE
-    found = match(r"create (?:materialized view|view|function|type|sequence|schema) (?:if not exists )?" + NAME)
-    if found:
-        created.add(found[1])
+    if match(r"create role [a-z_0-9]+( with)?( (nologin|noinherit|nocreaterole|nocreatedb|noreplication"
+             r"|nobypassrls|nosuperuser|connection limit \d+))*$"):
         return ADDITIVE
-    if match(r"create or replace (function|view) "):
-        return FORWARD
-    found = match(r"create (unique )?index\b.*? on (?:only )?" + NAME)
+    found = match(r"create (?:unlogged )?table (if not exists )?" + NAME + r" ?\(")
+    if found and not re.search(r"\bas \(?(select|with|values|table|execute)\b", text):
+        if not found[1]:
+            created.add(("relation", found[2]))
+        return ADDITIVE
+    found = match(r"create (view|function|procedure|type|sequence|schema) (if not exists )?" + NAME)
     if found:
-        return ADDITIVE if not found[1] or found[2] in created else FORWARD
+        if not found[2]:
+            created.add(({"view": "relation", "sequence": "relation", "procedure": "function"}.get(found[1], found[1]),
+                         found[3]))
+        return ADDITIVE
+    found = match(r"create (unique )?index\b.*? on (?:only )?" + NAME + r" ?(.*)$")
+    if found:
+        # Índice sobre expressão executa funções nas linhas existentes; único pode recusar o código anterior.
+        plain = re.fullmatch(r"(?:using [a-z]+ )?\([a-z_0-9, ]+\)", found[3])
+        return ADDITIVE if ("relation", found[2]) in created or (plain and not found[1]) else FORWARD
     found = match(r"create (?:constraint )?(?:policy|trigger) .*? on " + NAME)
     if found:
-        return ADDITIVE if found[1] in created else FORWARD
+        return new("relation", found[1])
     found = match(r"alter table (?:if exists )?(?:only )?" + NAME + r" (.*)$")
     if found:
-        if found[1] in created:
+        if ("relation", found[1]) in created:
             return ADDITIVE
-        worst = ADDITIVE
         for action in split_actions(found[2]):
-            if re.match(r"add column ", action):
-                if " not null" in action and " default " not in action:
-                    return RISK
-            elif re.match(r"(add constraint|enable row level security|force row level security)", action):
-                worst = FORWARD
-            else:
-                return RISK
-        return worst
-    found = match(r"alter (?:function|type|sequence|view) " + NAME)
+            if not re.match(COLUMN, action) or (
+                    " not null" in action and not re.search(r" default (?!null)", action)):
+                return FORWARD
+        return ADDITIVE
+    found = match(r"alter (function|type|sequence|view) " + NAME)
     if found:
-        return ADDITIVE if found[1] in created else FORWARD
-    found = match(r"grant ([a-z_0-9, ]+) to ([a-z_0-9]+)")
-    if found and " on " not in text:
-        granted.add((found[1].strip(), found[2]))
-        return ADDITIVE
-    if match(r"grant "):
-        return ADDITIVE
-    found = match(r"revoke ([a-z_0-9, ]+) from ([a-z_0-9]+)")
-    if found and " on " not in text:
-        return ADDITIVE if (found[1].strip(), found[2]) in granted else FORWARD
-    found = match(r"revoke .*? on (?:(?:table|function|schema|sequence|type) )?" + NAME)
+        return new({"view": "relation", "sequence": "relation"}.get(found[1], found[1]), found[2])
+    found = match(r"(grant|revoke) .*? on (?:(table|function|schema|sequence|type) )?" + NAME)
     if found:
-        return ADDITIVE if found[1] in created else FORWARD
-    if match(r"insert into ") and " do update" not in text:
+        kind = {"function": "function", "schema": "schema", "type": "type"}.get(found[2], "relation")
+        if found[1] == "grant":
+            roles = re.search(r" to ([a-z_0-9, ]+)$", text)
+            if not roles or not {role.strip() for role in roles[1].split(",")} <= APPLICATION:
+                return FORWARD
+        return new(kind, found[3])
+    if match(INSERT):
         return ADDITIVE
-    return RISK
+    return FORWARD
 
 
 def classify(files):
     """Devolve {nome do arquivo: (classe, primeiros comandos que a determinaram)} do lote pendente."""
-    created, granted, result = set(), set(), {}
+    created, result = set(), {}
     for file in files:
-        found = [(classify_statement(text, created, granted), text[:60]) for text in statements(file.read_text())]
+        found = [(classify_statement(text, texts, created), text[:60])
+                 for text, texts in statements(file.read_text())]
         worst = max((kind for kind, _ in found), key=ORDER.index, default=ADDITIVE)
         reasons = [text for kind, text in found if kind == worst and kind != ADDITIVE][:3]
         result[file.name] = (worst, reasons)

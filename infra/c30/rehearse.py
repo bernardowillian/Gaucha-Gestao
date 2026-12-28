@@ -4,6 +4,7 @@
 Cria projeto, rede, porta, diretórios e segredos próprios e remove somente eles ao final.
 Exige CI ou C30_REHEARSAL=descartavel. Nunca executar na C30.
 """
+import hashlib
 import importlib.util
 import json
 import os
@@ -343,10 +344,27 @@ def containers(values):
 
 
 def snapshot(values):
-    tables = ("auth.users", "core.profiles", "core.user_role_assignments", "core.system_audit_log",
-              "satisfaction.researches", "satisfaction.batches", "satisfaction_control.files",
-              "satisfaction_control.evidence", "storage.objects")
-    return {table: c30.sql(values, f"select count(*) from {table}", user="supabase_admin") for table in tables}
+    """Impressão do que uma atualização não pode mudar: registros, objetos, identidades e configuração."""
+    # Colunas omitidas mudam a cada login do consumidor técnico, que a retomada refaz.
+    tables = {"auth.users": "id, email, encrypted_password, raw_app_meta_data, raw_user_meta_data",
+              "auth.identities": "id, user_id, provider, provider_id", "core.profiles": "*",
+              "core.user_role_assignments": "*", "core.system_audit_log": "*", "satisfaction.researches": "*",
+              "satisfaction.batches": "*", "satisfaction_control.files": "*", "satisfaction_control.evidence": "*",
+              "storage.buckets": "id, name, public", "storage.objects": "id, bucket_id, name, version, metadata"}
+    result = {table: c30.sql(values, f"""select count(*) || ':' || md5(coalesce(string_agg(
+        row_to_json(t)::text, '' order by row_to_json(t)::text), '')) from (select {columns} from {table}) t""",
+                             user="supabase_admin") for table, columns in tables.items()}
+    storage = Path(values["C30_DATA_ROOT"]) / "storage"
+    result["bytes"] = {str(path.relative_to(storage)): hashlib.sha256(path.read_bytes()).hexdigest()
+                       for path in sorted(storage.rglob("*")) if path.is_file()}
+    config = Path(values["C30_CONFIG_DIR"])
+    result["config"] = {key: value for key, value in c30.read_env(config).items() if key != "C30_RELEASE"}
+    result["secrets"] = {name: (config / "secrets" / name).read_bytes() for name in c30.SECRETS}
+    result["hba"] = (config / "pg_hba.conf").read_bytes()
+    result["consumers"] = [(item["user"], item["email"], item["password"])
+                           for item in json.loads((config / "workers.json").read_text())]
+    check(result["bytes"] and result["consumers"], "snapshot sem objetos ou consumidor")
+    return result
 
 
 def verify_updates(values, temporary, client, manager, research, pdf, releases):
@@ -418,10 +436,13 @@ def verify_updates(values, temporary, client, manager, research, pdf, releases):
     process_pdf(values, client, manager, research, variant(variant(variant(variant(pdf)))))
     passed("atualização seletiva: só identity e Satisfação, dados preservados, consumidor retomado.")
 
+    verify_migration_recovery(values, app, back_path, releases)
+
     ids, before = containers(values), snapshot(values)
     ledger = c30.sql(values, "select count(*) from supabase_migrations.schema_migrations")
+    fix_path = (app / "current").resolve()
     destructive = "20990102000000_ensaio_c30_destrutiva.sql"
-    bad_path, bad_sha = new_release(app, back_path, {
+    bad_path, bad_sha = new_release(app, fix_path, {
         f"supabase/migrations/{destructive}": lambda text: "begin;\ndrop table private.ensaio_c30;\ncommit;\n"},
         releases)
     bad = load_update(bad_path, c30.STATE)
@@ -429,6 +450,39 @@ def verify_updates(values, temporary, client, manager, research, pdf, releases):
     check(containers(values) == ids and snapshot(values) == before and c30.sql(
         values, "select count(*) from supabase_migrations.schema_migrations") == ledger, "recusa alterou o ambiente")
     passed("migration destrutiva recusada sem nenhuma alteração.")
+
+
+def verify_migration_recovery(values, app, source, releases):
+    """Migration que falha sem commit, worker deixado pausado e correção por um SHA descendente."""
+    name = "20990101000001_ensaio_c30_regra.sql"
+    failing_path, failing_sha = new_release(app, source, {f"supabase/migrations/{name}": lambda text: (
+        "begin;\ndo $$ begin raise exception 'ensaio'; end $$;\ncommit;\n")}, releases)
+    failing = load_update(failing_path, c30.STATE)
+    previous, before = values["C30_RELEASE"], snapshot(values)
+    refused("migration sem decisão sobre o retorno", failing.apply, values, failing_sha, [name], app)
+    check(not (c30.STATE / c30.UPDATE_JOURNAL).exists(), "recusa deixou registro")
+    refused("migration que falha no banco", failing.apply, values, failing_sha, [name], app, [name])
+    check((c30.STATE / c30.UPDATE_JOURNAL).exists(), "falha sem registro")
+    refused("retomada com migration pendente", failing.c30.reconcile, values)
+    # Como uma execução morta durante a conferência do worker.
+    c30.docker("pause", f"{values['C30_PROJECT']}-satisfaction-worker-1")
+    failing.rollback(values, app)
+    check(values["C30_RELEASE"] == previous and not (c30.STATE / c30.UPDATE_JOURNAL).exists()
+          and not failing.unhealthy(values) and snapshot(values) == before, "retorno da migration não aplicada")
+    passed("migration que falha sem commit: nada aplicado, worker pausado recuperado e retorno concluído.")
+
+    refused("migration que falha novamente", failing.apply, values, failing_sha, [name], app, [name])
+    fix_path, fix_sha = new_release(app, failing_path, {f"supabase/migrations/{name}": lambda text: (
+        "begin;\ncreate or replace function private.ensaio_c30_regra() returns int language sql as 'select 1';\n"
+        "commit;\n")}, releases)
+    fix = load_update(fix_path, c30.STATE)
+    fix.apply(values, fix_sha, [name], app, [name])
+    check(values["C30_RELEASE"] == fix_sha and not (c30.STATE / c30.UPDATE_JOURNAL).exists()
+          and c30.sql(values, "select private.ensaio_c30_regra()") == "1" and snapshot(values) == before,
+          "correção por SHA descendente")
+    refused("retorno de código após migration sem compatibilidade garantida", fix.rollback, values, app)
+    check(values["C30_RELEASE"] == fix_sha, "retorno recusado alterou a versão")
+    passed("correção adiante por SHA descendente; retorno de código recusado após a migration aplicada.")
 
 
 def variant(pdf):

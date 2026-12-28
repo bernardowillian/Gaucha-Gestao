@@ -1,6 +1,11 @@
 """Guardas da composição persistente, sem Docker, rede ou segredos reais."""
+import contextlib
 import hashlib
+import io
+import json
+import os
 import re
+import signal
 import sys
 import tempfile
 import unittest
@@ -134,15 +139,56 @@ class Updates(unittest.TestCase):
                        "create unique index on core.profiles (name);",
                        "revoke select on core.profiles from authenticated;"):
             self.assertEqual(self.classes(source), ["adiante"], source)
-        for source in ("drop table core.profiles;", "delete from core.profiles;", "truncate core.profiles;",
-                       "update core.profiles set active = false;", "do $$ begin null; end $$;",
-                       "select public.qualquer();", "alter table core.profiles drop column name;",
-                       "alter table core.profiles alter column name type int;",
-                       "alter table core.profiles add column x text not null;",
-                       "alter table core.profiles add column x text, drop column name;",
+
+    def test_reviewable_business_changes_need_a_decision_but_are_not_blocked(self):
+        for source in ("update core.profiles set active = false;", "do $$ begin null; end $$;",
+                       "select public.qualquer();", "alter table core.profiles add column x text not null;",
                        "insert into core.permissions(key) values ('x') on conflict (key) do update set key='y';",
-                       "/* comentário */ DROP SCHEMA core CASCADE"):
-            self.assertEqual(self.classes(source), ["risco"], source)
+                       "create or replace function public.f() returns void language plpgsql as "
+                       "$$ begin delete from core.profiles; end $$;",
+                       "drop policy leitura on core.profiles; create policy leitura on core.profiles using (true);",
+                       "drop function public.f(); create function public.f() returns int language sql as 'select 2';",
+                       "alter table core.profiles drop constraint c, alter column name drop not null;",
+                       "alter table core.profiles drop constraint f, add constraint f foreign key (unit_id) "
+                       "references core.units on delete cascade;",
+                       "do $$ begin revoke truncate, delete on core.profiles from authenticated; end $$;"):
+            self.assertEqual(self.classes(source), ["adiante"], source)
+
+    def test_recognized_data_loss_is_blocked(self):
+        for source in ("drop table core.profiles;", "delete from core.profiles;", "truncate core.profiles;",
+                       "alter table core.profiles drop column name;", "alter table core.profiles drop name;",
+                       "alter table core.profiles add column x text, drop column name;",
+                       "alter table core.profiles alter column name type int;",
+                       "drop function public.f() cascade;", "/* comentário */ DROP SCHEMA core CASCADE",
+                       "do $$ begin delete from core.profiles; end $$;",
+                       "do $$ begin execute 'drop table core.profiles'; end $$;",
+                       # A1: `if not exists` não transforma tabela existente em objeto novo.
+                       "create table if not exists core.profiles(id int); alter table core.profiles drop column name;",
+                       "create function core.profiles() returns int language sql as 'select 1'; "
+                       "alter table core.profiles drop column name;",
+                       # A2: exclusão em CTE e texto escondido por `$`, por E'...' ou por comentário aninhado.
+                       "create table t as with d as (delete from core.profiles returning *) select * from d;",
+                       "insert into core.p(key) with d as (delete from core.profiles returning id) select id from d;",
+                       "create table a$x$ (id int); drop table core.profiles; create table b$x$ (i int);",
+                       "comment on table t is E'\\''; drop table core.profiles; --';",
+                       "/* /* */ ' */ drop table core.profiles; --';",
+                       "set standard_conforming_strings = off;",
+                       "create table t as select 'x' \\gexec"):
+            self.assertEqual(self.classes(source), ["destrutiva"], source)
+
+    def test_code_execution_and_privileges_are_never_additive(self):
+        for source in ("create table t as select public.boom();",
+                       "create materialized view v as select public.boom();",
+                       "insert into t select satisfaction_control.disable_consumer('x', 1);",
+                       "insert into core.permissions(key) values (public.boom());",
+                       "alter table core.profiles add column x int default public.boom();",
+                       "create index on core.profiles ((public.boom(id)));",
+                       "create table if not exists core.profiles(id int); "
+                       "alter table core.profiles disable row level security;",
+                       "grant all on all tables in schema core to anon;", "grant service_role to anon;",
+                       "create role evil superuser login password 'x';",
+                       "create table core.novo(id int); grant select on core.novo to anon;"):
+            self.assertEqual(self.classes(source), ["adiante"], source)
 
     def test_every_image_input_is_mapped_to_its_service(self):
         for dockerfile, context, image in (
@@ -166,10 +212,12 @@ class Updates(unittest.TestCase):
 
     def test_target_must_be_the_clean_integrated_head(self):
         sha = "a" * 40
-        for head, integrated, message in (("b" * 40, sha, "não é o deste"), (sha + "-dirty", sha, "alterações"),
-                                          (sha, "c" * 40, "integrado")):
+        for head, integrated, extra, message in (
+                ("b" * 40, sha, "", "não é o deste"), (sha + "-dirty", sha, "", "alterações"),
+                (sha, "c" * 40, "", "integrado"),
+                (sha, sha, "?? supabase/migrations/9_solta.sql", "não rastreados")):
             with patch.object(c30, "release", return_value=head), \
-                    patch.object(update, "git", return_value=integrated), \
+                    patch.object(update, "git", lambda *args, **options: extra if args[0] == "status" else integrated), \
                     self.assertRaisesRegex(SystemExit, message):
                 update.check_target(sha)
         with self.assertRaisesRegex(SystemExit, "SHA completo"):
@@ -187,6 +235,29 @@ class Updates(unittest.TestCase):
             update.quiesce_worker({"C30_PROJECT": "gaucha-c30"}, wait=-1)
         self.assertEqual(calls, ["ps", "pause", "unpause"])
 
+    def test_claim_in_transit_is_not_mistaken_for_an_idle_worker(self):
+        calls = []
+
+        def docker(*args, **options):
+            calls.append(args[0])
+            return "running" if args[0] == "ps" else ""
+
+        def sql(values, query, **options):
+            return "1" if "pg_stat_activity" in query else "0"  # Aquisição ainda sem lease visível.
+
+        with patch.object(c30, "docker", docker), patch.object(c30, "sql", sql), \
+                patch.object(update.time, "sleep"), self.assertRaisesRegex(SystemExit, "em processamento"):
+            update.quiesce_worker({"C30_PROJECT": "gaucha-c30"}, wait=-1)
+        self.assertNotIn("kill", calls)
+
+    def test_service_without_healthcheck_must_accept_connections(self):
+        def docker(*args, **options):
+            raise c30.Refused("C30: falha em docker --host.")
+
+        with patch.object(c30, "docker", docker), patch.object(update.time, "sleep"), \
+                self.assertRaisesRegex(SystemExit, "não aceita conexões"):
+            update.probe({"C30_PROJECT": "gaucha-c30"}, "satisfaction-upload", "127.0.0.1")
+
     def test_link_swap_keeps_the_previous_version(self):
         for name in ("antiga", "nova"):
             (self.path / name).mkdir()
@@ -196,13 +267,277 @@ class Updates(unittest.TestCase):
         self.assertEqual(link.resolve(), (self.path / "nova").resolve())
         self.assertTrue((self.path / "antiga").is_dir())
 
-    def test_rollback_refuses_code_behind_a_behavior_changing_schema(self):
-        journal = {"from": "a" * 40, "to": "b" * 40, "migrations": {"9_m.sql": "adiante"}}
-        (self.path / update.LAST).write_text(__import__("json").dumps(journal))
-        with patch.object(c30, "STATE", self.path), patch.object(c30, "up") as up, \
-                self.assertRaisesRegex(SystemExit, "Corrigir adiante"):
-            update.rollback({})
-        up.assert_not_called()
+
+OLD, NEW, FIX = "a" * 40, "b" * 40, "c" * 40
+
+
+class Scenario(unittest.TestCase):
+    """apply e rollback reais sobre links e registros em disco; Docker, Git e banco simulados."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        self.state, self.app = root / "state", root / "app"
+        self.old, self.new = self.app / "releases" / OLD, self.app / "releases" / NEW
+        for checkout, guard in ((self.old, "UPDATE_JOURNAL"), (self.new, "UPDATE_JOURNAL")):
+            (checkout / "infra/c30").mkdir(parents=True)
+            (checkout / "infra/c30/c30.py").write_text(guard)
+        for name in ("inicial", "outra"):
+            (self.app / "web/releases" / name).mkdir(parents=True)
+        self.state.mkdir()
+        (self.app / "current").symlink_to(self.old)
+        (self.app / "web/current").symlink_to(self.app / "web/releases/inicial")
+        self.values = {"C30_CONFIG_DIR": str(root), "C30_RELEASE": OLD, "C30_PROJECT": "gaucha-c30-ensaio-1",
+                       "C30_DATA_ROOT": str(root), "C30_MOUNT": ""}
+        (root / "workers.json").write_text("[]")
+        self.ledger, self.hashes, self.migrations, self.services = [], {}, {}, []
+        self.frontend, self.during_build = False, lambda: None
+        self.busy = self.broken = None
+        self.patch(c30, "STATE", self.state)
+        self.patch(update, "ROOT", self.new)  # O checkout da versão pretendida.
+        self.patch(update, "check_target", lambda sha: None)
+        self.patch(update, "make_plan", self.plan)
+        self.patch(update, "start_database", lambda values: None)
+        self.patch(update, "recover", lambda values, journal: None)
+        self.patch(update, "prepare_images", lambda values, plan: None)
+        self.patch(update, "build_web", self.build)
+        self.patch(update, "quiesce_worker", self.quiesce)
+        self.patch(update, "check_health", lambda values, services: None)
+        self.patch(update, "ledger_state", lambda values: (self.ledger, self.hashes))
+        self.patch(update, "git", lambda *args, root=None: root.name if root else "")
+        self.patch(c30, "migrate", self.migrate)
+        self.patch(c30, "read_env", lambda config: {"C30_RELEASE": self.values["C30_RELEASE"]})
+        self.patch(c30, "write_env", lambda config, values: None)
+        self.patch(c30, "up", lambda *args, **options: None)
+        self.patch(c30, "resume", lambda values, here=None: self.fail_now())
+        self.patch(c30, "check_marker", lambda values: None)
+        self.patch(c30, "release", lambda: NEW)
+        self.patch(c30, "docker", lambda *args, **options: "")
+
+    def patch(self, target, name, value):
+        patcher = patch.object(target, name, value)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def plan(self, values, sha, app):
+        journal = update.read_json(self.state / c30.UPDATE_JOURNAL)
+        start = journal["from"] if journal else self.values["C30_RELEASE"]
+        backend = bool(self.services or self.migrations)
+        web = app / "web/current"
+        return {"from": start, "to": sha, "current_from": str(self.app / "releases" / start),
+                "web_from": journal["web_from"] if journal else os.readlink(web), "frontend": self.frontend,
+                "web_deployed": start, "backend": backend, "services": self.services, "build": [],
+                "migrations": dict(self.migrations), "reasons": {name: [] for name in self.migrations},
+                "notices": [], "blockers": [], "resume": journal,
+                "last": update.read_json(self.state / update.LAST), "web_link": os.readlink(web)}
+
+    def build(self, values, sha, app):
+        self.during_build()
+        final = app / "web/releases" / sha
+        final.mkdir(exist_ok=True)
+        return final
+
+    def quiesce(self, values):
+        if self.busy:
+            raise self.busy
+
+    def fail_now(self):
+        if self.broken:
+            self.broken()
+
+    def migrate(self, values):
+        self.fail_now()
+        self.ledger += [update.version_of(name) for name in self.migrations if update.version_of(name) not in self.ledger]
+
+    def run_quietly(self, action, *args, **options):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return action(*args, **options)
+
+    def apply(self, sha=NEW, **options):
+        names = list(self.migrations)
+        forward = [name for name, kind in self.migrations.items() if kind != "aditiva"]
+        self.run_quietly(update.apply, self.values, sha, options.get("authorized", names), self.app,
+                         no_return=options.get("no_return", forward))
+
+    def rollback(self):
+        self.run_quietly(update.rollback, self.values, self.app)
+
+    def current(self):
+        return (self.app / "current").resolve().name, (self.app / "web/current").resolve().name
+
+    def pending(self):
+        return (self.state / c30.UPDATE_JOURNAL).exists()
+
+    def assert_reconcile_blocked(self):
+        with self.assertRaisesRegex(SystemExit, "atualização pendente"):
+            c30.reconcile(self.values)
+
+    def test_each_migration_needs_authorization_and_forward_ones_a_specific_decision(self):
+        self.migrations = {"1_regra.sql": "adiante"}
+        for options, message in ((dict(authorized=[]), "--migration"), (dict(no_return=[]), "--sem-retorno"),
+                                 (dict(no_return=["1_regra.sql", "2_outra.sql"]), "--sem-retorno")):
+            with self.assertRaisesRegex(SystemExit, message):
+                self.apply(**options)
+        self.assertFalse(self.pending())
+        self.assertEqual(self.ledger, [])
+
+    def test_failed_migration_without_commit_can_be_rolled_back(self):
+        self.migrations, self.services = {"1_regra.sql": "adiante"}, ["satisfaction-worker"]
+
+        def fail():
+            raise c30.Refused("C30: constraint violada")
+
+        self.broken = fail
+        with self.assertRaisesRegex(SystemExit, "constraint"):
+            self.apply()
+        self.assert_reconcile_blocked()
+        self.broken = None
+        self.rollback()
+        self.assertFalse(self.pending())
+        self.assertEqual(self.current(), (OLD, "inicial"))
+
+    def test_applied_forward_migration_refuses_rollback_and_accepts_a_descendant_fix(self):
+        self.migrations = {"1_regra.sql": "adiante"}
+        self.services = ["identity"]
+        self.ledger = []
+
+        def fail():
+            if self.ledger:  # A migration confirmou; a falha vem depois.
+                raise c30.Refused("C30: serviço não saudável")
+
+        self.broken = fail
+        with self.assertRaisesRegex(SystemExit, "não saudável"):
+            self.apply()
+        with self.assertRaisesRegex(SystemExit, "já aplicada"):
+            self.rollback()
+        self.broken, self.migrations = None, {}
+        self.apply(FIX)
+        self.assertFalse(self.pending())
+        last = update.read_json(self.state / update.LAST)
+        self.assertEqual((last["from"], last["to"], last["migrations"]), (OLD, FIX, {"1_regra.sql": "adiante"}))
+
+    def test_busy_worker_refuses_rollback_without_changing_anything(self):
+        self.services, self.frontend = ["satisfaction-worker"], True
+        self.apply()
+        before = (self.state / update.LAST).read_text(), self.current()
+        self.busy = c30.Refused("C30: há PDF em processamento.")
+        with self.assertRaisesRegex(SystemExit, "em processamento"):
+            self.rollback()
+        self.assertEqual(((self.state / update.LAST).read_text(), self.current()), before)
+        self.assertFalse(self.pending())
+
+    def test_failed_rollback_keeps_current_on_guarded_code_and_goes_back_one_level(self):
+        self.services = ["identity"]
+        self.apply()
+
+        def fail():
+            raise c30.Refused("C30: falha")
+
+        self.broken = fail
+        with self.assertRaises(SystemExit):
+            self.rollback()
+        self.assertEqual(self.current()[0], NEW)
+        self.assert_reconcile_blocked()
+        self.broken = None
+        self.rollback()
+        self.assertEqual(self.current()[0], OLD)
+        with self.assertRaisesRegex(SystemExit, "não há atualização"):
+            self.rollback()
+
+    def signal_self(self, number):
+        previous = {each: signal.getsignal(each) for each in (signal.SIGTERM, signal.SIGHUP)}
+        self.addCleanup(lambda: [signal.signal(each, handler) for each, handler in previous.items()])
+        for each in previous:
+            signal.signal(each, update.interrupted)
+
+        def send():
+            os.kill(os.getpid(), number)
+
+        return send
+
+    def test_signal_before_any_change_cancels_the_update(self):
+        self.services = ["satisfaction-worker"]
+        send = self.signal_self(signal.SIGTERM)
+        self.patch(update, "quiesce_worker", lambda values: send())
+        with self.assertRaises(update.Interrupted):
+            self.apply()
+        self.assertFalse(self.pending())
+        self.assertEqual(self.current()[0], OLD)
+
+    def test_hangup_during_services_or_rollback_keeps_the_record(self):
+        self.services = ["identity"]
+        self.broken = self.signal_self(signal.SIGHUP)
+        saved = sys.stdout, sys.stderr
+        self.addCleanup(lambda: (setattr(sys, "stdout", saved[0]), setattr(sys, "stderr", saved[1])))
+        with self.assertRaises(update.Interrupted):
+            self.apply()
+        self.assert_reconcile_blocked()
+        self.broken = self.signal_self(signal.SIGHUP)
+        with self.assertRaises(update.Interrupted):
+            self.rollback()
+        self.assert_reconcile_blocked()
+        self.assertEqual(self.current()[0], NEW)
+
+    def test_concurrent_frontend_change_during_the_build_is_refused(self):
+        self.frontend = True
+
+        def other_operator():
+            update.point(self.app / "web/current", self.app / "web/releases/outra")
+
+        self.during_build = other_operator
+        with self.assertRaisesRegex(SystemExit, "outra atualização"):
+            self.apply()
+        self.assertEqual(self.current()[1], "outra")
+
+
+class Transition(unittest.TestCase):
+    """Primeira adoção a partir de uma versão cuja retomada ignora o registro pendente."""
+
+    def test_unguarded_version_only_accepts_the_tool_adoption(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        (root / "old/infra/c30").mkdir(parents=True)
+        (root / "old/infra/c30/c30.py").write_text("def reconcile(values): ...")
+        (root / "app/web/releases/inicial").mkdir(parents=True)
+        (root / "app/current").symlink_to(root / "old")
+        (root / "app/web/current").symlink_to(root / "app/web/releases/inicial")
+        values = {"C30_PROJECT": "gaucha-c30-ensaio-1", "C30_RELEASE": OLD}
+        usage = type("Usage", (), {"free": update.MINIMUM_FREE})
+        for services, blocked in (([], False), (["identity"], True)):
+            with patch.object(update, "check_target"), patch.object(c30, "check_mount"), \
+                    patch.object(c30, "STATE", root), patch.object(update, "git", return_value=OLD), \
+                    patch.object(update, "changed", return_value=["infra/c30/c30.py"]), \
+                    patch.object(update, "backend_changes", return_value=(services, [], [])), \
+                    patch.object(c30, "unreadable", return_value=[]), \
+                    patch.object(update, "pending_files", return_value=[]), \
+                    patch.object(update, "unhealthy", return_value=[]), \
+                    patch.object(update, "provisioned", return_value=False), \
+                    patch.object(update, "docker_root", return_value=str(root)), \
+                    patch.object(update.shutil, "disk_usage", return_value=usage):
+                plan = update.make_plan(values, NEW, root / "app")
+            self.assertEqual(any("adotar antes" in item for item in plan["blockers"]), blocked, plan["blockers"])
+        self.assertTrue(plan["backend"])
+
+
+class Ledger(unittest.TestCase):
+    def test_interrupted_registration_is_completed_only_for_identical_authorized_bytes(self):
+        name = sorted(path.name for path in (ROOT / "supabase/migrations").glob("*.sql"))[0]
+        journal = {"to": NEW, "migrations": {name: "adiante"}}
+        written = []
+        for identical in (True, False):
+            with patch.object(update, "ledger_state", return_value=([update.version_of(name)], {})), \
+                    patch.object(update, "git", lambda *args, **options: "x" if identical else args[1]), \
+                    patch.object(c30, "sql", lambda values, query, **options: written.append(query)), \
+                    patch.object(update, "record"):
+                if identical:
+                    update.repair_ledger({}, journal)
+                else:
+                    with self.assertRaisesRegex(SystemExit, "difere"):
+                        update.repair_ledger({}, journal)
+        self.assertEqual(len(written), 1)
+        self.assertIn(hashlib.sha256((ROOT / "supabase/migrations" / name).read_bytes()).hexdigest(), written[0])
 
 
 if __name__ == "__main__":

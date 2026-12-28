@@ -5,10 +5,13 @@ Executar a partir do checkout da versão pretendida. `plan` somente lê; `apply`
 mudou; `rollback` volta o código, nunca o schema, o banco ou os objetos.
 """
 import argparse
+import contextlib
+import hashlib
 import json
 import os
 import re
 import shutil
+import signal
 import sys
 import tempfile
 import time
@@ -68,6 +71,19 @@ def is_ancestor(older, newer):
     return True
 
 
+class Interrupted(BaseException):
+    pass
+
+
+def interrupted(number, _frame):
+    """Queda do terminal ou encerramento pedido: passar pelo tratamento de falha em vez de morrer no meio."""
+    for each in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(each, signal.SIG_IGN)  # A limpeza não pode ser interrompida por um segundo sinal.
+    if number == signal.SIGHUP:
+        sys.stdout = sys.stderr = open(os.devnull, "w")  # Escrever no terminal perdido abortaria a limpeza.
+    raise Interrupted(f"sinal {number}")
+
+
 def check_target(sha):
     if not re.fullmatch(r"[a-f0-9]{40}", sha):
         c30.refuse("informe o SHA completo, com 40 caracteres.")
@@ -82,6 +98,10 @@ def check_target(sha):
         c30.refuse("o checkout não tem origin/main para comprovar a integração.")
     if sha not in integrated:
         c30.refuse("o SHA não é um estado integrado da main.")
+    # Arquivos fora do Git, ignorados inclusive, podem entrar numa imagem ou virar migration pendente.
+    if git("status", "--porcelain", "--untracked-files=all", "--ignored", "--", "apps", "infra", "supabase",
+           "scripts"):
+        c30.refuse("o checkout tem arquivos não rastreados ou ignorados. Usar um clone limpo.")
 
 
 def changed(older, newer):
@@ -165,13 +185,67 @@ def unhealthy(values):
     return [name for name in expected(values) if not found.get(name)]
 
 
-def pending_files(values):
-    c30.check_marker(values)
+def version_of(name):
+    return name.split("_", 1)[0]
+
+
+def ledger_state(values):
+    """(versões no ledger, {arquivo: hash registrado})."""
     ledger = c30.local_dev["LEDGER"]
     applied = c30.sql(values, f"select version from {ledger} order by version;").splitlines()
     hashes = dict(line.split("|") for line in c30.sql(
         values, "select version, sha256 from infra_control.migrations", user="supabase_admin").splitlines())
-    return c30.pending_migrations(c30.migration_files(), applied, hashes)
+    return applied, hashes
+
+
+def pending_files(values):
+    c30.check_marker(values)
+    return c30.pending_migrations(c30.migration_files(), *ledger_state(values))
+
+
+def repair_ledger(values, journal):
+    """Completa o hash quando a execução morreu entre o commit da migration e o registro.
+
+    Só para arquivo autorizado no registro pendente e idêntico ao do SHA que o aplicou.
+    """
+    if not journal["migrations"]:
+        return
+    applied, hashes = ledger_state(values)
+    for name in journal["migrations"]:
+        if version_of(name) not in applied or name in hashes:
+            continue
+        path = f"supabase/migrations/{name}"
+        if git("rev-parse", f"{journal['to']}:{path}") != git("rev-parse", f"HEAD:{path}"):
+            c30.refuse(f"{name} foi aplicada sem registro de conteúdo e difere neste checkout. "
+                       "Usar o checkout do SHA pendente.")
+        digest = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
+        c30.sql(values, f"insert into infra_control.migrations values ('{name}','{digest}');",
+                user="supabase_admin")
+        record("ledger completado", migration=name, target=journal["to"])
+
+
+def worker_name(values):
+    return f"{values['C30_PROJECT']}-satisfaction-worker-1"
+
+
+def worker_state(values):
+    return c30.docker("ps", "-a", "--filter", f"name=^{worker_name(values)}$", "--format", "{{.State}}")
+
+
+def recover(values, journal):
+    """Antes de concluir ou desfazer um registro pendente, conferir o que a execução anterior deixou."""
+    c30.check_marker(values)
+    if c30.sql(values, """select count(*) from pg_stat_activity where application_name='psql'
+                          and state<>'idle' and pid<>pg_backend_pid()""", user="supabase_admin") != "0":
+        c30.refuse("há comando SQL ainda em execução no banco. Aguardar o término e repetir.")
+    if worker_state(values) == "paused":  # Sobra de uma execução morta no meio da conferência.
+        c30.docker("unpause", worker_name(values))
+    repair_ledger(values, journal)
+
+
+def guarded(root):
+    """A retomada desta versão respeita o registro de atualização pendente?"""
+    return "UPDATE_JOURNAL" in (root / "infra/c30/c30.py").read_text()
 
 
 def docker_root():
@@ -183,8 +257,9 @@ def make_plan(values, sha, app):
     check_target(sha)
     c30.check_mount(values)
     journal = read_json(c30.STATE / c30.UPDATE_JOURNAL)
-    if journal and journal["to"] != sha:
-        c30.refuse(f"há atualização pendente para {journal['to'][:12]}. Concluí-la ou executar rollback.")
+    if journal and journal["to"] != sha and not is_ancestor(journal["to"], sha):
+        c30.refuse(f"há atualização pendente para {journal['to'][:12]}. Concluí-la, corrigir com um SHA "
+                   "que descenda dela ou executar rollback.")
     if (c30.STATE / "thaw.json").exists():
         c30.refuse("há captura de backup pendente.")
     if values["C30_PROJECT"] == "gaucha-c30" and ROOT != app / "releases" / sha:
@@ -210,9 +285,18 @@ def make_plan(values, sha, app):
     files = pending_files(values)
     kinds = migration_guard.classify(files)
     backend = bool(services or files or under(paths, TOOLING))
-    for name, (kind, reasons) in kinds.items():
-        if kind == migration_guard.RISK:
-            blockers.append(f"migration {name} é de risco sem backup restaurável: " + " | ".join(reasons))
+    for file in files:
+        kind, reasons = kinds[file.name]
+        if kind == migration_guard.DESTRUCTIVE:
+            blockers.append(f"migration {file.name} é destrutiva ou ilegível para a ferramenta: "
+                            + " | ".join(reasons))
+        try:
+            c30.local_dev["migration_batch"](file, *file.stem.split("_", 1))
+        except SystemExit as error:
+            blockers.append(f"{error} Sem transação única não há aplicação segura.")
+    if (services or build or files) and not guarded(old_root):
+        blockers.append("a versão implantada não bloqueia a retomada durante uma atualização: adotar antes a "
+                        "ferramenta, com um SHA que não recrie serviços, construa imagens nem traga migrations.")
     if frontend and not web_from:
         blockers.append(f"{web} não é um link: não há versão anterior para preservar.")
     if not journal:
@@ -227,6 +311,8 @@ def make_plan(values, sha, app):
     return {"from": deployed, "to": sha, "current_from": str(old_root), "web_from": web_from,
             "web_deployed": web_deployed, "frontend": frontend, "backend": backend, "services": services,
             "build": build, "migrations": {name: kind for name, (kind, _) in kinds.items()},
+            "reasons": {name: reasons for name, (_, reasons) in kinds.items()},
+            "last": read_json(c30.STATE / LAST), "web_link": os.readlink(web) if web.is_symlink() else None,
             "notices": [text for prefix, text in NOTICES.items() if under(paths, [prefix])],
             "blockers": blockers, "resume": journal}
 
@@ -244,6 +330,13 @@ def show(plan):
         print("Backend, banco e worker: não serão tocados")
     for name, kind in plan["migrations"].items():
         print(f"Migration pendente ({kind}): {name}")
+        if kind == migration_guard.ADDITIVE:
+            print(f"  Exige --migration {name}. O rollback volta o código; o schema permanece.")
+        elif kind == migration_guard.FORWARD:
+            print("  COMPATIBILIDADE COM A VERSÃO ANTERIOR NÃO GARANTIDA: depois de aplicada não há rollback "
+                  f"de código.\n  Exige --migration {name} e a decisão específica --sem-retorno {name}.")
+        for reason in plan["reasons"][name]:
+            print(f"  motivo: {reason}")
     for notice in plan["notices"]:
         print("ATENÇÃO: " + notice)
     for blocker in plan["blockers"]:
@@ -301,35 +394,51 @@ def prepare_images(values, plan):
 
 
 def quiesce_worker(values, wait=900):
-    """Para o worker somente sem trabalho em andamento. A pausa impede uma aquisição entre conferir e parar."""
-    name = f"{values['C30_PROJECT']}-satisfaction-worker-1"
-    state = c30.docker("ps", "-a", "--filter", f"name=^{name}$", "--format", "{{.State}}")
-    if state == "paused":  # Sobra de uma execução morta no meio da conferência.
-        c30.docker("unpause", name)
+    """Para o worker somente sem trabalho em andamento. A pausa impede nova aquisição entre conferir e parar."""
+    state = worker_state(values)
+    if state == "paused":
+        c30.docker("unpause", worker_name(values))
     elif state != "running":
         return
     deadline = time.monotonic() + wait
     while True:
-        c30.docker("pause", name)
         stopped = False
         try:
-            time.sleep(1)  # Uma aquisição já enviada ao banco termina antes da consulta.
-            busy = c30.sql(values, """select count(*) from satisfaction_control.attempts
-                where state='leased' and expires_at > clock_timestamp()""", user="supabase_admin")
-            if busy == "0":
-                c30.docker("kill", name)
+            c30.docker("pause", worker_name(values))
+            time.sleep(1)  # O que já saiu do contêiner chega ao banco.
+            # Duas consultas, nesta ordem: conexão ociosa garante que a aquisição já confirmou e é visível.
+            busy = c30.sql(values, f"""select count(*) from pg_stat_activity
+                where usename='{c30.WORKER_ROLE}' and state<>'idle'""", user="supabase_admin") != "0"
+            busy = busy or c30.sql(values, """select count(*) from satisfaction_control.attempts
+                where state='leased' and expires_at > clock_timestamp()""", user="supabase_admin") != "0"
+            if not busy:
+                c30.docker("kill", worker_name(values))
                 stopped = True
                 return
         finally:
             if not stopped:
-                c30.docker("unpause", name)
+                with contextlib.suppress(c30.Refused):  # A pausa pode não ter chegado a ocorrer.
+                    c30.docker("unpause", worker_name(values))
         if time.monotonic() > deadline:
-            c30.refuse("há PDF em processamento. Nada foi interrompido; repetir depois.")
+            c30.refuse("há PDF em processamento. O worker não foi interrompido; repetir depois.")
         print("Aguardando o PDF em processamento terminar.", flush=True)
         time.sleep(10)
 
 
-def check_health(values):
+def probe(values, service, host):
+    """Serviço sem healthcheck: confirmar que aceita conexões."""
+    for attempt in range(30):
+        try:
+            c30.docker("exec", f"{values['C30_PROJECT']}-{service}-1", "python", "-B", "-c",
+                       "import socket,sys; socket.create_connection((sys.argv[1], 8080), 3).close()", host)
+            return
+        except c30.Refused:
+            if attempt == 29:
+                c30.refuse(f"{service} não aceita conexões após a atualização.")
+            time.sleep(1)
+
+
+def check_health(values, services):
     failed = unhealthy(values)
     if failed:
         c30.refuse("serviços não saudáveis após a atualização: " + ", ".join(failed))
@@ -341,38 +450,54 @@ def check_health(values):
         connection.close()
     if status >= 500:
         c30.refuse(f"o gateway respondeu HTTP {status}.")
+    if not provisioned(values):
+        return
+    for service, host in (("satisfaction-upload", "127.0.0.1"),
+                          ("satisfaction-transfer", values["C30_SAT_PREFIX"] + ".3")):
+        if service in services:
+            probe(values, service, host)
+    if services:
+        time.sleep(10)  # Sem reinício automático: o que cair logo após subir aparece aqui.
+        failed = unhealthy(values)
+        if failed:
+            c30.refuse("serviços caíram após a atualização: " + ", ".join(failed))
 
 
-def switch_backend(values, sha, services, root, journal, app):
-    """Aponta a versão, recria somente os serviços afetados e retoma o worker."""
+def switch_backend(values, sha, services, root, journal):
+    """Recria somente os serviços afetados e retoma o worker. O link current é de quem chama."""
     here = root / "infra/c30"
-    point(app / "current", root)
     values["C30_RELEASE"] = sha
     c30.write_env(Path(values["C30_CONFIG_DIR"]), values)
     selected = [name for name in services if provisioned(values) or name not in c30.SATISFACTION]
     # Sem efeito com tudo no ar. Após um reinício, sobe o que não muda antes de recriar o restante.
     c30.up(values, *(name for name in c30.BASE if name not in selected), extra=("--no-recreate",), here=here)
     if selected:
-        journal["phase"] = "serviços"
+        journal["phase"], journal["touched"] = "serviços", True
         save(journal)
         c30.up(values, *selected, extra=("--no-deps", "--force-recreate"), here=here)
     journal["phase"] = "retomada"
     save(journal)
     c30.resume(values, here=here)
-    check_health(values)
+    check_health(values, selected)
 
 
-def apply(values, sha, authorized, app=APP):
+def apply(values, sha, authorized, app=APP, no_return=()):
     check_target(sha)
     with c30.writers_lock():
         start_database(values)
+        pending = read_json(c30.STATE / c30.UPDATE_JOURNAL)
+        if pending and (pending["to"] == sha or is_ancestor(pending["to"], sha)):
+            recover(values, pending)
     plan = make_plan(values, sha, app)
     show(plan)
     if plan["blockers"]:
         c30.refuse("atualização recusada. Nada foi alterado.")
-    if not set(plan["migrations"]) <= set(authorized) or (
-            not plan["resume"] and set(authorized) != set(plan["migrations"])):
-        c30.refuse("autorize exatamente as migrations pendentes, com --migration ARQUIVO. Nada foi alterado.")
+    forward = {name for name, kind in plan["migrations"].items() if kind != migration_guard.ADDITIVE}
+    for flag, required, given in (("--migration", set(plan["migrations"]), set(authorized)),
+                                  ("--sem-retorno", forward, set(no_return))):
+        if not required <= given or (not plan["resume"] and given != required):
+            c30.refuse(f"informe {flag} exatamente para: {', '.join(sorted(required)) or 'nenhum arquivo'}. "
+                       "Nada foi alterado.")
     if not (plan["frontend"] or plan["backend"] or plan["resume"]):
         return
     web = build_web(values, sha, app) if plan["frontend"] else None
@@ -382,14 +507,18 @@ def apply(values, sha, authorized, app=APP):
         if (c30.STATE / "thaw.json").exists():
             c30.refuse("há captura de backup pendente.")
         previous = plan["resume"] or {}
-        if read_json(c30.STATE / c30.UPDATE_JOURNAL) != plan["resume"] or (not previous and c30.read_env(
-                Path(values["C30_CONFIG_DIR"]))["C30_RELEASE"] != plan["from"]):
+        web_link = app / "web/current"
+        if (read_json(c30.STATE / c30.UPDATE_JOURNAL) != plan["resume"]
+                or read_json(c30.STATE / LAST) != plan["last"]
+                or (os.readlink(web_link) if web_link.is_symlink() else None) != plan["web_link"]
+                or (not previous and c30.read_env(Path(values["C30_CONFIG_DIR"]))["C30_RELEASE"] != plan["from"])):
             c30.refuse("outra atualização ocorreu depois do plano. Nada foi alterado.")
         journal = {key: plan[key] for key in ("from", "to", "current_from", "web_from", "frontend", "backend")}
         journal["services"] = sorted({*plan["services"], *previous.get("services", [])}, key=SERVICES.index)
         journal["migrations"] = {**previous.get("migrations", {}), **plan["migrations"]}
         journal["frontend"] = plan["frontend"] or previous.get("frontend", False)
         journal["backend"] = plan["backend"] or previous.get("backend", False)
+        journal["touched"] = previous.get("touched", False)
         journal["phase"] = "início"
         save(journal)
         try:
@@ -404,7 +533,7 @@ def apply(values, sha, authorized, app=APP):
                     journal["phase"] = "migrations"
                     save(journal)
                     c30.migrate(values)
-                switch_backend(values, sha, journal["services"], ROOT, journal, app)
+                switch_backend(values, sha, journal["services"], ROOT, journal)
             if web:
                 journal["phase"] = "frontend"
                 save(journal)
@@ -434,39 +563,57 @@ def rollback(values, app=APP):
     with c30.writers_lock():
         if (c30.STATE / "thaw.json").exists():
             c30.refuse("há captura de backup pendente.")
-        journal = read_json(c30.STATE / c30.UPDATE_JOURNAL) or read_json(c30.STATE / LAST)
+        pending = read_json(c30.STATE / c30.UPDATE_JOURNAL)
+        journal = pending or read_json(c30.STATE / LAST)
         if not journal:
             c30.refuse("não há atualização registrada para desfazer.")
-        forward = [name for name, kind in journal["migrations"].items() if kind != migration_guard.ADDITIVE]
-        if forward:
-            c30.refuse("o código anterior não é comprovadamente compatível com " + ", ".join(forward)
-                       + ". Corrigir adiante.")
         sha, old_root = journal["from"], Path(journal["current_from"])
+        # Numa atualização que não chegou a recriar serviços, não há o que recriar na volta.
+        services = journal["services"] if journal.get("touched", True) else []
         if journal["backend"]:
             start_database(values)
-            c30.check_marker(values)
+            if pending:
+                if c30.release() != journal["to"] and journal["migrations"]:
+                    c30.refuse(f"execute o rollback a partir do checkout limpo de {journal['to'][:12]}.")
+                recover(values, journal)
+            else:
+                c30.check_marker(values)
+            # Vale o que o ledger registra, não o que foi planejado.
+            applied = ledger_state(values)[0] if journal["migrations"] else []
+            forward = [name for name, kind in journal["migrations"].items()
+                       if kind != migration_guard.ADDITIVE and version_of(name) in applied]
+            if forward:
+                c30.refuse("o código anterior não é comprovadamente compatível com " + ", ".join(forward)
+                           + ", já aplicada. Corrigir adiante, com um SHA descendente.")
             if git("rev-parse", "HEAD", root=old_root) != sha:
                 c30.refuse("o checkout da versão anterior não está disponível.")
             for image in BUILT:
                 c30.docker("image", "inspect", "-f", "{{.Id}}", f"gaucha-c30/{image}:{sha}")
         journal["phase"] = "rollback"
         save(journal)
+        if journal["backend"] and provisioned(values) and set(services) & set(c30.SATISFACTION):
+            try:
+                quiesce_worker(values)
+            except c30.Refused:  # Nada mudou: devolver o registro ao estado anterior.
+                if pending:
+                    save(pending)
+                else:
+                    (c30.STATE / c30.UPDATE_JOURNAL).unlink()
+                raise
         try:
             if journal["web_from"]:
                 point(app / "web/current", journal["web_from"])
             if journal["backend"]:
-                if provisioned(values) and set(journal["services"]) & set(c30.SATISFACTION):
-                    quiesce_worker(values)
-                switch_backend(values, sha, journal["services"], old_root, journal, app)
+                switch_backend(values, sha, services, old_root, journal)
+                # Só agora: até aqui current aponta para uma versão que respeita o registro pendente.
+                point(app / "current", old_root)
         except BaseException:
             record("falha no rollback", origin=journal["to"], target=sha, phase=journal["phase"])
             print("ROLLBACK INCOMPLETO. A retomada automática segue bloqueada. Repetir rollback ou "
                   "levar ao mantenedor. Não apagar nem recriar o banco.", file=sys.stderr)
             raise
+        (c30.STATE / LAST).unlink(missing_ok=True)  # Retorno de um nível só.
         (c30.STATE / c30.UPDATE_JOURNAL).unlink(missing_ok=True)
-        last = read_json(c30.STATE / LAST)
-        if last and (last["from"], last["to"]) == (journal["from"], journal["to"]):
-            (c30.STATE / LAST).unlink()  # Retorno de um nível só.
         record("rollback", origin=journal["to"], target=sha)
     print(f"Código de volta a {sha}. Schema, banco, objetos e contas preservados.")
 
@@ -480,17 +627,22 @@ def main(argv=None):
         command.add_argument("--sha", required=True, help="SHA integrado e aprovado")
         if name == "apply":
             command.add_argument("--migration", action="append", default=[], help="autorizar esta migration")
+            command.add_argument("--sem-retorno", action="append", default=[],
+                                 help="aceitar que, após esta migration, não há rollback de código")
     commands.add_parser("rollback", help="voltar o código da última atualização")
     args = parser.parse_args(argv)
     c30.clean_process()
     values = c30.settings(args.config.resolve())
+    if args.command != "plan":
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(number, interrupted)
     if args.command == "plan":
         plan = make_plan(values, args.sha, APP)
         show(plan)
         if plan["blockers"]:
             c30.refuse("há impedimentos.")
     elif args.command == "apply":
-        apply(values, args.sha, args.migration)
+        apply(values, args.sha, args.migration, no_return=args.sem_retorno)
     else:
         rollback(values)
 

@@ -111,19 +111,28 @@ Compara a versão implantada com a pretendida (arquivos no Git e Compose resolvi
 | --- | --- | --- |
 | Somente frontend | Compila em contêiner, publica em `web/releases/<SHA>` e troca o link `web/current` | Nenhuma. Backend, banco, worker e link `current` ficam como estão |
 | Código ou configuração de serviço | Prepara as imagens antes, recria somente os serviços afetados, retoma o worker e troca `current` | Somente dos serviços recriados |
-| Migration aditiva | Aplica antes de recriar serviços, com autorização por arquivo | Nenhuma por si |
+| Migration não destrutiva | Aplica antes de recriar serviços, com autorização por arquivo e SHA | A da própria migration |
 | Somente ferramenta operacional | Troca `current`, sem recriar contêineres | Nenhuma |
 | Somente documentação ou testes | Nada | Nenhuma |
 
-**Recusadas**, sem alterar nada: mudança no banco (imagem, definição, `pg_hba`, inicialização), na imagem do Auth ou do Storage (migram o schema ao iniciar), na ACL privilegiada, em redes, volumes ou segredos, inclusão ou remoção de serviço, SHA que não seja um estado integrado da `main`, versão anterior à implantada, checkout alterado, outra máquina ou instância, serviços não saudáveis, consumidor revogado e menos de 5 GiB livres. Essas mudanças pedem janela e roteiro próprios.
+**Recusadas**, sem alterar nada: mudança no banco (imagem, definição, `pg_hba`, inicialização), na imagem do Auth ou do Storage (migram o schema ao iniciar), na ACL privilegiada, em redes, volumes ou segredos, inclusão ou remoção de serviço, migration destrutiva ou sem transação única, SHA que não seja um estado integrado da `main`, versão anterior à implantada, checkout alterado ou com arquivos não rastreados ou ignorados, outra máquina ou instância, serviços não saudáveis, consumidor revogado e menos de 5 GiB livres. Essas mudanças pedem janela e roteiro próprios.
 
-**Migrations** ([classificador](../../infra/c30/migration_guard.py)), enquanto não houver backup restaurável:
+### Migrations
 
-- `aditiva` (objetos novos, coluna nova opcional ou com padrão, grants, `insert` sem `do update`): permitida, e o código anterior pode voltar.
-- `adiante` (`create or replace`, restrições, índice único, política ou gatilho em tabela existente, `revoke`): permitida, mas **sem rollback de código**; corrige-se adiante.
-- `risco` (`drop`, `delete`, `update`, `truncate`, alteração de coluna, bloco `do` e tudo que não for reconhecido): **recusada**, mesmo autorizada.
+Cada migration exige **revisão técnica individual do SQL** e **autorização explícita do mantenedor para o arquivo no SHA** (`--sha` com `--migration`). A ausência de backup restaurável é risco conhecido e aceito pelo mantenedor para a operação das pesquisas; esse aceite não autoriza nenhuma migration.
 
-O classificador lê só os comandos de topo: **não analisa corpo de função** e não substitui a revisão da PR. Para que uma atualização seja aplicável, escrever migrations sem blocos `do`.
+O [classificador](../../infra/c30/migration_guard.py) é uma proteção auxiliar. **Não prova que um SQL é seguro nem compatível**: lê os comandos de topo e o texto dos blocos `do`, e não o que uma função faz quando é chamada.
+
+| Classe | O que é | Exige | Retorno de código |
+| --- | --- | --- | --- |
+| `aditiva` | Objetos novos, coluna nova com padrão literal ou opcional, grants sobre objetos do próprio lote, `insert` de valores literais | `--migration` | Sim |
+| `adiante` | Todo o resto que não seja reconhecidamente destrutivo: funções substituídas, políticas, restrições, `update`, blocos `do`, chamadas de função, `revoke`, grants sobre objetos existentes | `--migration` e `--sem-retorno`, avisados antes da aplicação | Não |
+| `destrutiva` | `delete`, `truncate`, `drop` de tabela, schema, coluna, tipo, sequência ou papel, mudança de tipo de coluna, `drop … cascade`; ou arquivo ilegível para a ferramenta (meta-comando do `psql`, comentário aninhado) | Recusada, sem contorno | — |
+
+- `update` e blocos `do` podem reescrever dados: sem backup, a revisão precisa dizer quais linhas mudam e por quê.
+- A busca por operação destrutiva dentro de `do` inclui textos, para alcançar SQL dinâmico. Uma mensagem com essas palavras também bloqueia: reescrever a migration.
+- Cada arquivo roda em uma transação. Se falhar, nada dele fica no banco; os anteriores do mesmo lote permanecem.
+- **Rollback volta código, nunca schema.** Vale o que o ledger registra como aplicado: migration `adiante` que não confirmou não impede o retorno.
 
 ### Comandos
 
@@ -145,10 +154,10 @@ Aplicar, o mesmo comando para frontend e backend:
 sudo python3 -I -B /opt/gaucha-gestao/c30/releases/SHA/infra/c30/update.py apply --sha SHA
 ```
 
-Se o plano listar migrations, repetir `--migration` para **cada** arquivo autorizado:
+Se o plano listar migrations, repetir `--migration` para **cada** arquivo autorizado. Para cada uma marcada como `adiante`, informar também `--sem-retorno`:
 
 ```bash
-sudo python3 -I -B /opt/gaucha-gestao/c30/releases/SHA/infra/c30/update.py apply --sha SHA --migration ARQUIVO.sql
+sudo python3 -I -B /opt/gaucha-gestao/c30/releases/SHA/infra/c30/update.py apply --sha SHA --migration ARQUIVO.sql --sem-retorno ARQUIVO.sql
 ```
 
 Voltar o código da última atualização:
@@ -157,15 +166,35 @@ Voltar o código da última atualização:
 sudo python3 -I -B /opt/gaucha-gestao/c30/releases/SHA/infra/c30/update.py rollback
 ```
 
-`SHA` é o hash completo de 40 caracteres. O clone usa o repositório privado e exige credencial já disponível no host; outra forma de levar um clone completo, com `origin/main`, também serve.
+Manter o `-I -B`: arquivos gerados dentro do checkout fazem a ferramenta recusá-lo. `SHA` é o hash completo de 40 caracteres. O clone usa o repositório privado e exige credencial já disponível no host; outra forma de levar um clone completo, com `origin/main`, também serve.
 
 ### Interrupção, falha e retorno
 
-- A atualização usa o mesmo lock da retomada e da captura de backup. Antes de tocar na Satisfação, espera até 15 minutos pelo PDF em processamento; se não terminar, cancela sem alterar nada. Um envio em andamento pode ser interrompido e precisa ser repetido pelo usuário.
-- Uma falha depois do início deixa `/var/lib/gaucha-backup/c30-update.json` com a fase. Enquanto existir, `reconcile` **recusa** e a unidade systemd falha, inclusive após reiniciar o host: os serviços parados não voltam sozinhos. Corrigir a causa e repetir `apply` com o mesmo SHA e as mesmas autorizações, ou executar `rollback`. Não apagar o arquivo à mão.
-- `rollback` restaura o link do frontend e recria, com o checkout e as imagens anteriores, os serviços atualizados. **Nunca reverte schema, apaga ou recria o banco**, e recusa quando houve migration `adiante`. Volta um nível.
-- Migration interrompida entre o commit e o registro do hash faz o próximo plano recusar o ledger. Levar ao mantenedor.
-- Histórico, sem segredos, em `/var/lib/gaucha-backup/c30-updates.log`.
+- A atualização usa o mesmo lock da retomada e da captura de backup. Antes de tocar na Satisfação, espera até 15 minutos pelo PDF em processamento ou pela aquisição em trânsito; se não terminar, cancela. Um envio em andamento pode ser interrompido e precisa ser repetido pelo usuário.
+- Uma falha depois do início deixa `/var/lib/gaucha-backup/c30-update.json` com a fase. Enquanto existir, `reconcile` **recusa** e a unidade systemd falha, inclusive após reiniciar o host: os serviços parados não voltam sozinhos. **Não apagar o arquivo, volumes ou dados.**
+- Queda do terminal (SIGHUP) e SIGTERM passam pelo mesmo tratamento de falha. Encerramento que não pode ser interceptado (SIGKILL, falta de energia) deixa o registro, e às vezes o worker pausado; `apply` ou `rollback` tratam os dois.
+- `rollback` recusado por PDF em processamento não altera nada. Repetir depois.
+
+| Situação | O que fazer |
+| --- | --- |
+| Falha passageira (rede, imagem, serviço lento) | Repetir `apply` com o mesmo SHA e as mesmas autorizações |
+| Migration falhou sem confirmar, ou só há `aditiva` aplicada | `rollback` |
+| Há migration `adiante` aplicada | Publicar a correção na `main` e executar `apply` com o SHA **descendente**. O arquivo que não chegou a ser aplicado pode ser corrigido |
+| Execução morreu entre o commit e o registro do hash | `apply` ou `rollback` completam o registro, se o arquivo for idêntico ao do SHA pendente |
+
+**Exigem intervenção do mantenedor:** dado existente que impede a migration (não há correção automática de dados); ledger divergente sem registro pendente; arquivo aplicado sem hash e diferente no checkout; comando SQL que continua em execução; consumidor revogado; checkout ou imagens anteriores removidos; rollback que falha repetidamente.
+
+`rollback` restaura o link do frontend e recria, com o checkout e as imagens anteriores, somente os serviços que chegaram a ser recriados. Volta um nível. Histórico, sem segredos, em `/var/lib/gaucha-backup/c30-updates.log`.
+
+### Primeira adoção da ferramenta
+
+A versão instalada (`ebcc005`) tem uma retomada que ignora o registro de atualização pendente. Por isso a ferramenta recusa, sobre ela, qualquer atualização que recrie serviços, construa imagens ou traga migrations. A primeira atualização apenas adota a ferramenta, **com autorização operacional própria**, separada das atualizações de frontend ou backend que vierem depois:
+
+1. Usar o SHA da `main` que integrou a ferramenta. O `plan` deve mostrar `Serviços recriados: nenhum`, `Imagens construídas: nenhuma`, `Frontend: sem mudança` e nenhuma migration. **Se mostrar outra coisa, parar.**
+2. `apply`. Somente o link `current` e o `C30_RELEASE` mudam, e as imagens existentes ganham o nome da nova versão.
+3. Conferir que os IDs dos contêineres são os mesmos, fazer login e ler um registro real existente.
+
+A partir daí, a versão implantada respeita o registro pendente.
 
 ### Cuidados permanentes
 
@@ -176,12 +205,12 @@ sudo python3 -I -B /opt/gaucha-gestao/c30/releases/SHA/infra/c30/update.py rollb
 
 ### Homologação futura na C30
 
-Sob GO próprio, com o primeiro SHA integrado que mude somente o frontend e, depois, um que mude um serviço:
+Sob GO próprio para cada etapa, depois da adoção, com um SHA que mude somente o frontend e, depois, um que mude um serviço:
 
-1. Anotar contagens de usuários, pesquisas, arquivos e objetos, e os IDs dos contêineres (`sudo docker ps`).
+1. Anotar contagens de usuários, pesquisas, arquivos e objetos, hashes de uma amostra de objetos, e os IDs dos contêineres (`sudo docker ps`).
 2. Clonar, executar `plan` e conferir que o frontend implantado, o backend e os componentes listados são os esperados. Parar se houver impedimento.
 3. `apply`. Conferir login pelo HTTPS, leitura de um registro real existente e, se a Satisfação foi recriada, um PDF sintético.
-4. Comparar contagens e IDs: somente os serviços listados podem ter mudado.
+4. Comparar contagens, hashes e IDs: somente os serviços listados podem ter mudado.
 5. `rollback`, conferir, e `apply` de novo.
 6. Depois de reiniciar o host em uma janela, confirmar que `gaucha-c30.service` termina sem erro.
 
@@ -287,7 +316,7 @@ A composição não depende do firewall do host: publica somente o gateway, em `
 
 1. **Senha do administrador** guardada no gerenciador de senhas do mantenedor. A redefinição pela interface recusa a própria conta e contas administrativas, e não há e-mail de recuperação: um segundo administrador não resolve.
 2. **Recuperação emergencial**, se a senha se perder: procedimento abaixo, ensaiado em ambiente descartável. O exercício na C30 faz parte da homologação.
-3. **Backup restaurável: adiado** para frente própria, com [três pendências registradas](C30_BACKUP_OPERATIONAL_PLAN.md#pendências-da-composição-gaucha-c30). A contagem das pesquisas começa sem ele, sob [aceite temporário e limitado](../planning/DECISION_REGISTER.md#c30--contagem-das-pesquisas-sem-backup-operacional--27122026). Guardar no computador do mantenedor todos os PDFs enviados.
+3. **Backup restaurável: adiado** para frente própria, com [pendências registradas](C30_BACKUP_OPERATIONAL_PLAN.md#pendências-da-composição-gaucha-c30). A contagem das pesquisas começa sem ele, sob [aceite temporário e limitado](../planning/DECISION_REGISTER.md#c30--contagem-das-pesquisas-sem-backup-operacional--27122026). Guardar no computador do mantenedor todos os PDFs enviados.
 
 ## Recuperação emergencial do administrador
 
@@ -318,9 +347,9 @@ Cria projeto, porta, rede `172.31.247.0/27`, diretórios e segredos próprios, u
 C30_REHEARSAL=descartavel python3 -B infra/c30/rehearse.py
 ```
 
-Cobre instalação limpa, atualização exclusiva do frontend e seletiva de serviços, migration aditiva e recusa de destrutiva, falha parcial com retorno, repetição recusada, instância divergente, travas de DEV e CI, Identity, origem estranha, rotas brutas, acesso sem `apikey`, upload e processamento em três unidades, recuperação do administrador, negativas de sessão, unidade e HBA, limites do worker, reconhecimento pelo backup, partida após parada total, dados ausentes, journal de captura e revogação.
+Cobre instalação limpa, atualização exclusiva do frontend e seletiva de serviços, migrations aditiva, com falha sem commit, corrigida por SHA descendente e destrutiva recusada, falha parcial e worker pausado com retorno, repetição recusada, instância divergente, travas de DEV e CI, Identity, origem estranha, rotas brutas, acesso sem `apikey`, upload e processamento em três unidades, recuperação do administrador, negativas de sessão, unidade e HBA, limites do worker, reconhecimento pelo backup, partida após parada total, dados ausentes, journal de captura e revogação.
 
-**Não cobre:** reinicialização física, `systemd`, Caddy, Cloudflare, navegador, hardware da C30, carga, `mountpoint` real e captura ou restauração de backup.
+**Não cobre:** a transição real a partir de `ebcc005` (a recusa sobre versão sem guarda tem teste unitário), encerramento de processo no meio de uma fase (sinais têm teste unitário), PDF em processamento durante a parada do worker, reinicialização física, `systemd`, Caddy, Cloudflare, navegador, hardware da C30, carga, `mountpoint` real e captura ou restauração de backup.
 
 ## Decisões pendentes antes do GO
 

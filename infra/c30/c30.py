@@ -217,10 +217,10 @@ def up(values, *services, extra=(), here=HERE):
             *extra, *services, here=here)
 
 
-def sql(values, query, *, user="postgres"):
+def sql(values, query, *, user="postgres", timeout=120):
     return run(["docker", "--host", DOCKER_HOST, "exec", "-i", f"{values['C30_PROJECT']}-db-1", "psql",
                 "-X", "-qAt", "-h", "127.0.0.1", "-U", user, "-d", "postgres", "-v", "ON_ERROR_STOP=1"],
-               text_input="set client_min_messages = error;\n" + query)
+               text_input="set client_min_messages = error;\n" + query, timeout=timeout)
 
 
 def check_marker(values):
@@ -318,7 +318,8 @@ def migrate(values):
     pending = pending_migrations(files, applied, hashes)
     for file in pending:
         version, name = file.stem.split("_", 1)
-        sql(values, local_dev["migration_batch"](file, version, name))
+        # Folga para dados reais: desistir com o comando ainda rodando deixaria o resultado desconhecido.
+        sql(values, local_dev["migration_batch"](file, version, name), timeout=1800)
         digest = hashlib.sha256(file.read_bytes()).hexdigest()
         sql(values, f"insert into infra_control.migrations values ('{file.name}','{digest}');",
             user="supabase_admin")
