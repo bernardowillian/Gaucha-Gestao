@@ -6,6 +6,7 @@ import json
 import os
 import re
 import signal
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -91,6 +92,12 @@ class Guards(unittest.TestCase):
             c30.reconcile(values)
         up.assert_not_called()
 
+    def test_tools_start_in_isolated_mode_as_systemd_runs_them(self):
+        for name in ("c30.py", "update.py"):
+            result = subprocess.run([sys.executable, "-I", "-B", str(ROOT / "infra/c30" / name), "--help"],
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, name + ": " + result.stderr[-300:])
+
     def test_same_service_images_as_the_validated_composition(self):
         def images(path):
             return set(re.findall(r"image: (public\.ecr\.aws/\S+@sha256:[a-f0-9]{64})", path.read_text()))
@@ -128,9 +135,12 @@ class Updates(unittest.TestCase):
           create policy leitura on core.novo for select to authenticated using (true);
           create unique index on core.novo (nota);
           alter table core.profiles add column apelido text, add column ativo boolean not null default true;
-          create function core.f() returns void language sql as $body$ delete from core.profiles $body$;
-          revoke all on function core.f() from public;
-          grant execute on function core.f() to authenticated;
+          create schema extra;
+          create function extra.f() returns void language sql as $body$ delete from core.profiles $body$;
+          revoke all on function extra.f() from public, anon;
+          grant execute on function extra.f() to authenticated;
+          create policy "Leitura do novo" on core.novo for select to authenticated using (true);
+          grant select (id, nota) on table core.novo to authenticated;
           insert into core.permissions(key) values ('x') on conflict do nothing;
           commit;"""
         self.assertEqual(self.classes(additive), ["aditiva"])
@@ -175,6 +185,61 @@ class Updates(unittest.TestCase):
                        "set standard_conforming_strings = off;",
                        "create table t as select 'x' \\gexec"):
             self.assertEqual(self.classes(source), ["destrutiva"], source)
+
+    def test_undetermined_compatibility_is_forward(self):
+        new = "create table core.novo (id int);"
+        for source in (
+                # B2: sobrecarga, alteração e revogação por assinatura.
+                "create function public.f(a int, b int default 0) returns int language sql as 'select 1';",
+                "create function core.f(int, int) returns void language sql as ''; "
+                "revoke all on function core.f(int) from authenticated;",
+                "create function core.f(int) returns void language sql as ''; alter function core.f() rename to g;",
+                "create procedure core.p() language sql as '';",
+                "create schema if not exists core; create function core.f() returns int language sql as 'select 1';",
+                # CTAS com espaços e parênteses.
+                "create table t (a) as ( select public.f() );",
+                "create table t (a) as\n(\n  (select 1));",
+                # Vários objetos.
+                new + "revoke select on core.novo, core.profiles from authenticated;",
+                new + "grant select on table core.novo, core.profiles to authenticated;",
+                new + "revoke select on all tables in schema core from authenticated;",
+                # Tabela da política ou do gatilho ambígua.
+                new + 'create policy "x on core.novo" on core.profiles for select using (true);',
+                new + 'create trigger "t on core.novo" after insert on core.profiles execute function core.g();',
+                new + 'alter table "core.novo" add column x int not null;',
+                'create table "Perfis" (id int); alter table perfis add column x int not null;',
+                # Partição e herança.
+                new + "alter table core.novo attach partition core.profiles for values in (1);",
+                "create table core.p (id int) partition by list (id); "
+                "alter table core.p attach partition core.profiles default;",
+                "create table core.filha (x int) inherits (core.profiles);",
+                "create table core.filha partition of core.profiles for values in (1);",
+                new + "alter table core.novo inherit core.profiles;",
+                "set local search_path = core;"):
+            self.assertEqual(self.classes(source)[0], "adiante", source)
+
+    def test_only_one_transaction_is_accepted(self):
+        for source in ("begin;\ncreate table a(i int);\ncommit;", "-- x\nbegin; select 'commit; begin'; commit;",
+                       "do $$ begin null; end $$;",
+                       "begin; create function f() returns void language plpgsql as $$ begin null; end $$; commit;"):
+            self.assertTrue(migration_guard.single_transaction(source), source)
+        for source in ("begin;\ncreate table a(i int); commit; begin; create table b(i int);\ncommit;",
+                       "begin;\ncreate table a(i int); end; select 1;\ncommit;",
+                       "begin; savepoint s; select 1; commit;", "begin; select 1; rollback; commit;",
+                       "begin; select 1; /* commit */ start transaction; commit;",
+                       "create table a(i int);", "do $$ begin null; end $$; select 1;"):
+            self.assertFalse(migration_guard.single_transaction(source), source)
+
+    def test_split_transaction_is_refused_before_anything_runs(self):
+        path = self.path / "1_m.sql"
+        path.write_text("begin;\ncreate table a(i int); commit; begin; select 1/0;\ncommit;\n")
+        executed = []
+        with patch.object(c30, "check_marker"), patch.object(c30, "migration_files", return_value=[path]), \
+                patch.object(c30, "sql", lambda values, query, **options: executed.append(query) or ""), \
+                self.assertRaisesRegex(SystemExit, "transação única"):
+            c30.migrate({})
+        self.assertFalse(any("create table a(i int)" in query for query in executed))
+        self.assertFalse(any("insert into" in query for query in executed))
 
     def test_code_execution_and_privileges_are_never_additive(self):
         for source in ("create table t as select public.boom();",
@@ -460,10 +525,20 @@ class Scenario(unittest.TestCase):
         self.services = ["satisfaction-worker"]
         send = self.signal_self(signal.SIGTERM)
         self.patch(update, "quiesce_worker", lambda values: send())
+        self.patch(c30, "docker", lambda *args, **options: "running" if args[0] == "ps" else "")
         with self.assertRaises(update.Interrupted):
             self.apply()
         self.assertFalse(self.pending())
         self.assertEqual(self.current()[0], OLD)
+
+    def test_worker_already_stopped_is_not_reported_as_unchanged(self):
+        self.services = ["satisfaction-worker"]
+        send = self.signal_self(signal.SIGTERM)
+        self.patch(update, "quiesce_worker", lambda values: send())
+        self.patch(c30, "docker", lambda *args, **options: "exited" if args[0] == "ps" else "")
+        with self.assertRaises(update.Interrupted):
+            self.apply()
+        self.assert_reconcile_blocked()
 
     def test_hangup_during_services_or_rollback_keeps_the_record(self):
         self.services = ["identity"]
@@ -519,6 +594,109 @@ class Transition(unittest.TestCase):
                 plan = update.make_plan(values, NEW, root / "app")
             self.assertEqual(any("adotar antes" in item for item in plan["blockers"]), blocked, plan["blockers"])
         self.assertTrue(plan["backend"])
+
+
+class FirstUp(unittest.TestCase):
+    """B1: falha antes da primeira recriação, com plano, configuração e links reais."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.state, self.app = self.root / "state", self.root / "app"
+        self.old, self.new = self.app / "releases" / OLD, self.app / "releases" / NEW
+        for checkout in (self.old, self.new):
+            (checkout / "infra/c30").mkdir(parents=True)
+        (self.new / "infra/c30/c30.py").write_text("UPDATE_JOURNAL")
+        (self.app / "web/releases/inicial").mkdir(parents=True)
+        (self.app / "web/current").symlink_to(self.app / "web/releases/inicial")
+        (self.app / "current").symlink_to(self.old)
+        self.state.mkdir()
+        self.config = self.root / "config"
+        with contextlib.redirect_stdout(io.StringIO()):
+            c30.init(self.config, "https://c30.example.test", self.root / "data", mount="")
+        values = c30.settings(self.config)
+        values["C30_RELEASE"] = OLD
+        c30.write_env(self.config, values)
+        self.services, self.failure = [], None
+        usage = type("Usage", (), {"free": update.MINIMUM_FREE})
+        for target, name, value in (
+                (c30, "STATE", self.state), (update, "ROOT", self.new), (c30, "release", lambda: NEW),
+                (update, "check_target", lambda sha: None), (update, "start_database", lambda values: None),
+                (update, "git", lambda *args, root=None: root.name if root else ""),
+                (update, "is_ancestor", lambda older, newer: True),
+                (update, "changed", lambda older, newer: ["infra/c30/c30.py"]),
+                (update, "backend_changes", lambda *args: (self.services, [], [])),
+                (update, "pending_files", lambda values: []), (update, "unhealthy", lambda values: []),
+                (update, "provisioned", lambda values: False), (update, "docker_root", lambda: str(self.root)),
+                (update.shutil, "disk_usage", lambda path: usage), (update, "prepare_images", lambda *args: None),
+                (update, "check_health", lambda *args: None), (c30, "unreadable", lambda: []),
+                (c30, "check_mount", lambda values: None), (c30, "check_marker", lambda values: None),
+                (c30, "sql", lambda values, query, **options: "0"), (c30, "docker", lambda *args, **options: ""),
+                (c30, "resume", lambda values, here=None: None), (c30, "up", self.up)):
+            patcher = patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def up(self, *args, **options):
+        if self.failure:
+            self.failure()
+
+    def run_tool(self, action, *args):
+        values = c30.settings(self.config)  # Cada execução relê o c30.env, como na linha de comando.
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            action(values, *args)
+
+    def apply(self):
+        self.run_tool(update.apply, NEW, [], self.app)
+
+    def rollback(self):
+        self.run_tool(update.rollback, self.app)
+
+    def versions(self):
+        return c30.settings(self.config)["C30_RELEASE"], (self.app / "current").resolve().name
+
+    def refusal(self):
+        def fail():
+            raise c30.Refused("C30: falha em docker --host.")
+        return fail
+
+    def hangup(self):
+        previous = {each: signal.getsignal(each) for each in (signal.SIGTERM, signal.SIGHUP)}
+        saved = sys.stdout, sys.stderr
+        self.addCleanup(lambda: [signal.signal(each, handler) for each, handler in previous.items()])
+        self.addCleanup(lambda: (setattr(sys, "stdout", saved[0]), setattr(sys, "stderr", saved[1])))
+
+        def send():
+            for each in previous:
+                signal.signal(each, update.interrupted)
+            os.kill(os.getpid(), signal.SIGHUP)
+        return send
+
+    def test_failure_or_signal_at_the_first_up_is_recoverable_by_the_tool(self):
+        # Sem serviços: adoção a partir de uma versão sem guarda. Com identity: atualização exclusiva.
+        for services, guard in (([], "def reconcile(values): ..."), (["identity"], "UPDATE_JOURNAL")):
+            for failure, error in ((self.refusal, SystemExit), (self.hangup, update.Interrupted)):
+                for recovery, expected in ((self.apply, NEW), (self.rollback, OLD)):
+                    with self.subTest(services=services, failure=failure.__name__, recovery=recovery.__name__):
+                        (self.old / "infra/c30/c30.py").write_text(guard)
+                        values = c30.settings(self.config)
+                        values["C30_RELEASE"] = OLD
+                        c30.write_env(self.config, values)
+                        update.point(self.app / "current", self.old)
+                        (self.state / update.LAST).unlink(missing_ok=True)
+                        self.services, self.failure = services, failure()
+                        with self.assertRaises(error):
+                            self.apply()
+                        journal = update.read_json(self.state / c30.UPDATE_JOURNAL)
+                        self.assertEqual(journal["phase"], "configuração")
+                        self.assertEqual(self.versions(), (NEW, NEW))
+                        with self.assertRaisesRegex(SystemExit, "atualização pendente"):
+                            c30.reconcile(c30.settings(self.config))
+                        self.failure = None
+                        recovery()
+                        self.assertEqual(self.versions(), (expected, expected))
+                        self.assertFalse((self.state / c30.UPDATE_JOURNAL).exists())
 
 
 class Ledger(unittest.TestCase):

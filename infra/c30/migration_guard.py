@@ -21,11 +21,11 @@ TOKEN = re.compile(
     r"""|(\$(?:[^\W\d]\w*)?\$).*?\1|;|[^-/'"$;\w]+|.""", re.S | re.I)
 LOSS = re.compile(
     r"\bdelete\s+from\b|\bthen\s+delete\b"
-    r"|\btruncate\s+(?:table\s+)?(?!on\b)[\w%]"
+    r"|\btruncate\s+(?:table\s+)?(?!on\b)[\w%?]"
     r"|\bdrop\s+(?:table|schema|column|attribute|type|database|sequence|materialized|extension|role|user|owned"
     r"|domain|foreign)\b"
     r"|\balter\s+table\b[^;]*?[\s,]drop\s+(?!constraint\b|default\b|not\s+null\b|identity\b|expression\b)"
-    r"|\balter\s+table\b[^;]*?\balter\s+(?:column\s+)?[\w.]+\s+(?:set\s+data\s+)?type\b"
+    r"|\balter\s+table\b[^;]*?\balter\s+(?:column\s+)?[\w.?]+\s+(?:set\s+data\s+)?type\b"
     r"|\bdrop\b[^;]*(?<!on delete )(?<!on update )\bcascade\b")  # `on delete cascade` não remove nada.
 LITERAL = r"(?:''(?:::[a-z_.]+)?|-?\d+(?:\.\d+)?|true|false|null|now\(\)|gen_random_uuid\(\))"
 ROW = rf"\( ?{LITERAL}(?: ?, ?{LITERAL})* ?\)"
@@ -36,6 +36,10 @@ COLUMN = (r"add column (?:if not exists )?[a-z_0-9]+ [a-z_][a-z_0-9.]*"
           r"(?: precision| varying| with time zone| without time zone)?(?: ?\([0-9, ]+\))?(?:\[\])*"
           rf"(?: not null| null| default {LITERAL})*$")
 APPLICATION = {"authenticated", "service_role"}
+# Identificador entre aspas que não vale o mesmo sem elas (espaço, maiúscula, símbolo): vira "?",
+# que nenhum padrão de nome reconhece.
+PLAIN_QUOTED = re.compile(r'"([a-z_][a-z_0-9]*)"')
+CONTROL = re.compile(r"(begin|commit|end|rollback|abort|start transaction|savepoint|release|prepare transaction)\b")
 
 
 def statements(source):
@@ -58,8 +62,11 @@ def statements(source):
         elif len(token) > 1 and (token[0] in "'$" or token[:2].lower() == "e'"):
             current.append("''")
             texts.append(token[len(match[1]):-len(match[1])] if match[1] else token[token.index("'") + 1:-1])
+        elif len(token) > 1 and token.startswith('"'):
+            plain = PLAIN_QUOTED.fullmatch(token)
+            current.append(plain[1] if plain else "?")
         else:
-            current.append(token.replace('"', ""))
+            current.append(token)
     if "".join(current).strip():
         yield flush()
 
@@ -68,6 +75,15 @@ def code(body):
     """Corpo de um bloco `do` sem comentários, mantendo os textos: SQL dinâmico também é lido."""
     kept = [" " if token[0].startswith(("--", "/*")) else token[0] for token in TOKEN.finditer(body)]
     return " ".join("".join(kept).lower().replace('"', "").split())
+
+
+def single_transaction(source):
+    """Um bloco `do` sozinho ou `begin; …; commit;`, sem outro controle de transação em parte alguma."""
+    found = [text for text, _ in statements(source) if text]
+    if len(found) == 1:
+        return bool(re.match(r"do\b", found[0]))
+    return (len(found) > 1 and found[0] == "begin" and found[-1] == "commit"
+            and not any(CONTROL.match(text) for text in found[1:-1]))
 
 
 def split_actions(text):
@@ -98,35 +114,46 @@ def classify_statement(text, texts, created):
         return DESTRUCTIVE if any(LOSS.search(code(body)) for body in texts) else FORWARD
     if LOSS.search(text):
         return DESTRUCTIVE
-    if match(r"(begin|commit)$|notify |comment on |set (local )?(lock_timeout|statement_timeout|search_path"
+    # search_path muda o alvo dos nomes sem schema: não é tratado como inócuo.
+    if match(r"(begin|commit)$|notify |comment on |set (local )?(lock_timeout|statement_timeout"
              r"|client_min_messages)\b"):
         return ADDITIVE
     if match(r"create role [a-z_0-9]+( with)?( (nologin|noinherit|nocreaterole|nocreatedb|noreplication"
              r"|nobypassrls|nosuperuser|connection limit \d+))*$"):
         return ADDITIVE
     found = match(r"create (?:unlogged )?table (if not exists )?" + NAME + r" ?\(")
-    if found and not re.search(r"\bas \(?(select|with|values|table|execute)\b", text):
+    # Criar a partir de consulta executa código; partição e herança alteram a tabela existente.
+    if found and not re.search(r"\bas[ (]*(select|with|values|table|execute)\b|\binherits\b|\bpartition of\b", text):
         if not found[1]:
             created.add(("relation", found[2]))
         return ADDITIVE
-    found = match(r"create (view|function|procedure|type|sequence|schema) (if not exists )?" + NAME)
+    found = match(r"create (function|procedure) " + NAME)
+    if found:
+        # Nome já existente ganha outra assinatura, que pode tornar ambígua a chamada antiga.
+        # Só é comprovadamente novo num schema criado pelo próprio lote.
+        schema, dot, _ = found[2].partition(".")
+        if not dot or ("schema", schema) not in created:
+            return FORWARD
+        created.add(("function", found[2]))
+        return ADDITIVE
+    found = match(r"create (view|type|sequence|schema) (if not exists )?" + NAME)
     if found:
         if not found[2]:
-            created.add(({"view": "relation", "sequence": "relation", "procedure": "function"}.get(found[1], found[1]),
-                         found[3]))
+            created.add(({"view": "relation", "sequence": "relation"}.get(found[1], found[1]), found[3]))
         return ADDITIVE
     found = match(r"create (unique )?index\b.*? on (?:only )?" + NAME + r" ?(.*)$")
     if found:
         # Índice sobre expressão executa funções nas linhas existentes; único pode recusar o código anterior.
         plain = re.fullmatch(r"(?:using [a-z]+ )?\([a-z_0-9, ]+\)", found[3])
         return ADDITIVE if ("relation", found[2]) in created or (plain and not found[1]) else FORWARD
-    found = match(r"create (?:constraint )?(?:policy|trigger) .*? on " + NAME)
+    found = match(r"create (?:policy \S+|(?:constraint )?trigger \S+ .*?) on " + NAME)
     if found:
         return new("relation", found[1])
     found = match(r"alter table (?:if exists )?(?:only )?" + NAME + r" (.*)$")
     if found:
         if ("relation", found[1]) in created:
-            return ADDITIVE
+            # Partição e herança ligam a tabela nova a outra, possivelmente existente.
+            return FORWARD if re.search(r"\b(attach|detach) partition\b|\binherit\b", found[2]) else ADDITIVE
         for action in split_actions(found[2]):
             if not re.match(COLUMN, action) or (
                     " not null" in action and not re.search(r" default (?!null)", action)):
@@ -135,13 +162,13 @@ def classify_statement(text, texts, created):
     found = match(r"alter (function|type|sequence|view) " + NAME)
     if found:
         return new({"view": "relation", "sequence": "relation"}.get(found[1], found[1]), found[2])
-    found = match(r"(grant|revoke) .*? on (?:(table|function|schema|sequence|type) )?" + NAME)
+    # Um único objeto e nada depois dos papéis; listas e `all … in schema` não casam.
+    found = match(r"(grant|revoke) [a-z_0-9, ()]+? on (?:(table|function|schema|sequence|type) )?" + NAME
+                  + r"(?: ?\([^()]*\))? (?:to|from) ([a-z_0-9, ]+)$")
     if found:
         kind = {"function": "function", "schema": "schema", "type": "type"}.get(found[2], "relation")
-        if found[1] == "grant":
-            roles = re.search(r" to ([a-z_0-9, ]+)$", text)
-            if not roles or not {role.strip() for role in roles[1].split(",")} <= APPLICATION:
-                return FORWARD
+        if found[1] == "grant" and not {role.strip() for role in found[4].split(",")} <= APPLICATION:
+            return FORWARD
         return new(kind, found[3])
     if match(INSERT):
         return ADDITIVE

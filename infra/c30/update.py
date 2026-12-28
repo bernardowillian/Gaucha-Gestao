@@ -291,6 +291,8 @@ def make_plan(values, sha, app):
             blockers.append(f"migration {file.name} é destrutiva ou ilegível para a ferramenta: "
                             + " | ".join(reasons))
         try:
+            if not migration_guard.single_transaction(file.read_text()):
+                c30.refuse(f"{file.name} tem mais de uma transação ou não é envolvida por begin e commit.")
             c30.local_dev["migration_batch"](file, *file.stem.split("_", 1))
         except SystemExit as error:
             blockers.append(f"{error} Sem transação única não há aplicação segura.")
@@ -438,6 +440,18 @@ def probe(values, service, host):
             time.sleep(1)
 
 
+def nothing_changed(values, phase):
+    """Só cancela quem não alterou configuração, serviços, banco nem parou o worker."""
+    if phase == "início":
+        return True
+    if phase != "worker":
+        return False
+    try:
+        return worker_state(values) == "running"
+    except (Exception, c30.Refused):  # Sem conseguir conferir, manter o registro.
+        return False
+
+
 def check_health(values, services):
     failed = unhealthy(values)
     if failed:
@@ -466,6 +480,9 @@ def check_health(values, services):
 def switch_backend(values, sha, services, root, journal):
     """Recria somente os serviços afetados e retoma o worker. O link current é de quem chama."""
     here = root / "infra/c30"
+    # Registrar antes de mudar a configuração: a partir daqui uma falha não é cancelamento.
+    journal["phase"] = "configuração"
+    save(journal)
     values["C30_RELEASE"] = sha
     c30.write_env(Path(values["C30_CONFIG_DIR"]), values)
     selected = [name for name in services if provisioned(values) or name not in c30.SATISFACTION]
@@ -540,10 +557,10 @@ def apply(values, sha, authorized, app=APP, no_return=()):
                 point(app / "web/current", web)
         except BaseException:
             record("falha", origin=journal["from"], target=sha, phase=journal["phase"])
-            if not previous and journal["phase"] in ("início", "worker"):
+            if not previous and nothing_changed(values, journal["phase"]):
                 point(app / "current", journal["current_from"])
                 (c30.STATE / c30.UPDATE_JOURNAL).unlink(missing_ok=True)
-                print("Atualização cancelada antes de qualquer alteração.", file=sys.stderr)
+                print("Atualização cancelada: configuração, serviços e banco não foram alterados.", file=sys.stderr)
                 raise
             if not journal["backend"]:
                 raise

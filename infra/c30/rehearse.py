@@ -437,6 +437,7 @@ def verify_updates(values, temporary, client, manager, research, pdf, releases):
     passed("atualização seletiva: só identity e Satisfação, dados preservados, consumidor retomado.")
 
     verify_migration_recovery(values, app, back_path, releases)
+    verify_first_up_recovery(values, app, releases)
 
     ids, before = containers(values), snapshot(values)
     ledger = c30.sql(values, "select count(*) from supabase_migrations.schema_migrations")
@@ -450,6 +451,17 @@ def verify_updates(values, temporary, client, manager, research, pdf, releases):
     check(containers(values) == ids and snapshot(values) == before and c30.sql(
         values, "select count(*) from supabase_migrations.schema_migrations") == ledger, "recusa alterou o ambiente")
     passed("migration destrutiva recusada sem nenhuma alteração.")
+
+    split = "20990103000000_ensaio_c30_dividida.sql"
+    split_path, split_sha = new_release(app, fix_path, {f"supabase/migrations/{split}": lambda text: (
+        "begin;\ncreate table private.ensaio_c30_meia (id int); commit; begin; select 1/0;\ncommit;\n")}, releases)
+    tool = load_update(split_path, c30.STATE)
+    refused("duas transações na mesma linha", tool.apply, values, split_sha, [split], app, [split])
+    refused("duas transações pela aplicação direta", tool.c30.migrate, values)
+    check(snapshot(values) == before and c30.sql(
+        values, "select count(*) from supabase_migrations.schema_migrations") == ledger and c30.sql(
+        values, "select to_regclass('private.ensaio_c30_meia') is null") == "t", "aplicação parcial")
+    passed("migration com duas transações recusada antes de executar: banco e ledger intactos.")
 
 
 def verify_migration_recovery(values, app, source, releases):
@@ -483,6 +495,37 @@ def verify_migration_recovery(values, app, source, releases):
     refused("retorno de código após migration sem compatibilidade garantida", fix.rollback, values, app)
     check(values["C30_RELEASE"] == fix_sha, "retorno recusado alterou a versão")
     passed("correção adiante por SHA descendente; retorno de código recusado após a migration aplicada.")
+
+
+def verify_first_up_recovery(values, app, releases):
+    """B1: atualização só de ferramenta, como a primeira adoção, falhando antes de qualquer recriação."""
+    source, previous = (app / "current").resolve(), values["C30_RELEASE"]
+    path, sha = new_release(app, source, {"infra/c30/update.py": lambda text: text + "\n# ensaio C30\n"}, releases)
+    tool = load_update(path, c30.STATE)
+    ids, before, real_up = containers(values), snapshot(values), tool.c30.up
+
+    def broken(values_, *services, **options):
+        tool.c30.refuse("falha sintética no primeiro up.")
+
+    for recovery in ("rollback", "apply"):
+        with patch.object(tool.c30, "up", broken):
+            refused("falha no primeiro up", tool.apply, values, sha, [], app)
+        check((c30.STATE / c30.UPDATE_JOURNAL).exists() and (app / "current").resolve() == path.resolve()
+              and c30.read_env(Path(values["C30_CONFIG_DIR"]))["C30_RELEASE"] == sha, "falha sem registro coerente")
+        refused("retomada após falha no primeiro up", tool.c30.reconcile, values)
+        values.update(c30.read_env(Path(values["C30_CONFIG_DIR"])))  # Como uma execução nova da ferramenta.
+        if recovery == "rollback":
+            tool.rollback(values, app)
+            expected, checkout = previous, source
+        else:
+            tool.apply(values, sha, [], app)
+            expected, checkout = sha, path
+        check(c30.read_env(Path(values["C30_CONFIG_DIR"]))["C30_RELEASE"] == expected
+              and (app / "current").resolve() == checkout.resolve() and containers(values) == ids
+              and snapshot(values) == before and not (c30.STATE / c30.UPDATE_JOURNAL).exists(),
+              "recuperação por " + recovery)
+    check(real_up is tool.c30.up, "substituição não desfeita")
+    passed("falha no primeiro up: registro mantido e recuperação por rollback e por apply, sem recriar contêineres.")
 
 
 def variant(pdf):

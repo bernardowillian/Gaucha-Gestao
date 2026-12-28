@@ -24,9 +24,10 @@ from uuid import uuid4
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-sys.path.insert(0, str(ROOT / "infra/local"))
+sys.path[:0] = [str(HERE), str(ROOT / "infra/local")]  # Com `python3 -I` a pasta do script não entra sozinha.
 import sat05_notebook  # noqa: E402
 import sat05_runtime_proof  # noqa: E402
+import migration_guard  # noqa: E402
 
 local_dev = runpy.run_path(str(ROOT / "infra/local/local-dev.py"))
 
@@ -316,6 +317,9 @@ def migrate(values):
     hashes = dict(line.split("|") for line in sql(
         values, "select version, sha256 from infra_control.migrations", user="supabase_admin").splitlines())
     pending = pending_migrations(files, applied, hashes)
+    split = [file.name for file in pending if not migration_guard.single_transaction(file.read_text())]
+    if split:  # Antes de executar qualquer arquivo: meia migration aplicada ficaria fora do ledger.
+        refuse("migration sem transação única: " + ", ".join(split) + ".")
     for file in pending:
         version, name = file.stem.split("_", 1)
         # Folga para dados reais: desistir com o comando ainda rodando deixaria o resultado desconhecido.

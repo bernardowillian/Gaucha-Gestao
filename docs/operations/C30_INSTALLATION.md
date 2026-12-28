@@ -125,13 +125,13 @@ O [classificador](../../infra/c30/migration_guard.py) é uma proteção auxiliar
 
 | Classe | O que é | Exige | Retorno de código |
 | --- | --- | --- | --- |
-| `aditiva` | Objetos novos, coluna nova com padrão literal ou opcional, grants sobre objetos do próprio lote, `insert` de valores literais | `--migration` | Sim |
-| `adiante` | Todo o resto que não seja reconhecidamente destrutivo: funções substituídas, políticas, restrições, `update`, blocos `do`, chamadas de função, `revoke`, grants sobre objetos existentes | `--migration` e `--sem-retorno`, avisados antes da aplicação | Não |
+| `aditiva` | Tabela, view, tipo, sequência ou schema novos, função só em schema criado pelo próprio lote, coluna nova com padrão literal ou opcional, grant de um objeto do lote por comando, `insert` de valores literais | `--migration` | Sim |
+| `adiante` | Todo o resto que não seja reconhecidamente destrutivo, inclusive quando a compatibilidade não pode ser determinada: **função nova em schema existente** (pode ser sobrecarga), comandos com vários objetos, partição, herança, `search_path`, funções substituídas, políticas, restrições, `update`, blocos `do`, chamadas de função, `revoke`, grants sobre objetos existentes | `--migration` e `--sem-retorno`, avisados antes da aplicação | Não |
 | `destrutiva` | `delete`, `truncate`, `drop` de tabela, schema, coluna, tipo, sequência ou papel, mudança de tipo de coluna, `drop … cascade`; ou arquivo ilegível para a ferramenta (meta-comando do `psql`, comentário aninhado) | Recusada, sem contorno | — |
 
 - `update` e blocos `do` podem reescrever dados: sem backup, a revisão precisa dizer quais linhas mudam e por quê.
 - A busca por operação destrutiva dentro de `do` inclui textos, para alcançar SQL dinâmico. Uma mensagem com essas palavras também bloqueia: reescrever a migration.
-- Cada arquivo roda em uma transação. Se falhar, nada dele fica no banco; os anteriores do mesmo lote permanecem.
+- Cada arquivo é um bloco `do` sozinho ou `begin; …; commit;`, sem outro `commit`, `end`, `rollback` ou `savepoint` de topo, mesmo na mesma linha; a conferência ocorre antes de executar qualquer arquivo. Funções com corpo `begin atomic` são recusadas por essa leitura: usar corpo entre `$$`. Se um arquivo falhar, nada dele fica no banco; os anteriores do mesmo lote permanecem.
 - **Rollback volta código, nunca schema.** Vale o que o ledger registra como aplicado: migration `adiante` que não confirmou não impede o retorno.
 
 ### Comandos
@@ -172,6 +172,7 @@ Manter o `-I -B`: arquivos gerados dentro do checkout fazem a ferramenta recusá
 
 - A atualização usa o mesmo lock da retomada e da captura de backup. Antes de tocar na Satisfação, espera até 15 minutos pelo PDF em processamento ou pela aquisição em trânsito; se não terminar, cancela. Um envio em andamento pode ser interrompido e precisa ser repetido pelo usuário.
 - Uma falha depois do início deixa `/var/lib/gaucha-backup/c30-update.json` com a fase. Enquanto existir, `reconcile` **recusa** e a unidade systemd falha, inclusive após reiniciar o host: os serviços parados não voltam sozinhos. **Não apagar o arquivo, volumes ou dados.**
+- A atualização só se declara cancelada se nem configuração, nem serviços, nem banco mudaram e o worker segue de pé. A partir da fase `configuração`, o registro permanece e `apply` ou `rollback` resolvem, sem editar o `c30.env`.
 - Queda do terminal (SIGHUP) e SIGTERM passam pelo mesmo tratamento de falha. Encerramento que não pode ser interceptado (SIGKILL, falta de energia) deixa o registro, e às vezes o worker pausado; `apply` ou `rollback` tratam os dois.
 - `rollback` recusado por PDF em processamento não altera nada. Repetir depois.
 
@@ -194,7 +195,7 @@ A versão instalada (`ebcc005`) tem uma retomada que ignora o registro de atuali
 2. `apply`. Somente o link `current` e o `C30_RELEASE` mudam, e as imagens existentes ganham o nome da nova versão.
 3. Conferir que os IDs dos contêineres são os mesmos, fazer login e ler um registro real existente.
 
-A partir daí, a versão implantada respeita o registro pendente.
+A partir daí, a versão implantada respeita o registro pendente. O checkout `ebcc005` continua no host: não executar o `c30.py migrate` dele, que contorna a ferramenta.
 
 ### Cuidados permanentes
 
@@ -347,7 +348,7 @@ Cria projeto, porta, rede `172.31.247.0/27`, diretórios e segredos próprios, u
 C30_REHEARSAL=descartavel python3 -B infra/c30/rehearse.py
 ```
 
-Cobre instalação limpa, atualização exclusiva do frontend e seletiva de serviços, migrations aditiva, com falha sem commit, corrigida por SHA descendente e destrutiva recusada, falha parcial e worker pausado com retorno, repetição recusada, instância divergente, travas de DEV e CI, Identity, origem estranha, rotas brutas, acesso sem `apikey`, upload e processamento em três unidades, recuperação do administrador, negativas de sessão, unidade e HBA, limites do worker, reconhecimento pelo backup, partida após parada total, dados ausentes, journal de captura e revogação.
+Cobre instalação limpa, atualização exclusiva do frontend e seletiva de serviços, migrations aditiva, com falha sem commit, corrigida por SHA descendente e destrutiva recusada, duas transações numa linha recusadas, falha no primeiro `up` recuperada, falha parcial e worker pausado com retorno, repetição recusada, instância divergente, travas de DEV e CI, Identity, origem estranha, rotas brutas, acesso sem `apikey`, upload e processamento em três unidades, recuperação do administrador, negativas de sessão, unidade e HBA, limites do worker, reconhecimento pelo backup, partida após parada total, dados ausentes, journal de captura e revogação.
 
 **Não cobre:** a transição real a partir de `ebcc005` (a recusa sobre versão sem guarda tem teste unitário), encerramento de processo no meio de uma fase (sinais têm teste unitário), PDF em processamento durante a parada do worker, reinicialização física, `systemd`, Caddy, Cloudflare, navegador, hardware da C30, carga, `mountpoint` real e captura ou restauração de backup.
 
