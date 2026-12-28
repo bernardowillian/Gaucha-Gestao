@@ -111,28 +111,35 @@ Compara a versão implantada com a pretendida (arquivos no Git e Compose resolvi
 | --- | --- | --- |
 | Somente frontend | Compila em contêiner, publica em `web/releases/<SHA>` e troca o link `web/current` | Nenhuma. Backend, banco, worker e link `current` ficam como estão |
 | Código ou configuração de serviço | Prepara as imagens antes, recria somente os serviços afetados, retoma o worker e troca `current` | Somente dos serviços recriados |
-| Migration não destrutiva | Aplica antes de recriar serviços, com autorização por arquivo e SHA | A da própria migration |
+| Migration | Aplica antes de recriar serviços, com autorização por arquivo e SHA; a destrutiva exige autorização de alto risco | A da própria migration |
 | Somente ferramenta operacional | Troca `current`, sem recriar contêineres | Nenhuma |
 | Somente documentação ou testes | Nada | Nenhuma |
 
-**Recusadas**, sem alterar nada: mudança no banco (imagem, definição, `pg_hba`, inicialização), na imagem do Auth ou do Storage (migram o schema ao iniciar), na ACL privilegiada, em redes, volumes ou segredos, inclusão ou remoção de serviço, migration destrutiva ou sem transação única, SHA que não seja um estado integrado da `main`, versão anterior à implantada, checkout alterado ou com arquivos não rastreados ou ignorados, outra máquina ou instância, serviços não saudáveis, consumidor revogado e menos de 5 GiB livres. Essas mudanças pedem janela e roteiro próprios.
+**Recusadas**, sem alterar nada: mudança no banco (imagem, definição, `pg_hba`, inicialização), na imagem do Auth ou do Storage (migram o schema ao iniciar), na ACL privilegiada, em redes, volumes ou segredos, inclusão ou remoção de serviço, migration ilegível para a ferramenta ou sem transação única, SHA que não seja um estado integrado da `main`, versão anterior à implantada, checkout alterado ou com arquivos não rastreados ou ignorados, outra máquina ou instância, serviços não saudáveis, consumidor revogado e menos de 5 GiB livres. Essas mudanças pedem janela e roteiro próprios.
 
 ### Migrations
 
-Cada migration exige **revisão técnica individual do SQL** e **autorização explícita do mantenedor para o arquivo no SHA** (`--sha` com `--migration`). A ausência de backup restaurável é risco conhecido e aceito pelo mantenedor para a operação das pesquisas; esse aceite não autoriza nenhuma migration.
+Decisão do mantenedor em 28/12/2026: o sistema segue em desenvolvimento ativo e **nenhuma evolução legítima do schema é proibida pela ferramenta**, inclusive remoção de colunas e tabelas, mudança de tipo, transformação de dados e troca de funções ou políticas. Ela substitui o bloqueio absoluto de migrations destrutivas, anterior a esta decisão. O risco define o que precisa ser autorizado.
+
+Cada migration exige **revisão técnica individual do SQL** e **autorização explícita do mantenedor para o arquivo no SHA** (`--sha` com `--migration`). Não há autorização global, opção `force` nem forma de desligar as proteções. Reset do banco, exclusão de volumes e reinstalação destrutiva continuam proibidos.
+
+**Não há backup restaurável comprovado.** Para a operação das pesquisas o mantenedor conhece e aceita esse risco, mas esse aceite não autoriza nenhuma migration. A migration `destrutiva` exige aceite próprio, arquivo por arquivo: o que ela remover ou reescrever não é recuperado.
 
 O [classificador](../../infra/c30/migration_guard.py) é uma proteção auxiliar. **Não prova que um SQL é seguro nem compatível**: lê os comandos de topo e o texto dos blocos `do`, e não o que uma função faz quando é chamada.
 
 | Classe | O que é | Exige | Retorno de código |
 | --- | --- | --- | --- |
 | `aditiva` | Tabela, view, tipo, sequência ou schema novos, função só em schema criado pelo próprio lote, coluna nova com padrão literal ou opcional, grant de um objeto do lote por comando, `insert` de valores literais | `--migration` | Sim |
-| `adiante` | Todo o resto que não seja reconhecidamente destrutivo, inclusive quando a compatibilidade não pode ser determinada: **função nova em schema existente** (pode ser sobrecarga), comandos com vários objetos, partição, herança, `search_path`, funções substituídas, políticas, restrições, `update`, blocos `do`, chamadas de função, `revoke`, grants sobre objetos existentes | `--migration` e `--sem-retorno`, avisados antes da aplicação | Não |
-| `destrutiva` | `delete`, `truncate`, `drop` de tabela, schema, coluna, tipo, sequência ou papel, mudança de tipo de coluna, `drop … cascade`; ou arquivo ilegível para a ferramenta (meta-comando do `psql`, comentário aninhado) | Recusada, sem contorno | — |
+| `adiante` | Todo o resto que não seja reconhecidamente destrutivo, inclusive quando a compatibilidade não pode ser determinada: **função nova em schema existente** (pode ser sobrecarga), comandos com vários objetos, partição, herança, `search_path`, funções substituídas, políticas, restrições, `update`, blocos `do`, chamadas de função, `revoke`, grants sobre objetos existentes | `--migration` e `--sem-retorno` | Não |
+| `destrutiva` | `delete`, `truncate`, `drop` de tabela, schema, coluna, tipo, sequência ou papel, mudança de tipo de coluna, `drop … cascade` | `--migration`, `--sem-retorno`, `--destrutiva ARQUIVO@SHA` e `--sem-backup ARQUIVO@SHA` | Não |
+| `bloqueada` | A ferramenta não consegue ler o arquivo com segurança: meta-comando do `psql` ou barra invertida fora de texto, comentário aninhado ou sem fechamento, aspas ou `$tag$` sem fechamento, `standard_conforming_strings`, texto que não é UTF-8 ou tem byte nulo | Recusada, sem contorno: reescrever o arquivo | — |
 
-- `update` e blocos `do` podem reescrever dados: sem backup, a revisão precisa dizer quais linhas mudam e por quê.
-- A busca por operação destrutiva dentro de `do` inclui textos, para alcançar SQL dinâmico. Uma mensagem com essas palavras também bloqueia: reescrever a migration.
-- Cada arquivo é um bloco `do` sozinho ou `begin; …; commit;`, sem outro `commit`, `end`, `rollback` ou `savepoint` de topo, mesmo na mesma linha; a conferência ocorre antes de executar qualquer arquivo. Funções com corpo `begin atomic` são recusadas por essa leitura: usar corpo entre `$$`. Se um arquivo falhar, nada dele fica no banco; os anteriores do mesmo lote permanecem.
-- **Rollback volta código, nunca schema.** Vale o que o ledger registra como aplicado: migration `adiante` que não confirmou não impede o retorno.
+- `--destrutiva` autoriza o alto risco e `--sem-backup` aceita a perda irrecuperável. Os dois valem para um arquivo em um SHA: depois de trocar o SHA, repetir a revisão e informar os novos valores.
+- Antes de autorizar uma `destrutiva`, registrar na revisão quais tabelas, colunas, linhas e objetos são afetados, por que a perda é aceitável e o que ainda os usa. O `plan` lista por inteiro os comandos destrutivos reconhecidos, mas não conta linhas nem encontra dependências.
+- `update` e blocos `do` podem reescrever dados sem serem classificados como destrutivos: sem backup, a revisão precisa dizer quais linhas mudam e por quê.
+- A busca por operação destrutiva dentro de `do` inclui textos, para alcançar SQL dinâmico. Uma mensagem com essas palavras também classifica o arquivo como destrutivo: reescrevê-la evita a autorização de alto risco.
+- Cada arquivo é um bloco `do` sozinho ou `begin; …; commit;`, sem outro `commit`, `end`, `rollback` ou `savepoint` de topo, mesmo na mesma linha; a conferência ocorre antes de executar qualquer arquivo e nenhuma autorização a dispensa. Funções com corpo `begin atomic` são recusadas por essa leitura: usar corpo entre `$$`. Se um arquivo falhar, nada dele fica no banco; os anteriores do mesmo lote permanecem.
+- **Rollback volta código, nunca schema nem dados.** Vale o que o ledger registra como aplicado: migration `adiante` ou `destrutiva` que não confirmou não impede o retorno.
 
 ### Comandos
 
@@ -154,10 +161,16 @@ Aplicar, o mesmo comando para frontend e backend:
 sudo python3 -I -B /opt/gaucha-gestao/c30/releases/SHA/infra/c30/update.py apply --sha SHA
 ```
 
-Se o plano listar migrations, repetir `--migration` para **cada** arquivo autorizado. Para cada uma marcada como `adiante`, informar também `--sem-retorno`:
+Se o plano listar migrations, repetir `--migration` para **cada** arquivo autorizado. Para cada uma marcada como `adiante` ou `destrutiva`, informar também `--sem-retorno`:
 
 ```bash
 sudo python3 -I -B /opt/gaucha-gestao/c30/releases/SHA/infra/c30/update.py apply --sha SHA --migration ARQUIVO.sql --sem-retorno ARQUIVO.sql
+```
+
+Para cada migration `destrutiva`, informar ainda `--destrutiva` e `--sem-backup`, com o nome do arquivo, `@` e o SHA completo, como o `plan` mostra:
+
+```bash
+sudo python3 -I -B /opt/gaucha-gestao/c30/releases/SHA/infra/c30/update.py apply --sha SHA --migration ARQUIVO.sql --sem-retorno ARQUIVO.sql --destrutiva ARQUIVO.sql@SHA --sem-backup ARQUIVO.sql@SHA
 ```
 
 Voltar o código da última atualização:
@@ -180,7 +193,7 @@ Manter o `-I -B`: arquivos gerados dentro do checkout fazem a ferramenta recusá
 | --- | --- |
 | Falha passageira (rede, imagem, serviço lento) | Repetir `apply` com o mesmo SHA e as mesmas autorizações |
 | Migration falhou sem confirmar, ou só há `aditiva` aplicada | `rollback` |
-| Há migration `adiante` aplicada | Publicar a correção na `main` e executar `apply` com o SHA **descendente**. O arquivo que não chegou a ser aplicado pode ser corrigido |
+| Há migration `adiante` ou `destrutiva` aplicada | Publicar a correção na `main` e executar `apply` com o SHA **descendente** e autorizações vinculadas a ele. O arquivo que não chegou a ser aplicado pode ser corrigido |
 | Execução morreu entre o commit e o registro do hash | `apply` ou `rollback` completam o registro, se o arquivo for idêntico ao do SHA pendente |
 
 **Exigem intervenção do mantenedor:** dado existente que impede a migration (não há correção automática de dados); ledger divergente sem registro pendente; arquivo aplicado sem hash e diferente no checkout; comando SQL que continua em execução; consumidor revogado; checkout ou imagens anteriores removidos; rollback que falha repetidamente.

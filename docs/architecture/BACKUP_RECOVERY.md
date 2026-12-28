@@ -38,7 +38,7 @@ A composição `gaucha-c30` tem [três pendências abertas](../operations/C30_BA
 
 ## Banco, objetos e código
 
-Backups produtivos devem ser **automatizados e independentes** o suficiente para sobreviver à perda do host. Antes de alterações destrutivas: conferir ponto recuperável, ensaiar a migration fora da produção e preparar rollback/forward-fix.
+Backups produtivos devem ser **automatizados e independentes** o suficiente para sobreviver à perda do host. Antes de alterações destrutivas: conferir ponto recuperável, ensaiar a migration fora da produção e preparar rollback/forward-fix. Exceção decidida pelo mantenedor em 28/12/2026 para a atualização incremental da C30, sem ponto recuperável comprovado: a migration destrutiva é possível com aceite específico desse risco, por arquivo e SHA, conforme [Atualização incremental](../operations/C30_INSTALLATION.md#migrations).
 
 Evidências, contratos, imagens e XLSX exigem **bytes e metadados** correspondentes. Restaurar só o DB pode deixar referências órfãs. Cloudflare R2 fora do host **não é, sozinho, backup**.
 

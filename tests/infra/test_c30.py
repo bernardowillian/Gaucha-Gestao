@@ -164,7 +164,7 @@ class Updates(unittest.TestCase):
                        "do $$ begin revoke truncate, delete on core.profiles from authenticated; end $$;"):
             self.assertEqual(self.classes(source), ["adiante"], source)
 
-    def test_recognized_data_loss_is_blocked(self):
+    def test_recognized_data_loss_is_destructive(self):
         for source in ("drop table core.profiles;", "delete from core.profiles;", "truncate core.profiles;",
                        "alter table core.profiles drop column name;", "alter table core.profiles drop name;",
                        "alter table core.profiles add column x text, drop column name;",
@@ -180,11 +180,31 @@ class Updates(unittest.TestCase):
                        "create table t as with d as (delete from core.profiles returning *) select * from d;",
                        "insert into core.p(key) with d as (delete from core.profiles returning id) select id from d;",
                        "create table a$x$ (id int); drop table core.profiles; create table b$x$ (i int);",
-                       "comment on table t is E'\\''; drop table core.profiles; --';",
-                       "/* /* */ ' */ drop table core.profiles; --';",
-                       "set standard_conforming_strings = off;",
-                       "create table t as select 'x' \\gexec"):
+                       "comment on table t is E'\\''; drop table core.profiles; --';"):
             self.assertEqual(self.classes(source), ["destrutiva"], source)
+
+    def test_unreadable_files_stay_blocked(self):
+        for source in ("/* /* */ ' */ drop table core.profiles; --';", "set standard_conforming_strings = off;",
+                       "create table t as select 'x' \\gexec", "\\i outro.sql", "select 'aberto;",
+                       'drop table "aberta;', "do $$ begin null; end;", "do $corpo$ begin null; end $outro$;",
+                       "create table t (i int); /* aberto", "select 1;\0drop table core.profiles;",
+                       "drop table core.profiles; \\! true"):
+            self.assertEqual(self.classes(source), ["bloqueada"], repr(source))
+        path = self.path / "1_binario.sql"
+        path.write_bytes(b"begin;\n\xff\xfe;\ncommit;\n")
+        self.assertEqual(migration_guard.classify([path])[path.name][0], "bloqueada")
+        kinds = migration_guard.classify(sorted((ROOT / "supabase/migrations").glob("*.sql")))
+        self.assertNotIn("bloqueada", {kind for kind, _ in kinds.values()})
+
+    def test_destructive_review_lists_every_affected_command_in_full(self):
+        column = "coluna_com_um_nome_bem_longo_para_passar_de_sessenta_caracteres"
+        path = self.path / "1_m.sql"
+        path.write_text(f"begin; alter table core.profiles drop column {column}; drop table core.a; "
+                        "drop table core.b; do $$ begin execute 'drop table core.c'; end $$; commit;")
+        kind, reasons = migration_guard.classify([path])[path.name]
+        self.assertEqual((kind, len(reasons)), ("destrutiva", 4))
+        self.assertIn(column, reasons[0])
+        self.assertIn("drop table core.c", reasons[3])
 
     def test_undetermined_compatibility_is_forward(self):
         new = "create table core.novo (id int);"
@@ -422,8 +442,10 @@ class Scenario(unittest.TestCase):
     def apply(self, sha=NEW, **options):
         names = list(self.migrations)
         forward = [name for name, kind in self.migrations.items() if kind != "aditiva"]
+        risky = [f"{name}@{sha}" for name, kind in self.migrations.items() if kind == "destrutiva"]
         self.run_quietly(update.apply, self.values, sha, options.get("authorized", names), self.app,
-                         no_return=options.get("no_return", forward))
+                         no_return=options.get("no_return", forward),
+                         destructive=options.get("destructive", risky), no_backup=options.get("no_backup", risky))
 
     def rollback(self):
         self.run_quietly(update.rollback, self.values, self.app)
@@ -446,6 +468,45 @@ class Scenario(unittest.TestCase):
                 self.apply(**options)
         self.assertFalse(self.pending())
         self.assertEqual(self.ledger, [])
+
+    def test_destructive_migration_needs_high_risk_authorization_bound_to_file_and_sha(self):
+        self.migrations = {"1_remove.sql": "destrutiva"}
+        good = [f"1_remove.sql@{NEW}"]
+        for options, message in (
+                (dict(destructive=[], no_backup=[]), "--destrutiva"), (dict(no_backup=[]), "--sem-backup"),
+                (dict(no_return=[]), "--sem-retorno"), (dict(authorized=[]), "--migration"),
+                (dict(destructive=["1_remove.sql"]), "--destrutiva"),
+                (dict(destructive=[f"1_remove.sql@{OLD}"]), "--destrutiva"),
+                (dict(destructive=[f"2_outra.sql@{NEW}"]), "--destrutiva"),
+                (dict(destructive=[*good, f"2_outra.sql@{NEW}"]), "--destrutiva"),
+                (dict(no_backup=[f"1_remove.sql@{OLD}"]), "--sem-backup")):
+            with self.subTest(options=options), self.assertRaisesRegex(SystemExit, message):
+                self.apply(**options)
+        self.assertFalse(self.pending())
+        self.assertEqual(self.ledger, [])
+        self.apply()
+        self.assertEqual(self.ledger, ["1"])
+        self.assertIn(good[0], (self.state / update.LOG).read_text())
+        with self.assertRaisesRegex(SystemExit, "já aplicada"):
+            self.rollback()
+
+    def test_failed_destructive_migration_keeps_ledger_and_needs_authorization_for_the_new_sha(self):
+        self.migrations = {"1_remove.sql": "destrutiva"}
+
+        def fail():
+            raise c30.Refused("C30: constraint violada")
+
+        self.broken = fail
+        with self.assertRaisesRegex(SystemExit, "constraint"):
+            self.apply()
+        self.assertEqual(self.ledger, [])
+        self.assert_reconcile_blocked()
+        self.broken = None
+        with self.assertRaisesRegex(SystemExit, "--destrutiva"):
+            self.apply(FIX, destructive=[f"1_remove.sql@{NEW}"])
+        self.rollback()
+        self.assertFalse(self.pending())
+        self.assertEqual(self.current(), (OLD, "inicial"))
 
     def test_failed_migration_without_commit_can_be_rolled_back(self):
         self.migrations, self.services = {"1_regra.sql": "adiante"}, ["satisfaction-worker"]
@@ -672,6 +733,43 @@ class FirstUp(unittest.TestCase):
                 signal.signal(each, update.interrupted)
             os.kill(os.getpid(), signal.SIGHUP)
         return send
+
+    def test_real_plan_separates_destructive_from_unreadable_migrations(self):
+        (self.old / "infra/c30/c30.py").write_text("UPDATE_JOURNAL")
+        destructive, unreadable = self.root / "1_remove.sql", self.root / "2_solta.sql"
+        destructive.write_text("begin;\ndrop table core.sintetica;\ncommit;\n")
+        unreadable.write_text("begin;\nselect 1 \\gexec\ncommit;\n")
+        unsafe = self.root / "3_dividida.sql"
+        unsafe.write_text("begin;\ndrop table core.sintetica; commit; begin;\ncommit;\n")
+        applied, bound = [], [f"{destructive.name}@{NEW}"]
+        for file in (unreadable, unsafe):  # Com todas as autorizações possíveis.
+            names = [file.name]
+            with patch.object(update, "pending_files", lambda values: [file]), \
+                    patch.object(c30, "migrate", applied.append), self.assertRaisesRegex(SystemExit, "recusada"):
+                self.run_tool(update.apply, NEW, names, self.app, names,
+                              [f"{file.name}@{NEW}"], [f"{file.name}@{NEW}"])
+        self.assertEqual(applied, [])
+        output = io.StringIO()
+        with patch.object(update, "pending_files", lambda values: [destructive]):
+            plan = update.make_plan(c30.settings(self.config), NEW, self.app)
+            with contextlib.redirect_stdout(output):
+                update.show(plan)
+        self.assertEqual((plan["blockers"], plan["migrations"]), ([], {destructive.name: "destrutiva"}))
+        for text in ("ALTO RISCO", "NÃO HÁ BACKUP", "drop table core.sintetica", f"--destrutiva {bound[0]}",
+                     f"--sem-backup {bound[0]}"):
+            self.assertIn(text, output.getvalue())
+
+    def test_command_line_passes_each_authorization(self):
+        received = {}
+        bound = f"1_remove.sql@{NEW}"
+        with patch.object(update, "apply", lambda *args, **options: received.update(options)), \
+                patch.object(c30, "clean_process"), patch.object(c30, "settings", return_value={}), \
+                patch.object(update.signal, "signal"):
+            update.main(["apply", "--sha", NEW, "--destrutiva", bound, "--sem-backup", bound])
+        self.assertEqual(received, {"no_return": [], "destructive": [bound], "no_backup": [bound]})
+        for flag in ("--force", "--destrutiva-todas"):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                update.main(["apply", "--sha", NEW, flag])
 
     def test_failure_or_signal_at_the_first_up_is_recoverable_by_the_tool(self):
         # Sem serviços: adoção a partir de uma versão sem guarda. Com identity: atualização exclusiva.

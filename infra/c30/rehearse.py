@@ -442,15 +442,9 @@ def verify_updates(values, temporary, client, manager, research, pdf, releases):
     ids, before = containers(values), snapshot(values)
     ledger = c30.sql(values, "select count(*) from supabase_migrations.schema_migrations")
     fix_path = (app / "current").resolve()
-    destructive = "20990102000000_ensaio_c30_destrutiva.sql"
-    bad_path, bad_sha = new_release(app, fix_path, {
-        f"supabase/migrations/{destructive}": lambda text: "begin;\ndrop table private.ensaio_c30;\ncommit;\n"},
-        releases)
-    bad = load_update(bad_path, c30.STATE)
-    refused("migration destrutiva mesmo autorizada", bad.apply, values, bad_sha, [destructive], app)
-    check(containers(values) == ids and snapshot(values) == before and c30.sql(
-        values, "select count(*) from supabase_migrations.schema_migrations") == ledger, "recusa alterou o ambiente")
-    passed("migration destrutiva recusada sem nenhuma alteração.")
+    fix_path = verify_destructive(values, app, fix_path, releases)
+    ids, before = containers(values), snapshot(values)
+    ledger = c30.sql(values, "select count(*) from supabase_migrations.schema_migrations")
 
     split = "20990103000000_ensaio_c30_dividida.sql"
     split_path, split_sha = new_release(app, fix_path, {f"supabase/migrations/{split}": lambda text: (
@@ -462,6 +456,57 @@ def verify_updates(values, temporary, client, manager, research, pdf, releases):
         values, "select count(*) from supabase_migrations.schema_migrations") == ledger and c30.sql(
         values, "select to_regclass('private.ensaio_c30_meia') is null") == "t", "aplicação parcial")
     passed("migration com duas transações recusada antes de executar: banco e ledger intactos.")
+
+
+def verify_destructive(values, app, source, releases):
+    """Alto risco só sobre a tabela sintética do ensaio: recusas, falha sem commit e aplicação autorizada."""
+    name = "20990102000000_ensaio_c30_destrutiva.sql"
+    drop = "drop table private.ensaio_c30;\n"
+    c30.sql(values, "insert into private.ensaio_c30 values (1), (2);", user="supabase_admin")
+
+    def state():
+        return (snapshot(values), c30.sql(values, "select count(*) from supabase_migrations.schema_migrations"),
+                c30.sql(values, "select to_regclass('private.ensaio_c30') is not null"))
+
+    def release(origin, body):
+        return new_release(app, origin, {f"supabase/migrations/{name}": lambda text: f"begin;\n{body}commit;\n"},
+                           releases)
+
+    previous, before, ids = values["C30_RELEASE"], state(), containers(values)
+    unreadable_path, unreadable_sha = release(source, drop + "select 1 \\gexec\n")
+    tool = load_update(unreadable_path, c30.STATE)
+    bound = [f"{name}@{unreadable_sha}"]
+    refused("arquivo ilegível com todas as autorizações", tool.apply, values, unreadable_sha, [name], app, [name],
+            bound, bound)
+
+    failing_path, failing_sha = release(source, drop + "do $$ begin raise exception 'ensaio'; end $$;\n")
+    failing = load_update(failing_path, c30.STATE)
+    bound, other = [f"{name}@{failing_sha}"], [f"{name}@{unreadable_sha}"]
+    for label, high, backup in (("sem autorização de alto risco", [], []), ("sem aceite da falta de backup", bound, []),
+                                ("autorização de outro SHA", other, bound), ("aceite de outro SHA", bound, other)):
+        refused(label, failing.apply, values, failing_sha, [name], app, [name], high, backup)
+    check(not (c30.STATE / c30.UPDATE_JOURNAL).exists() and state() == before and containers(values) == ids,
+          "recusa alterou o ambiente")
+    refused("migration destrutiva que falha no banco", failing.apply, values, failing_sha, [name], app, [name],
+            bound, bound)
+    check((c30.STATE / c30.UPDATE_JOURNAL).exists() and state() == before, "falha deixou banco ou ledger alterados")
+    refused("retomada com migration destrutiva pendente", failing.c30.reconcile, values)
+    failing.rollback(values, app)
+    check(values["C30_RELEASE"] == previous and not (c30.STATE / c30.UPDATE_JOURNAL).exists()
+          and state() == before and not failing.unhealthy(values), "retorno da destrutiva não aplicada")
+    passed("destrutiva recusada sem autorização por arquivo e SHA; falha reverte tabela e ledger.")
+
+    path, sha = release(source, drop)
+    tool = load_update(path, c30.STATE)
+    bound = [f"{name}@{sha}"]
+    tool.apply(values, sha, [name], app, [name], bound, bound)
+    after = state()
+    check(after[0] == before[0] and int(after[1]) == int(before[1]) + 1 and after[2] == "f"
+          and containers(values) == ids and not (c30.STATE / c30.UPDATE_JOURNAL).exists(), "aplicação autorizada")
+    refused("retorno de código após migration destrutiva", tool.rollback, values, app)
+    check(values["C30_RELEASE"] == sha, "retorno recusado alterou a versão")
+    passed("destrutiva autorizada aplicada só à tabela sintética; registros preservados e retorno recusado.")
+    return path
 
 
 def verify_migration_recovery(values, app, source, releases):

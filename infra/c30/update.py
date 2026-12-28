@@ -287,9 +287,9 @@ def make_plan(values, sha, app):
     backend = bool(services or files or under(paths, TOOLING))
     for file in files:
         kind, reasons = kinds[file.name]
-        if kind == migration_guard.DESTRUCTIVE:
-            blockers.append(f"migration {file.name} é destrutiva ou ilegível para a ferramenta: "
-                            + " | ".join(reasons))
+        if kind == migration_guard.BLOCKED:
+            blockers.append(f"migration {file.name} é ilegível para a ferramenta: " + " | ".join(reasons))
+            continue
         try:
             if not migration_guard.single_transaction(file.read_text()):
                 c30.refuse(f"{file.name} tem mais de uma transação ou não é envolvida por begin e commit.")
@@ -319,6 +319,11 @@ def make_plan(values, sha, app):
             "blockers": blockers, "resume": journal}
 
 
+def high_risk(migrations, sha):
+    """Autorizações de alto risco exigidas: cada uma vale para um arquivo neste SHA."""
+    return {f"{name}@{sha}" for name, kind in migrations.items() if kind == migration_guard.DESTRUCTIVE}
+
+
 def show(plan):
     print(f"Backend implantado: {plan['from']}\nFrontend implantado: {plan['web_deployed']}"
           f"\nVersão pretendida:  {plan['to']}")
@@ -337,6 +342,12 @@ def show(plan):
         elif kind == migration_guard.FORWARD:
             print("  COMPATIBILIDADE COM A VERSÃO ANTERIOR NÃO GARANTIDA: depois de aplicada não há rollback "
                   f"de código.\n  Exige --migration {name} e a decisão específica --sem-retorno {name}.")
+        elif kind == migration_guard.DESTRUCTIVE:
+            bound = f"{name}@{plan['to']}"
+            print("  ALTO RISCO: remove ou reescreve dados. Sem rollback de código. NÃO HÁ BACKUP RESTAURÁVEL "
+                  "COMPROVADO: o que for perdido não é recuperado.\n  Revisar cada comando abaixo e os dados e "
+                  f"objetos afetados.\n  Exige --migration {name} --sem-retorno {name} --destrutiva {bound} "
+                  f"--sem-backup {bound}")
         for reason in plan["reasons"][name]:
             print(f"  motivo: {reason}")
     for notice in plan["notices"]:
@@ -498,7 +509,7 @@ def switch_backend(values, sha, services, root, journal):
     check_health(values, selected)
 
 
-def apply(values, sha, authorized, app=APP, no_return=()):
+def apply(values, sha, authorized, app=APP, no_return=(), destructive=(), no_backup=()):
     check_target(sha)
     with c30.writers_lock():
         start_database(values)
@@ -510,8 +521,11 @@ def apply(values, sha, authorized, app=APP, no_return=()):
     if plan["blockers"]:
         c30.refuse("atualização recusada. Nada foi alterado.")
     forward = {name for name, kind in plan["migrations"].items() if kind != migration_guard.ADDITIVE}
+    risky = high_risk(plan["migrations"], sha)
     for flag, required, given in (("--migration", set(plan["migrations"]), set(authorized)),
-                                  ("--sem-retorno", forward, set(no_return))):
+                                  ("--sem-retorno", forward, set(no_return)),
+                                  ("--destrutiva", risky, set(destructive)),
+                                  ("--sem-backup", risky, set(no_backup))):
         if not required <= given or (not plan["resume"] and given != required):
             c30.refuse(f"informe {flag} exatamente para: {', '.join(sorted(required)) or 'nenhum arquivo'}. "
                        "Nada foi alterado.")
@@ -538,6 +552,8 @@ def apply(values, sha, authorized, app=APP, no_return=()):
         journal["touched"] = previous.get("touched", False)
         journal["phase"] = "início"
         save(journal)
+        if risky:
+            record("alto risco aceito sem backup restaurável", target=sha, migrations=sorted(risky))
         try:
             if journal["backend"]:
                 # A partir daqui a retomada automática usa o c30.py novo, que respeita o registro pendente.
@@ -646,6 +662,10 @@ def main(argv=None):
             command.add_argument("--migration", action="append", default=[], help="autorizar esta migration")
             command.add_argument("--sem-retorno", action="append", default=[],
                                  help="aceitar que, após esta migration, não há rollback de código")
+            command.add_argument("--destrutiva", action="append", default=[], metavar="ARQUIVO@SHA",
+                                 help="autorizar o alto risco desta migration destrutiva neste SHA")
+            command.add_argument("--sem-backup", action="append", default=[], metavar="ARQUIVO@SHA",
+                                 help="aceitar que os dados perdidos por ela não podem ser recuperados")
     commands.add_parser("rollback", help="voltar o código da última atualização")
     args = parser.parse_args(argv)
     c30.clean_process()
@@ -659,7 +679,8 @@ def main(argv=None):
         if plan["blockers"]:
             c30.refuse("há impedimentos.")
     elif args.command == "apply":
-        apply(values, args.sha, args.migration, no_return=args.sem_retorno)
+        apply(values, args.sha, args.migration, no_return=args.sem_retorno, destructive=args.destrutiva,
+              no_backup=args.sem_backup)
     else:
         rollback(values)
 

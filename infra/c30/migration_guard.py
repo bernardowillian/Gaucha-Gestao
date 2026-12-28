@@ -7,13 +7,14 @@ chamada não é analisado.
   aditiva     só formas reconhecidas, sem execução de código. O código anterior pode voltar.
   adiante     compatibilidade não garantida ou não analisável. Exige decisão específica e
               não admite retorno de código.
-  destrutiva  remove ou reescreve dados de forma reconhecível, ou impede a leitura do
-              arquivo. Recusada, sem contorno.
+  destrutiva  remove ou reescreve dados de forma reconhecível. Alto risco: exige, além disso,
+              autorização e aceite da falta de backup, vinculados ao arquivo e ao SHA.
+  bloqueada   a ferramenta não consegue ler o arquivo com segurança. Recusada, sem contorno.
 """
 import re
 
-ADDITIVE, FORWARD, DESTRUCTIVE = "aditiva", "adiante", "destrutiva"
-ORDER = (ADDITIVE, FORWARD, DESTRUCTIVE)
+ADDITIVE, FORWARD, DESTRUCTIVE, BLOCKED = "aditiva", "adiante", "destrutiva", "bloqueada"
+ORDER = (ADDITIVE, FORWARD, DESTRUCTIVE, BLOCKED)
 NAME = r'((?:[a-z_0-9]+\.)?[a-z_0-9]+)'
 # A ordem importa: E'...' antes de palavra, e palavra (que aceita `$`) antes de texto `$tag$`.
 TOKEN = re.compile(
@@ -62,6 +63,8 @@ def statements(source):
         elif len(token) > 1 and (token[0] in "'$" or token[:2].lower() == "e'"):
             current.append("''")
             texts.append(token[len(match[1]):-len(match[1])] if match[1] else token[token.index("'") + 1:-1])
+        elif token in ("'", '"', "$"):  # Aspas ou `$tag$` sem fechamento.
+            current.append(" \\ ")
         elif len(token) > 1 and token.startswith('"'):
             plain = PLAIN_QUOTED.fullmatch(token)
             current.append(plain[1] if plain else "?")
@@ -108,8 +111,9 @@ def classify_statement(text, texts, created):
 
     if not text:
         return ADDITIVE
-    if "\\" in text or "standard_conforming_strings" in text:  # Meta-comando do psql ou leitura não confiável.
-        return DESTRUCTIVE
+    # Meta-comando do psql, comentário aninhado ou sem fechamento, aspas abertas: leitura não confiável.
+    if "\\" in text or "/*" in text or "standard_conforming_strings" in text:
+        return BLOCKED
     if match(r"do\b"):
         return DESTRUCTIVE if any(LOSS.search(code(body)) for body in texts) else FORWARD
     if LOSS.search(text):
@@ -175,13 +179,33 @@ def classify_statement(text, texts, created):
     return FORWARD
 
 
+def lost(text, texts):
+    """Comandos a revisar numa classificação destrutiva, inteiros; num `do`, os de dentro do bloco."""
+    if not re.match(r"do\b", text):
+        return [text]
+    return [part.strip() for body in texts for part in code(body).split(";") if LOSS.search(part)]
+
+
 def classify(files):
-    """Devolve {nome do arquivo: (classe, primeiros comandos que a determinaram)} do lote pendente."""
+    """Devolve {nome do arquivo: (classe, comandos que a determinaram)} do lote pendente.
+
+    Na destrutiva vêm todos os comandos reconhecidos; nas demais, só o começo dos três primeiros.
+    """
     created, result = set(), {}
     for file in files:
-        found = [(classify_statement(text, texts, created), text[:60])
-                 for text, texts in statements(file.read_text())]
-        worst = max((kind for kind, _ in found), key=ORDER.index, default=ADDITIVE)
-        reasons = [text for kind, text in found if kind == worst and kind != ADDITIVE][:3]
+        try:
+            source = file.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            source = None
+        if source is None or "\0" in source:
+            result[file.name] = (BLOCKED, ["o arquivo não é um texto UTF-8"])
+            continue
+        found = [(classify_statement(text, texts, created), text, texts) for text, texts in statements(source)]
+        worst = max((kind for kind, _, _ in found), key=ORDER.index, default=ADDITIVE)
+        chosen = [(text, texts) for kind, text, texts in found if kind == worst and kind != ADDITIVE]
+        if worst == DESTRUCTIVE:
+            reasons = [line for text, texts in chosen for line in lost(text, texts)]
+        else:
+            reasons = [text[:60] for text, _ in chosen[:3]]
         result[file.name] = (worst, reasons)
     return result
