@@ -250,7 +250,7 @@ jobs:
           fi
   c30-persistent-rehearsal:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v6
@@ -260,9 +260,10 @@ jobs:
         run: |
           python3 -B -m unittest discover -s tests/infra -p 'test_c30.py'
           python3 -B -m unittest discover -s scripts/ops/c30-backup
-      - name: Instalação, processamento e recuperação descartáveis como na C30
+      - name: Instalação, processamento, atualização e recuperação descartáveis como na C30
         run: |
-          sudo git config --system --add safe.directory "$GITHUB_WORKSPACE"
+          # Runner efêmero: os clones sintéticos do ensaio também precisam ser aceitos pelo git como root.
+          sudo git config --system --add safe.directory '*'
           sudo --preserve-env=CI,RUNNER_TEMP python3 -B infra/c30/rehearse.py
   satisfaction-python:
     runs-on: ubuntu-latest

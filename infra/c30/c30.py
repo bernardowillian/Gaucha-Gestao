@@ -5,6 +5,7 @@ Compatível com Python 3.10 (Ubuntu 22.04). Toda operação confere a configura�
 a máquina para a qual ela foi criada e, com o banco no ar, o marcador da instância.
 """
 import argparse
+import contextlib
 import fcntl
 import getpass
 import hashlib
@@ -36,6 +37,8 @@ MACHINE_ID = Path("/etc/machine-id")
 DATA_MOUNT = "/home"
 DOCKER_HOST = "unix:///var/run/docker.sock"
 WORKER_ROLE = "satisfaction_consumer_c30"
+# Presente somente enquanto uma atualização (update.py) não terminou. Bloqueia a retomada automática.
+UPDATE_JOURNAL = "c30-update.json"
 BASE = ("db", "auth", "rest", "storage", "identity", "kong")
 SATISFACTION = ("satisfaction-upload", "satisfaction-transfer", "satisfaction-worker")
 SECRETS = ("sat05_ingest_password", "sat05_transfer_password", "sat05_worker_password")
@@ -196,20 +199,22 @@ def init(config, origin, data_root, *, mount=DATA_MOUNT, api_port=54321, prefix=
     print("Configuração criada. Segredos não são exibidos.")
 
 
-def compose_command(values):
+def compose_command(values, here=HERE):
     return ["docker", "--host", DOCKER_HOST, "compose", "--project-name", values["C30_PROJECT"],
-            "--env-file", str(Path(values["C30_CONFIG_DIR"]) / "c30.env"), "-f", str(HERE / "compose.yaml")]
+            "--env-file", str(Path(values["C30_CONFIG_DIR"]) / "c30.env"), "-f", str(here / "compose.yaml")]
 
 
-def compose(values, *args, timeout=1800, capture=False):
+def compose(values, *args, timeout=1800, capture=False, here=HERE, release_tag=None):
     # Variáveis do shell têm precedência sobre --env-file: partir de um ambiente limpo.
     env = {key: os.environ[key] for key in ("PATH", "HOME") if key in os.environ}
-    return run([*compose_command(values), *args], env=env, timeout=timeout, capture=capture)
+    if release_tag:
+        env["C30_RELEASE"] = release_tag
+    return run([*compose_command(values, here), *args], env=env, timeout=timeout, capture=capture)
 
 
-def up(values, *services, extra=()):
+def up(values, *services, extra=(), here=HERE):
     compose(values, "up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "240",
-            *extra, *services)
+            *extra, *services, here=here)
 
 
 def sql(values, query, *, user="postgres"):
@@ -237,6 +242,13 @@ def overlapping(prefix, subnets):
     return result
 
 
+def unreadable():
+    """O contêiner lê estes arquivos com usuário próprio. Um clone com umask restritivo os esconde."""
+    return [f"Checkout sem leitura para os contêineres: {path}. Clonar com umask 022."
+            for path in (HERE / "db-init/99-c30-target.sql", ROOT / "apps/core-identity/server.mjs",
+                         ROOT / "apps/satisfaction/sat05_worker.py") if not path.stat().st_mode & 0o004]
+
+
 def preflight(values):
     """Somente leitura. Devolve a lista de impedimentos."""
     problems = []
@@ -261,11 +273,7 @@ def preflight(values):
                 probe.bind(("127.0.0.1", int(values["C30_API_PORT"])))
             except OSError:
                 problems.append(f"Porta {values['C30_API_PORT']} ocupada.")
-    # O contêiner lê estes arquivos com usuário próprio. Um clone com umask restritivo os esconde.
-    for path in (HERE / "db-init/99-c30-target.sql", ROOT / "apps/core-identity/server.mjs",
-                 ROOT / "apps/satisfaction/sat05_worker.py"):
-        if not path.stat().st_mode & 0o004:
-            problems.append(f"Checkout sem leitura para os contêineres: {path}. Clonar com umask 022.")
+    problems += unreadable()
     try:
         check_mount(values)
     except Refused as error:
@@ -441,26 +449,40 @@ def satisfaction(values):
     reconcile(values)
 
 
-def reconcile(values):
-    """Sobe o que está parado, sem recriar, e retoma a sessão do worker. Idempotente."""
+@contextlib.contextmanager
+def writers_lock():
+    """Exclusão mútua entre retomada, captura de backup e atualização."""
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (STATE / "writers.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def reconcile(values):
+    """Sobe o que está parado, sem recriar, e retoma a sessão do worker. Idempotente."""
+    with writers_lock():
         if (STATE / "thaw.json").exists():
             print("Captura de backup em andamento ou pendente: nada foi iniciado.")
             return
-        check_mount(values)
-        keep = ("--no-recreate",)
-        up(values, *BASE, extra=keep)
-        check_marker(values)
-        workers = Path(values["C30_CONFIG_DIR"]) / "workers.json"
-        if not workers.exists():
-            return
-        up(values, *SATISFACTION, extra=keep)
-        sat05_notebook.PROJECT = values["C30_PROJECT"]
-        sat05_notebook.CONFIG = workers
-        sat05_notebook.WORKERS = {"worker": WORKER_ROLE}
-        sat05_notebook.main()
+        if (STATE / UPDATE_JOURNAL).exists():
+            refuse("atualização pendente: nada foi iniciado. Concluir com update.py apply ou rollback.")
+        resume(values)
+
+
+def resume(values, here=HERE):
+    """Corpo da retomada. Quem chama detém writers_lock."""
+    check_mount(values)
+    keep = ("--no-recreate",)
+    up(values, *BASE, extra=keep, here=here)
+    check_marker(values)
+    workers = Path(values["C30_CONFIG_DIR"]) / "workers.json"
+    if not workers.exists():
+        return
+    up(values, *SATISFACTION, extra=keep, here=here)
+    sat05_notebook.PROJECT = values["C30_PROJECT"]
+    sat05_notebook.CONFIG = workers
+    sat05_notebook.WORKERS = {"worker": WORKER_ROLE}
+    sat05_notebook.main()
 
 
 def web_env(values):
@@ -468,6 +490,13 @@ def web_env(values):
     print(f"VITE_SUPABASE_URL={values['C30_ORIGIN']}")
     print(f"VITE_SUPABASE_PUBLISHABLE_KEY={values['ANON_KEY']}")
     print("VITE_GG_IDENTITY_ENABLED=true")
+
+
+def clean_process():
+    os.umask(0o077)
+    for key in [key for key in os.environ if key.startswith(("COMPOSE_", "DOCKER_"))]:
+        del os.environ[key]
+    os.environ["DOCKER_HOST"] = DOCKER_HOST
 
 
 def main(argv=None):
@@ -478,7 +507,7 @@ def main(argv=None):
     start.add_argument("--origin", required=True)
     start.add_argument("--data-root", required=True)
     for name, text in (("preflight", "conferir impedimentos sem alterar estado"),
-                       ("install", "instalação limpa da base"), ("migrate", "aplicar migrations pendentes"),
+                       ("install", "instalação limpa da base"),
                        ("reconcile", "partida e retomada"), ("web-env", "variáveis públicas do frontend")):
         commands.add_parser(name, help=text)
     first = commands.add_parser("admin", help="administrador inicial")
@@ -488,10 +517,7 @@ def main(argv=None):
     recovery.add_argument("--email", required=True)
     commands.add_parser("satisfaction", help="consumidor SAT-05 compartilhado entre as unidades")
     args = parser.parse_args(argv)
-    os.umask(0o077)
-    for key in [key for key in os.environ if key.startswith(("COMPOSE_", "DOCKER_"))]:
-        del os.environ[key]
-    os.environ["DOCKER_HOST"] = DOCKER_HOST
+    clean_process()
     if args.command == "init":
         init(args.config, args.origin, args.data_root)
         return
@@ -509,7 +535,7 @@ def main(argv=None):
             refuse("as senhas não conferem. Nada mudou.")
         recover_admin(values, args.email, password)
     else:
-        {"install": install, "migrate": migrate, "reconcile": reconcile, "web-env": web_env,
+        {"install": install, "reconcile": reconcile, "web-env": web_env,
          "satisfaction": satisfaction}[args.command](values)
 
 
