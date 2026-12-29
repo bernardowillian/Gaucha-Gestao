@@ -34,6 +34,7 @@ type Comment = 'none' | 'later' | 'transcribe'
 type Row = {
   document_id: string; filename: string; page: number; batch_id: string; batch_number: number
   batch_name: string | null; state: State; reason: string | null; reason_code: string | null
+  recovery_state: string | null
   algorithm_version: string | null; busy: boolean
 }
 export type RecoveryEvent = {
@@ -52,7 +53,8 @@ type Draft = { marks: Record<string, string[]>; comment: Comment | ''; content: 
 const draftOf = (detail?: Detail): Draft => ({
   marks: detail?.marks ?? {},
   comment: detail?.comment?.state === 'transcribed' ? 'transcribe'
-    : detail?.comment?.state === 'pending' ? 'later' : detail?.survey_id ? 'none' : '',
+    // Sem comentário só é decisão do operador enquanto a recuperação vale: desfeita, volta a não informado.
+    : detail?.comment?.state === 'pending' ? 'later' : detail?.recovery_state === 'recovered' ? 'none' : '',
   content: detail?.comment?.text ?? '',
 })
 const commentLabels: Record<Comment | '', string> = {
