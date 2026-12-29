@@ -9,6 +9,8 @@ export const R = "11111111-1111-4111-8111-111111111111", R2 = "33333333-3333-433
 export const U = "22222222-2222-4222-8222-222222222222";
 export const id = (i: number) => "00000000-0000-4000-8000-" + String(i).padStart(12, "0");
 export const codes = indicatorsFor("modelo_01").map(([code]) => code);
+// Ordem do enum vote_option: a RPC ordena as marcas por ela e a primeira vira a alternativa final.
+const priority = ["muito_satisfeito", "satisfeito", "razoavel", "insatisfeito", "muito_insatisfeito"];
 
 type Answer = { indicator: string; state: string; version: number; final_option: string | null };
 type PageEvent = { action: string; decided_at: string; justification: string | null; details: Args };
@@ -19,7 +21,8 @@ function sheet(index: number, research: string, batch: string, page: number) {
     comment_state: "pending" as string | null, body: null as string | null, detected: true,
     answers: codes.map((indicator): Answer => ({ indicator, state: "pending", version: 1, final_option: null })),
     answer_readings: codes.map(indicator => ({ indicator, attempt: 1, automatic_state: "pending" })),
-    answer_history: [] as Args[], comment_history: [] as Args[], page_attempts: [] as Args[],
+    answer_history: [] as Args[], page_attempts: [] as Args[],
+    comment_history: [{ version: 1, state: "pending", body: null }] as Args[],
     page_history: [] as PageEvent[],
   };
 }
@@ -48,7 +51,7 @@ export function server(net: Net, { forms: count = 40, pages: total = 120, batch 
   const reviewComment = (form: ReturnType<typeof sheet>, state: string, body: string | null) => {
     Object.assign(form, { comment_state: state, body });
     form.comment_version += 1;
-    form.comment_history.push({ state, body, decided_at: "2026-12-02T00:00:00Z" });
+    form.comment_history.push({ version: form.comment_version, state, body, decided_at: "2026-12-02T00:00:00Z" });
   };
 
   /** Decisão de página como em sat05_decide_page: cria a ficha, versiona respostas e comentário. */
@@ -59,33 +62,46 @@ export function server(net: Net, { forms: count = 40, pages: total = 120, batch 
     let form = forms.find(f => f.id === page.form_id);
     const input = a.p_answers as { marks: Record<string, string[]>; comment: string; text: string | null; comment_version: number } | null;
     if (action === "save" || action === "undo") {
-      const versions = form ? Object.fromEntries(form.answers.map(x => [x.indicator, x.version])) : null;
+      const versionsOf = () => Object.fromEntries(form!.answers.map(x => [x.indicator, x.version]));
+      const versions = form ? versionsOf() : null;
       if (action === "save" && form && JSON.stringify(a.p_answer_versions) !== JSON.stringify(versions)) return conflict;
       if (action === "save" && input!.comment_version !== (form?.comment_version ?? 0)) return conflict;
+      // Como na RPC: desfazer parte do último salvamento e recusa o que foi revisado depois dele.
+      const saved = [...form?.page_history ?? []].reverse().find(event => event.action === "save")?.details;
+      if (action === "undo" && (page.recovery_state !== "recovered" || !saved
+        || saved.comment_version !== form!.comment_version
+        || JSON.stringify(saved.answer_versions) !== JSON.stringify(versions))) return conflict;
       if (!form) {
         form = { ...sheet(900 + page.page_number, page.research_id, page.batch_id, page.page_number), comment_version: 0,
-          comment_state: null, detected: false, answer_readings: [], answers: [] };
+          comment_state: null, detected: false, comment_history: [], answer_readings: [], answers: [] };
         forms.push(form);
         page.form_id = form.id;
       }
-      const previous = structuredClone(form.answers);
-      // Como na RPC: desfazer restaura o que havia antes do último salvamento, ou exclui se não havia ficha.
-      const saved = [...form.page_history].reverse().find(event => event.action === "save")?.details.previous_answers as Answer[] | undefined;
+      const previous = versions && Object.fromEntries(form.answers
+        .map(x => [x.indicator, { state: x.state, option: x.final_option }]));
+      const previousComment = form.comment_version;
+      const marks = input && Object.fromEntries(Object.entries(input.marks)
+        .map(([code, values]) => [code, [...values].sort((x, y) => priority.indexOf(x) - priority.indexOf(y))]));
+      const restored = saved?.previous_answers as Record<string, { state: string; option: string | null }> | null;
       for (const code of codes) {
-        const marks = input?.marks[code];
-        const before = saved?.find(x => x.indicator === code);
-        const next = action === "undo" ? { state: before?.state ?? "excluded", final_option: before?.final_option ?? null }
-          : { state: marks!.length ? "valid" : "blank", final_option: marks![0] ?? null };
+        const next = action === "undo"
+          ? { state: restored?.[code].state ?? "excluded", final_option: restored?.[code].option ?? null }
+          : { state: marks![code].length ? "valid" : "blank", final_option: marks![code][0] ?? null };
         const answer = form.answers.find(x => x.indicator === code);
         if (!answer) form.answers.push({ indicator: code, version: 1, ...next });
         else if (answer.state !== next.state || answer.final_option !== next.final_option) Object.assign(answer, next, { version: answer.version + 1 });
       }
-      if (action === "save" && input!.comment !== "none") {
-        reviewComment(form, input!.comment === "later" ? "pending" : "transcribed", input!.text);
-      } else if (form.comment_version) reviewComment(form, "removed", null);
+      if (action === "save") {
+        if (input!.comment !== "none") reviewComment(form, input!.comment === "later" ? "pending" : "transcribed", input!.text);
+        else if (form.comment_version) reviewComment(form, "removed", null);
+      } else if (Number(saved!.previous_comment_version) < form.comment_version) {
+        const before = form.comment_history.find(c => c.version === saved!.previous_comment_version);
+        reviewComment(form, (before?.state as string) ?? "removed", (before?.body as string | null) ?? null);
+      }
       form.page_history.push({ action, decided_at: "2026-12-02T00:00:00Z", justification: (a.p_reason as string) ?? null,
-        details: action === "save" ? { marks: structuredClone(input!.marks), previous_answers: previous,
-          answer_versions: Object.fromEntries(form.answers.map(x => [x.indicator, x.version])) } : {} });
+        details: { marks: action === "save" ? marks : null, comment: action === "save" ? input!.comment : null,
+          previous_answers: previous, answer_versions: versionsOf(),
+          previous_comment_version: previousComment, comment_version: form.comment_version } });
     }
     page.recovery_version += 1;
     if (action === "save") page.recovery_state = "recovered";

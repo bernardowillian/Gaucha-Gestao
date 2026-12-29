@@ -3,6 +3,7 @@ import { indicatorLabel, indicatorsFor, reasonLabel, summarize } from '../model'
 import { unavailable } from './bridge'
 import type { Campaign } from './campaign'
 import type { BatchHeader } from './api'
+import { recovered } from './recoveryHistory'
 import type { QueueSnapshot } from './snapshot'
 
 async function pages(research: string, signal: AbortSignal, batch?: string) {
@@ -243,9 +244,7 @@ export async function records(
     const history = f ? f.page_history.map(h => ({ ...h, at: h.decided_at, marks: h.details?.marks })) : (
       await rpc('sat06_page_history', { p_research: c.id, p_document: doc, p_page: p.page }, signal)
     ).map((h) => ({ ...h, at: h.decided_at }))
-    const saved = f?.page_history.slice().reverse().find(event => event.action === 'save')?.details
-    const marks = saved?.marks as Record<string, string[]> | undefined
-    const versions = saved?.answer_versions as Record<string, number> | undefined
+    const decided = recovered(f?.page_history ?? [])
     const attempts = f?.page_attempts.map((a) => ({ ...a, at: a.processed_at, reason: a.reason_code })) ?? []
     const counts = summarize(
       f?.published ? f.answers.map((a) => ({ ...a, option: a.final_option, total: 1 })) : [],
@@ -265,13 +264,15 @@ export async function records(
       versions: f ? Object.fromEntries(f.answers.map((a) => [a.indicator, a.version])) : null,
       // Lista vazia é Em branco. Resposta pendente, inválida ou excluída (inclusive ao desfazer) fica sem decisão.
       marks: Object.fromEntries(
-        f?.answers.flatMap((a): [string, (string | null)[]][] => marks && versions?.[a.indicator] === a.version ? [[a.indicator, marks[a.indicator]]]
+        f?.answers.flatMap((a): [string, (string | null)[]][] => decided.marks[a.indicator]?.version === a.version ? [[a.indicator, decided.marks[a.indicator].marks]]
           : a.state === 'valid' ? [[a.indicator, [a.final_option]]]
           : a.state === 'blank' ? [[a.indicator, []]] : []) ?? [],
       ),
       comment: f?.comment_state
         ? { state: f.comment_state, text: f.body, updated_at: String(f.comment_version) }
         : null,
+      // "Não existe comentário" não deixa situação na ficha: vem da decisão ainda vigente.
+      comment_none: decided.comment?.choice === 'none' && decided.comment.version === f?.comment_version,
     }
   }
   if (area === 'imports' && id === 'documents')

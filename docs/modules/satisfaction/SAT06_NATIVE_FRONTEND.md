@@ -290,6 +290,12 @@ Em 21/12/2026, o mantenedor aprovou os 20 critérios da [#154](https://github.co
 
 A R06-A foi aceita pelo mantenedor em 21/12/2026. Há relato de demora ao carregar recuperação, revisão e comentários. Esta rodada não altera desempenho nem executa benchmarks intensivos. A #152 permanece aberta. Sem SAT-07 ou liberação de produção.
 
+### Desfazer restaura a recuperação anterior
+
+Regra aprovada pelo mantenedor em 29/12/2026. Desfazer uma recuperação restaura integralmente a anterior: estado e alternativa consolidada de cada resposta, todas as marcas múltiplas, o comentário transcrito, a situação do comentário e a correspondência entre evidências e decisões. Sem recuperação anterior, volta o estado que precedia a primeira, sem presumir Em branco. O histórico, a auditoria e as evidências originais permanecem: desfazer acrescenta uma decisão.
+
+A RPC restaura respostas e comentário. As marcas múltiplas e **Não existe comentário** não ficam na ficha: a [interface operacional](#interface-operacional-e-rotas) os [reconstrói pelo histórico](../../../apps/web/src/modules/satisfaction/legacy/recoveryHistory.ts) das decisões da página, da primeira à última, devolvendo a cada desfazimento o que valia antes do salvamento desfeito. Um valor só é aplicado enquanto a resposta ou o comentário continuar na versão a que corresponde. Revisão individual, releitura ou outro salvamento posterior prevalecem. Sem registro suficiente, como em salvamentos anteriores às marcas, a tela mostra o que está gravado na ficha e não cria marcas.
+
 ## SAT-06-R07
 
 Em **Importar PDFs**, selecione o lote. Use **Excluir PDF** junto ao arquivo ou **Excluir lote** no cabeçalho. Confira a unidade, a pesquisa, o lote, as páginas de referência e os registros afetados. Digite `excluir pdf` ou `excluir lote`, marque a ciência e confirme. Aguarde o recibo antes de sair. A operação é definitiva.
