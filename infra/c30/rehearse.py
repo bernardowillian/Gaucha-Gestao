@@ -4,6 +4,8 @@
 Cria projeto, rede, porta, diretórios e segredos próprios e remove somente eles ao final.
 Exige CI ou C30_REHEARSAL=descartavel. Nunca executar na C30.
 """
+import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -138,6 +140,7 @@ def rehearse(temporary):
     c30.STATE = temporary / "state"
     c30.init(config, ORIGIN, data, mount="", api_port=port, prefix=PREFIX, project=project)
     values = c30.settings(config)
+    releases = [values["C30_RELEASE"]]  # Versões com imagens a remover ao final.
     try:
         refused("origem sem HTTPS", c30.parse_origin, "http://c30-ensaio.test")
         refused("origem curinga", c30.parse_origin, "https://*.example.test")
@@ -265,6 +268,8 @@ def rehearse(temporary):
         process_pdf(values, client, manager, research, variant(variant(pdf)))
         passed("reinício do ingresso de transferência: canal técnico reconstruído.")
 
+        verify_updates(values, temporary, client, manager, research, pdf, releases)
+
         record = json.loads((config / "workers.json").read_text())[0]
         generation = c30.sql(values, f"""select generation from satisfaction_control.consumers
             where user_id='{record['user']}'""", user="supabase_admin")
@@ -277,13 +282,295 @@ def rehearse(temporary):
     finally:
         subprocess.run([*c30.compose_command(values), "down", "-v", "--remove-orphans"], check=False,
                        capture_output=True)
-        built = [f"gaucha-c30/{name}:{values['C30_RELEASE']}"
+        built = [f"gaucha-c30/{name}:{release}" for release in releases
                  for name in ("identity", "kong", "satisfaction")]
-        image = f"gaucha-c30/db:{values['C30_RELEASE']}"
+        built += [f"gaucha-c30/db:{release}" for release in releases[1:]]
+        image = f"gaucha-c30/db:{releases[0]}"
         subprocess.run(["docker", "run", "--rm", "--network", "none", "--entrypoint", "rm", "-v",
                         f"{temporary}:/x", image, "-rf", "/x/data", "/x/config"], check=False,
                        capture_output=True)
         subprocess.run(["docker", "image", "rm", *built, image], check=False, capture_output=True)
+
+
+def new_release(app, source, changes, releases):
+    """Commit sintético em clone próprio, tratado como o próximo estado integrado da main."""
+    def git(*args, root):
+        return c30.run(["git", "-c", f"safe.directory={root}", "-c", "user.name=Ensaio",
+                        "-c", "user.email=ensaio@c30-ensaio.test", "-C", str(root), *args])
+
+    previous = os.umask(0o022)
+    try:
+        clone = app / "releases/preparo"
+        c30.run(["git", "-c", f"safe.directory={source}", "clone", "-q", "--no-hardlinks", str(source),
+                 str(clone)])
+        for name, change in changes.items():
+            path = clone / name
+            path.write_text(change(path.read_text() if path.exists() else ""))
+        git("add", "-A", root=clone)
+        git("commit", "-qm", "ensaio", root=clone)
+        sha = git("rev-parse", "HEAD", root=clone)
+        git("update-ref", "refs/remotes/origin/main", sha, root=clone)
+        final = app / "releases" / sha
+        clone.rename(final)
+    finally:
+        os.umask(previous)
+    releases.append(sha)
+    return final, sha
+
+
+def load_update(checkout, state):
+    """Carrega a ferramenta do checkout pretendido, como o operador a executa."""
+    names = ("c30", "migration_guard", "sat05_notebook", "sat05_runtime_proof")
+    saved = {name: sys.modules.pop(name) for name in names if name in sys.modules}
+    path = list(sys.path)
+    try:
+        spec = importlib.util.spec_from_file_location("update_" + checkout.name, checkout / "infra/c30/update.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    finally:
+        for name in names:
+            sys.modules.pop(name, None)
+        sys.modules.update(saved)
+        sys.path[:] = path
+    module.c30.STATE = state
+    module.MINIMUM_FREE = 1024 ** 3  # O runner descartável tem menos folga que a C30.
+    return module
+
+
+def containers(values):
+    lines = c30.docker("ps", "-a", "--filter", "label=com.docker.compose.project=" + values["C30_PROJECT"],
+                       "--format", '{{.Label "com.docker.compose.service"}}={{.ID}}').split()
+    return dict(line.split("=") for line in lines)
+
+
+def snapshot(values):
+    """Impressão do que uma atualização não pode mudar: registros, objetos, identidades e configuração."""
+    # Colunas omitidas mudam a cada login do consumidor técnico, que a retomada refaz.
+    tables = {"auth.users": "id, email, encrypted_password, raw_app_meta_data, raw_user_meta_data",
+              "auth.identities": "id, user_id, provider, provider_id", "core.profiles": "*",
+              "core.user_role_assignments": "*", "core.system_audit_log": "*", "satisfaction.researches": "*",
+              "satisfaction.batches": "*", "satisfaction_control.files": "*", "satisfaction_control.evidence": "*",
+              "storage.buckets": "id, name, public", "storage.objects": "id, bucket_id, name, version, metadata"}
+    result = {table: c30.sql(values, f"""select count(*) || ':' || md5(coalesce(string_agg(
+        row_to_json(t)::text, '' order by row_to_json(t)::text), '')) from (select {columns} from {table}) t""",
+                             user="supabase_admin") for table, columns in tables.items()}
+    storage = Path(values["C30_DATA_ROOT"]) / "storage"
+    result["bytes"] = {str(path.relative_to(storage)): hashlib.sha256(path.read_bytes()).hexdigest()
+                       for path in sorted(storage.rglob("*")) if path.is_file()}
+    config = Path(values["C30_CONFIG_DIR"])
+    result["config"] = {key: value for key, value in c30.read_env(config).items() if key != "C30_RELEASE"}
+    result["secrets"] = {name: (config / "secrets" / name).read_bytes() for name in c30.SECRETS}
+    result["hba"] = (config / "pg_hba.conf").read_bytes()
+    result["consumers"] = [(item["user"], item["email"], item["password"])
+                           for item in json.loads((config / "workers.json").read_text())]
+    check(result["bytes"] and result["consumers"], "snapshot sem objetos ou consumidor")
+    return result
+
+
+def verify_updates(values, temporary, client, manager, research, pdf, releases):
+    app = temporary / "app"
+    (app / "releases").mkdir(parents=True)
+    app.chmod(0o755)
+    initial = app / "web/releases/inicial"
+    initial.mkdir(parents=True)
+    (initial / "index.html").write_text("versão instalada")
+    (app / "web/current").symlink_to(initial)
+    (app / "current").symlink_to(c30.ROOT)
+    original = c30.ROOT
+    installed, before, ids = values["C30_RELEASE"], snapshot(values), containers(values)
+
+    web_path, web_sha = new_release(app, original, {
+        "apps/web/index.html": lambda text: text.replace("</head>", '<meta name="ensaio-c30"></head>')}, releases)
+    web = load_update(web_path, c30.STATE)
+    refused("SHA que não é o do checkout", web.apply, values, "0" * 40, [], app)
+    refused("banco de outra instância", web.apply, {**values, "C30_INSTANCE_ID": "0" * 32}, web_sha, [], app)
+    (web_path / "package.json").write_text((web_path / "package.json").read_text() + "\n")
+    refused("checkout alterado", web.apply, values, web_sha, [], app)
+    c30.run(["git", "-c", f"safe.directory={web_path}", "-C", str(web_path), "checkout", "-q", "package.json"])
+    web.apply(values, web_sha, [], app)
+    check((app / "web/current").resolve().name == web_sha
+          and "ensaio-c30" in (app / "web/current/index.html").read_text(), "frontend não publicado")
+    check(containers(values) == ids and c30.settings(Path(values["C30_CONFIG_DIR"]))["C30_RELEASE"] == installed
+          and (app / "current").resolve() == original.resolve(), "frontend alterou o backend")
+    web.rollback(values, app)
+    check((app / "web/current").resolve() == initial.resolve(), "retorno do frontend")
+    web.apply(values, web_sha, [], app)
+    passed("atualização exclusiva do frontend, recusas de destino e retorno sem tocar no backend.")
+
+    migration = "20990101000000_ensaio_c30.sql"
+    comment = {"apps/core-identity/server.mjs": lambda text: text + "\n// ensaio C30\n",
+               "apps/satisfaction/sat05_worker.py": lambda text: text + "\n# ensaio C30\n",
+               f"supabase/migrations/{migration}": lambda text: (
+                   "begin;\ncreate table private.ensaio_c30 (id int primary key);\n"
+                   "alter table private.ensaio_c30 enable row level security;\ncommit;\n")}
+    back_path, back_sha = new_release(app, web_path, comment, releases)
+    back = load_update(back_path, c30.STATE)
+    refused("migration sem autorização", back.apply, values, back_sha, [], app)
+    real_up = back.c30.up
+
+    def broken(values_, *services, **options):
+        if "--force-recreate" in options.get("extra", ()):
+            back.c30.refuse("falha sintética na recriação.")
+        real_up(values_, *services, **options)
+
+    with patch.object(back.c30, "up", broken):
+        refused("falha durante a atualização", back.apply, values, back_sha, [migration], app)
+    check((c30.STATE / c30.UPDATE_JOURNAL).exists(), "falha parcial sem registro")
+    refused("retomada automática durante atualização pendente", back.c30.reconcile, values)
+    back.c30.compose(values, "stop")  # Reinício do host com a atualização pendente.
+    back.rollback(values, app)
+    check(values["C30_RELEASE"] == installed and not (c30.STATE / c30.UPDATE_JOURNAL).exists()
+          and (app / "current").resolve() == original.resolve() and not back.unhealthy(values),
+          "retorno após falha")
+    check(snapshot(values) == before, "retorno alterou registros")
+    passed("falha parcial: estado identificável, retomada bloqueada e retorno com schema preservado.")
+
+    ids = containers(values)
+    back.apply(values, back_sha, [], app)  # A migration aditiva já está no ledger.
+    after = containers(values)
+    recreated = {name for name in after if after[name] != ids[name]}
+    check(recreated == {"identity", *c30.SATISFACTION}, "serviços recriados: " + ", ".join(sorted(recreated)))
+    check(values["C30_RELEASE"] == back_sha and (app / "current").resolve() == back_path.resolve(), "versão ativa")
+    check(snapshot(values) == before, "atualização alterou registros")
+    check(c30.sql(values, "select to_regclass('private.ensaio_c30') is not null") == "t", "migration ausente")
+    process_pdf(values, client, manager, research, variant(variant(variant(variant(pdf)))))
+    passed("atualização seletiva: só identity e Satisfação, dados preservados, consumidor retomado.")
+
+    verify_migration_recovery(values, app, back_path, releases)
+    verify_first_up_recovery(values, app, releases)
+
+    ids, before = containers(values), snapshot(values)
+    ledger = c30.sql(values, "select count(*) from supabase_migrations.schema_migrations")
+    fix_path = (app / "current").resolve()
+    fix_path = verify_destructive(values, app, fix_path, releases)
+    ids, before = containers(values), snapshot(values)
+    ledger = c30.sql(values, "select count(*) from supabase_migrations.schema_migrations")
+
+    split = "20990103000000_ensaio_c30_dividida.sql"
+    split_path, split_sha = new_release(app, fix_path, {f"supabase/migrations/{split}": lambda text: (
+        "begin;\ncreate table private.ensaio_c30_meia (id int); commit; begin; select 1/0;\ncommit;\n")}, releases)
+    tool = load_update(split_path, c30.STATE)
+    refused("duas transações na mesma linha", tool.apply, values, split_sha, [split], app, [split])
+    refused("duas transações pela aplicação direta", tool.c30.migrate, values)
+    check(snapshot(values) == before and c30.sql(
+        values, "select count(*) from supabase_migrations.schema_migrations") == ledger and c30.sql(
+        values, "select to_regclass('private.ensaio_c30_meia') is null") == "t", "aplicação parcial")
+    passed("migration com duas transações recusada antes de executar: banco e ledger intactos.")
+
+
+def verify_destructive(values, app, source, releases):
+    """Alto risco só sobre a tabela sintética do ensaio: recusas, falha sem commit e aplicação autorizada."""
+    name = "20990102000000_ensaio_c30_destrutiva.sql"
+    drop = "drop table private.ensaio_c30;\n"
+    c30.sql(values, "insert into private.ensaio_c30 values (1), (2);", user="supabase_admin")
+
+    def state():
+        return (snapshot(values), c30.sql(values, "select count(*) from supabase_migrations.schema_migrations"),
+                c30.sql(values, "select to_regclass('private.ensaio_c30') is not null"))
+
+    def release(origin, body):
+        return new_release(app, origin, {f"supabase/migrations/{name}": lambda text: f"begin;\n{body}commit;\n"},
+                           releases)
+
+    previous, before, ids = values["C30_RELEASE"], state(), containers(values)
+    unreadable_path, unreadable_sha = release(source, drop + "select 1 \\gexec\n")
+    tool = load_update(unreadable_path, c30.STATE)
+    bound = [f"{name}@{unreadable_sha}"]
+    refused("arquivo ilegível com todas as autorizações", tool.apply, values, unreadable_sha, [name], app, [name],
+            bound, bound)
+
+    failing_path, failing_sha = release(source, drop + "do $$ begin raise exception 'ensaio'; end $$;\n")
+    failing = load_update(failing_path, c30.STATE)
+    bound, other = [f"{name}@{failing_sha}"], [f"{name}@{unreadable_sha}"]
+    for label, high, backup in (("sem autorização de alto risco", [], []), ("sem aceite da falta de backup", bound, []),
+                                ("autorização de outro SHA", other, bound), ("aceite de outro SHA", bound, other)):
+        refused(label, failing.apply, values, failing_sha, [name], app, [name], high, backup)
+    check(not (c30.STATE / c30.UPDATE_JOURNAL).exists() and state() == before and containers(values) == ids,
+          "recusa alterou o ambiente")
+    refused("migration destrutiva que falha no banco", failing.apply, values, failing_sha, [name], app, [name],
+            bound, bound)
+    check((c30.STATE / c30.UPDATE_JOURNAL).exists() and state() == before, "falha deixou banco ou ledger alterados")
+    refused("retomada com migration destrutiva pendente", failing.c30.reconcile, values)
+    failing.rollback(values, app)
+    check(values["C30_RELEASE"] == previous and not (c30.STATE / c30.UPDATE_JOURNAL).exists()
+          and state() == before and not failing.unhealthy(values), "retorno da destrutiva não aplicada")
+    passed("destrutiva recusada sem autorização por arquivo e SHA; falha reverte tabela e ledger.")
+
+    path, sha = release(source, drop)
+    tool = load_update(path, c30.STATE)
+    bound = [f"{name}@{sha}"]
+    tool.apply(values, sha, [name], app, [name], bound, bound)
+    after = state()
+    check(after[0] == before[0] and int(after[1]) == int(before[1]) + 1 and after[2] == "f"
+          and containers(values) == ids and not (c30.STATE / c30.UPDATE_JOURNAL).exists(), "aplicação autorizada")
+    refused("retorno de código após migration destrutiva", tool.rollback, values, app)
+    check(values["C30_RELEASE"] == sha, "retorno recusado alterou a versão")
+    passed("destrutiva autorizada aplicada só à tabela sintética; registros preservados e retorno recusado.")
+    return path
+
+
+def verify_migration_recovery(values, app, source, releases):
+    """Migration que falha sem commit, worker deixado pausado e correção por um SHA descendente."""
+    name = "20990101000001_ensaio_c30_regra.sql"
+    failing_path, failing_sha = new_release(app, source, {f"supabase/migrations/{name}": lambda text: (
+        "begin;\ndo $$ begin raise exception 'ensaio'; end $$;\ncommit;\n")}, releases)
+    failing = load_update(failing_path, c30.STATE)
+    previous, before = values["C30_RELEASE"], snapshot(values)
+    refused("migration sem decisão sobre o retorno", failing.apply, values, failing_sha, [name], app)
+    check(not (c30.STATE / c30.UPDATE_JOURNAL).exists(), "recusa deixou registro")
+    refused("migration que falha no banco", failing.apply, values, failing_sha, [name], app, [name])
+    check((c30.STATE / c30.UPDATE_JOURNAL).exists(), "falha sem registro")
+    refused("retomada com migration pendente", failing.c30.reconcile, values)
+    # Como uma execução morta durante a conferência do worker.
+    c30.docker("pause", f"{values['C30_PROJECT']}-satisfaction-worker-1")
+    failing.rollback(values, app)
+    check(values["C30_RELEASE"] == previous and not (c30.STATE / c30.UPDATE_JOURNAL).exists()
+          and not failing.unhealthy(values) and snapshot(values) == before, "retorno da migration não aplicada")
+    passed("migration que falha sem commit: nada aplicado, worker pausado recuperado e retorno concluído.")
+
+    refused("migration que falha novamente", failing.apply, values, failing_sha, [name], app, [name])
+    fix_path, fix_sha = new_release(app, failing_path, {f"supabase/migrations/{name}": lambda text: (
+        "begin;\ncreate or replace function private.ensaio_c30_regra() returns int language sql as 'select 1';\n"
+        "commit;\n")}, releases)
+    fix = load_update(fix_path, c30.STATE)
+    fix.apply(values, fix_sha, [name], app, [name])
+    check(values["C30_RELEASE"] == fix_sha and not (c30.STATE / c30.UPDATE_JOURNAL).exists()
+          and c30.sql(values, "select private.ensaio_c30_regra()") == "1" and snapshot(values) == before,
+          "correção por SHA descendente")
+    refused("retorno de código após migration sem compatibilidade garantida", fix.rollback, values, app)
+    check(values["C30_RELEASE"] == fix_sha, "retorno recusado alterou a versão")
+    passed("correção adiante por SHA descendente; retorno de código recusado após a migration aplicada.")
+
+
+def verify_first_up_recovery(values, app, releases):
+    """B1: atualização só de ferramenta, como a primeira adoção, falhando antes de qualquer recriação."""
+    source, previous = (app / "current").resolve(), values["C30_RELEASE"]
+    path, sha = new_release(app, source, {"infra/c30/update.py": lambda text: text + "\n# ensaio C30\n"}, releases)
+    tool = load_update(path, c30.STATE)
+    ids, before, real_up = containers(values), snapshot(values), tool.c30.up
+
+    def broken(values_, *services, **options):
+        tool.c30.refuse("falha sintética no primeiro up.")
+
+    for recovery in ("rollback", "apply"):
+        with patch.object(tool.c30, "up", broken):
+            refused("falha no primeiro up", tool.apply, values, sha, [], app)
+        check((c30.STATE / c30.UPDATE_JOURNAL).exists() and (app / "current").resolve() == path.resolve()
+              and c30.read_env(Path(values["C30_CONFIG_DIR"]))["C30_RELEASE"] == sha, "falha sem registro coerente")
+        refused("retomada após falha no primeiro up", tool.c30.reconcile, values)
+        values.update(c30.read_env(Path(values["C30_CONFIG_DIR"])))  # Como uma execução nova da ferramenta.
+        if recovery == "rollback":
+            tool.rollback(values, app)
+            expected, checkout = previous, source
+        else:
+            tool.apply(values, sha, [], app)
+            expected, checkout = sha, path
+        check(c30.read_env(Path(values["C30_CONFIG_DIR"]))["C30_RELEASE"] == expected
+              and (app / "current").resolve() == checkout.resolve() and containers(values) == ids
+              and snapshot(values) == before and not (c30.STATE / c30.UPDATE_JOURNAL).exists(),
+              "recuperação por " + recovery)
+    check(real_up is tool.c30.up, "substituição não desfeita")
+    passed("falha no primeiro up: registro mantido e recuperação por rollback e por apply, sem recriar contêineres.")
 
 
 def variant(pdf):

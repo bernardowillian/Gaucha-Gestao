@@ -78,7 +78,7 @@ Clientes autenticados **não** têm escrita/exclusão direta comum na trilha. **
 
 Perfis, unidades, setores e papéis devem normalmente ser **desativados**, não apagados, após referenciados historicamente. Cada domínio define sua política de exclusão física sem cascata de perda de histórico.
 
-Migrations são **append-only** após aplicadas em ambiente compartilhado, com fonte versionada única, backup/recuperação para alterações destrutivas, ensaios fora de PROD e regressão de RLS/grants.
+Migrations são **append-only** após aplicadas em ambiente compartilhado, com fonte versionada única, backup/recuperação para alterações destrutivas, ensaios fora de PROD e regressão de RLS/grants. Enquanto a C30 não tiver backup restaurável, vale o [aceite específico por arquivo e SHA](../operations/C30_INSTALLATION.md#migrations).
 
 Para implementação física atual: [mapa](IMPLEMENTATION_MAP.md) e arquivos `supabase/migrations/`.
 

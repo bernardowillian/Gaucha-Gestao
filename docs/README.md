@@ -12,7 +12,7 @@
 | Entender testes de fundação, CI e laboratórios | [Validação da fundação](development/LOCAL_FOUNDATION.md) · [Infraestrutura descartável](../infra/README.md) |
 | Coordenar agentes e homologar no notebook | [AGENTS.md — manual universal para desenvolvedores IA](../AGENTS.md) |
 | Diagnosticar ou planejar mudança no STAGING C30 | [Diagnóstico](operations/C30_STAGING_RUNBOOK.md) · [Cloudflare Tunnel](operations/C30_STAGING_CLOUDFLARE_RUNBOOK.md) · [Guia de release](operations/C30_STAGING_RELEASE_GUIDE.md) |
-| Preparar a instalação da versão atual na C30 | [Instalação persistente](operations/C30_INSTALLATION.md) |
+| Instalar ou atualizar a versão persistente na C30 | [Instalação persistente](operations/C30_INSTALLATION.md) · [Atualização incremental](operations/C30_INSTALLATION.md#atualização-incremental) |
 | Preparar continuidade operacional | [Backup e recuperação](architecture/BACKUP_RECOVERY.md) · [Lacunas da C30](operations/C30_BACKUP_GAPS.md) · [Plano operacional](operations/C30_BACKUP_OPERATIONAL_PLAN.md) |
 
 [Adaptador do Claude Code](../CLAUDE.md) · [Template de PR](../.github/pull_request_template.md) · [Matriz de operações](operations/OPERATIONS_MATRIX.md)
