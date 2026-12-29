@@ -900,3 +900,15 @@ Medição repetida com o mesmo método, na mesma pesquisa, com três salvamentos
 - No DEV, com o filtro de lote, uma página foi recuperada (criando a ficha), saiu da fila e a recuperação foi desfeita em seguida. Console sem erros.
 - Dados sintéticos alterados: três comentários transcritos (restam 27 pendentes), três votos decididos (restam 6 pendentes), decisões "Manter pendente" e uma ficha criada e desfeita em uma página.
 - Homologação humana: **NÃO EXECUTADA**. **PROD NO-GO.**
+
+### Segunda revisão independente · 29/12/2026
+
+A revisão do Codex sobre `4633adff94cd6de6bb6f53570f4f06b433dbd761` manteve **NO-GO** pelo achado N01. Corrigidos na mesma PR:
+
+- **N01:** a confirmação aberta antes de uma mudança concorrente podia ser enviada com a versão nova. Ela agora fica presa à página e às versões em que foi aberta.
+- **N02:** após releitura falha, abrir outra página apagava o aviso sem atualizar fila e contadores. Agora a navegação relê tudo, sem gravar.
+- **N03:** **Atualizar fila** podia mostrar lista vazia quando outro operador esvaziava a última página.
+
+Os oito casos novos de defeito falham sem a correção; o controle da confirmação sem mudança passa antes e depois. Uma asserção antiga, que nunca encontraria o botão, foi corrigida.
+
+No DEV, com duas abas, a confirmação de desconsiderar foi invalidada após **Manter pendente** na outra aba; nada foi descartado. Um salvamento por jornada, repetido três vezes em votos: comentários 0,57 s, votos 0,74–1,02 s e recuperação 0,32–0,34 s, com 4 a 5 requisições à API até liberar (contagem só de `/rest/v1/`). Sem campanha completa: o caminho de salvamento não mudou. Homologação humana: **NÃO EXECUTADA**. **PROD NO-GO.**

@@ -117,7 +117,7 @@ describe("recuperação de páginas", { timeout: 40000 }, () => {
     await waitFor(() => expect(s.pages[0].recovery_version).toBe(params ? 2 : 1));
     await idle();
     expect(counter(total)).toBe(params ? "3" : "1");
-    expect(screen.queryByRole("button", { name: /Página 1 / })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Página 1(?!\d)/ })).toBeNull();
   });
 
   it("a restauração feita em outra tela aparece em Atualizar fila", async () => {
@@ -248,6 +248,131 @@ describe("recuperação de páginas", { timeout: 40000 }, () => {
     expect(screen.getByText(/indisponível para a sessão ou unidade atual/)).toBeTruthy();
     expect(option(codes[0], "Satisfeito").checked).toBe(true);
     expect(s.args("sat05_decide_page")).toEqual([]);
+  });
+  const justification = () => screen.getByLabelText("Justificativa") as HTMLInputElement;
+  const justify = (value: string) => fireEvent.change(justification(), { target: { value } });
+
+  it.each(["Manter minhas respostas", "antes da escolha"])(
+    "a confirmação de desfazer não vale para a versão que outro operador gravou: %s (N01)", async moment => {
+      const s = server(net, { forms: 0, pages: 1 });
+      other(s, 1);
+      await openRecovery("arquivo=doc&pagina=1");
+      click("Desfazer recuperação");
+      justify("antiga");
+      other(s, 1, { [codes[0]]: ["insatisfeito"] });
+      await refresh();
+      await screen.findByText(/Esta página mudou no servidor ·/);
+      if (moment === "Manter minhas respostas") click(moment);
+      expect(screen.getByText(/refaça a confirmação/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Confirmar decisão" })).toBeNull();
+      expect(screen.queryByLabelText("Justificativa")).toBeNull();
+      expect(s.args("sat05_decide_page")).toEqual([]);
+      if (moment !== "Manter minhas respostas") {
+        // Nova decisão só depois de adotar a versão atual.
+        expect(button("Desfazer recuperação").disabled).toBe(true);
+        click("Manter minhas respostas");
+      }
+      expect(option(codes[0], "Insatisfeito").checked).toBe(true);
+      click("Desfazer recuperação");
+      expect(justification().value).toBe("");
+      justify("sobre a atual");
+      click("Confirmar decisão");
+      await waitFor(() => expect(s.pages[0].recovery_version).toBe(3));
+      expect(s.args("sat05_decide_page")).toEqual([expect.objectContaining({ p_version: 2, p_reason: "sobre a atual" })]);
+    });
+
+  it.each([["Desconsiderar página", "disregard"], ["Necessita nova digitalização", "rescan"]])(
+    "%s exige nova confirmação após mudança concorrente e conserva o rascunho (N01)", async (action, code) => {
+      const s = server(net, { forms: 0, pages: 1 });
+      await openRecovery();
+      fireEvent.click(option(codes[0], "Satisfeito"));
+      click(action);
+      justify("antiga");
+      s.decide({ p_page: 1, p_version: 0, p_action: "pending", p_reason: "outro", p_answers: null, p_answer_versions: null });
+      await refresh();
+      await screen.findByText(/Esta página mudou no servidor ·/);
+      click("Manter minhas respostas");
+      expect(screen.queryByRole("button", { name: "Confirmar decisão" })).toBeNull();
+      expect(s.args("sat05_decide_page")).toEqual([]);
+      expect(option(codes[0], "Satisfeito").checked).toBe(true);
+      const allow = vi.spyOn(window, "confirm").mockReturnValue(true);
+      click(action);
+      justify("nova");
+      click("Confirmar decisão");
+      await waitFor(() => expect(s.pages[0].recovery_version).toBe(2));
+      expect(s.args("sat05_decide_page")).toEqual([expect.objectContaining({ p_action: code, p_version: 1, p_reason: "nova" })]);
+      allow.mockRestore();
+    });
+
+  it("a confirmação continua válida quando Atualizar fila não traz mudança (N01)", async () => {
+    const s = server(net, { forms: 0, pages: 1 });
+    await openRecovery();
+    click("Desconsiderar página");
+    justify("sintética");
+    await refresh();
+    expect(justification().value).toBe("sintética");
+    click("Confirmar decisão");
+    await waitFor(() => expect(s.pages[0].recovery_version).toBe(1));
+  });
+
+  it.each(["lista", "Pular"])("navegar (%s) após releitura falha reconcilia fila e contadores sem gravar (N02)", async way => {
+    const s = server(net, { forms: 0, pages: 3 });
+    await openRecovery();
+    fill();
+    s.control.failAfterWrite = "sat06_pages";
+    click("Salvar recuperação");
+    await screen.findByText(/A decisão foi salva, mas a tela não pôde ser atualizada/);
+    await idle();
+    const go = () => way === "lista" ? fireEvent.click(screen.getByRole("button", { name: /Página 2/ })) : click(way);
+    // A navegação que também falha não esconde a pendência.
+    s.fail.add("sat06_pages");
+    go();
+    await idle();
+    expect(screen.getByText(/A decisão foi salva/)).toBeTruthy();
+    expect(heading(1)).toBeTruthy();
+    go();
+    await waitFor(() => expect(heading(2)).toBeTruthy());
+    await idle();
+    expect(screen.queryByText(/A decisão foi salva/)).toBeNull();
+    expect(counter("Aguardando recuperação")).toBe("2");
+    expect(counter("Recuperada manualmente")).toBe("1");
+    expect(screen.queryByRole("button", { name: /Página 1/ })).toBeNull();
+    expect(s.args("sat05_decide_page")).toHaveLength(1);
+  });
+
+  it("trocar de filtro com a releitura pendente mantém Tentar novamente no filtro atual (N02)", async () => {
+    const s = server(net, { forms: 0, pages: 3 });
+    await openRecovery();
+    fill();
+    s.control.failAfterWrite = "sat06_pages";
+    click("Salvar recuperação");
+    await screen.findByText(/A decisão foi salva/);
+    await idle();
+    s.fail.add("sat06_pages");
+    choose(/^Estado da recuperação/, "recovered");
+    await idle();
+    // A primeira é a da releitura pendente; a outra, a do erro do filtro.
+    fireEvent.click(screen.getAllByRole("button", { name: "Tentar novamente" })[0]);
+    await waitFor(() => expect(screen.queryByText(/A decisão foi salva/)).toBeNull());
+    await idle();
+    expect(heading(1)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Página 2/ })).toBeNull();
+    expect(s.args("sat05_decide_page")).toHaveLength(1);
+  });
+
+  it("Atualizar fila volta um lote quando outro operador esvazia a última página (N03)", async () => {
+    const s = server(net, { forms: 0, pages: 31 });
+    await openRecovery();
+    click("Próxima página");
+    await waitFor(() => expect(heading(31)).toBeTruthy());
+    await idle();
+    fireEvent.click(option(codes[0], "Satisfeito"));
+    other(s, 31);
+    await refresh();
+    expect(screen.getByRole("button", { name: /Página 30(?!\d)/ })).toBeTruthy();
+    expect(counter("Aguardando recuperação")).toBe("30");
+    expect(heading(31)).toBeTruthy();
+    expect(option(codes[0], "Satisfeito").checked).toBe(true);
   });
 });
 

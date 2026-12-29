@@ -86,6 +86,8 @@ function reconcile(base: Detail, server: Detail, draft: Draft) {
 }
 
 const keyOf = (row: Row) => `${row.document_id}/${row.page}`
+/** Página e versões sobre as quais uma decisão foi confirmada. */
+const basisOf = (detail: Detail) => JSON.stringify([keyOf(detail), detail.version, detail.versions, detail.comment?.updated_at ?? null])
 const detailPath = (path: string, row: Row) => `${path}/documents/${row.document_id}/pages/${row.page}`
 
 export function recoveryHref(campaign: string, batch?: string, file?: string, page?: number) {
@@ -134,7 +136,7 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
-  const [confirmation, setConfirmation] = useState<'undo' | 'disregard' | 'rescan'>()
+  const [confirmation, setConfirmation] = useState<{ action: 'undo' | 'disregard' | 'rescan'; basis: string }>()
   const [justification, setJustification] = useState('')
   const retry = useRef<{ key: string; id: string } | undefined>(undefined)
   const locked = useRef(false)
@@ -160,7 +162,7 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
     setServer(undefined)
   }
 
-  async function load(params: URLSearchParams, index = 0, preferred?: string) {
+  async function readQueue(params: URLSearchParams, index: number) {
     let result = await request<Queue>(`${path}?${params}`, { snapshot })
     if (!result.items.length && result.offset && result.total) {
       // A última página da fila esvaziou: volta para a anterior.
@@ -169,6 +171,11 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
       last.set('offset', String(Math.floor(index / PAGE_SIZE) * PAGE_SIZE))
       result = await request<Queue>(`${path}?${last}`, { snapshot })
     }
+    return { result, index }
+  }
+
+  async function load(params: URLSearchParams, start = 0, preferred?: string) {
+    const { result, index } = await readQueue(params, start)
     const selected = result.items.find(row => keyOf(row) === preferred)
       ?? result.items[Math.min(Math.max(index - result.offset, 0), result.items.length - 1)]
     const next = selected ? await request<Detail>(detailPath(path, selected), { snapshot }) : undefined
@@ -270,7 +277,7 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
       snapshot.clear()
       const lots = request<BatchHeader[]>(`/imports?campaign_id=${campaign.id}`).then(value => { if (alive.current) setBatches(value) })
       if (!detail) { await Promise.all([lots, load(filters(absolute), absolute)]); return }
-      const [result] = await Promise.all([request<Queue>(`${path}?${filters(absolute)}`, { snapshot }), lots])
+      const [{ result }] = await Promise.all([readQueue(filters(absolute), absolute), lots])
       if (!alive.current) return
       setQueue(result)
       const fresh = await request<Detail>(detailPath(path, detail), { snapshot })
@@ -292,6 +299,8 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
     viewport.reset()
     snapshot.clear()
     setBatch(next.batch); setFile(next.file); setState(next.state); setReason(next.reason)
+    // A releitura pendente passa a valer para o recorte escolhido.
+    if (reread) setReread({ ...reread, read: () => load(filters(0, next)) })
     void work(() => load(filters(0, next)))
   }
 
@@ -300,12 +309,13 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
     viewport.preserve()
     void work(async () => {
       const row = queue.items[index - queue.offset]
-      if (row) {
+      // Com releitura pendente, navegar reconstrói fila e contadores antes de trocar de página.
+      if (row && !reread) {
         const next = await request<Detail>(detailPath(path, row), { snapshot })
         position.current = index
         loadEditor(next)
       }
-      else await load(filters(index), index)
+      else await load(filters(index), index, row && keyOf(row))
     })
   }
 
@@ -357,6 +367,13 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
   const favorable = selected.filter(value => value === 'muito_satisfeito' || value === 'satisfeito').length
   // Sem a releitura, as versões da tela são anteriores à gravação.
   const canEdit = canAddEntries(campaign) && detail?.state !== 'disregarded' && !detail?.busy && !reread
+  // Vale a versão mais nova conhecida, ainda que a tela não a tenha adotado.
+  const outdated = !!confirmation && !!detail && confirmation.basis !== basisOf(server ?? detail)
+  const confirm = (action: 'undo' | 'disregard' | 'rescan') => {
+    if (!detail) return
+    setJustification('')
+    setConfirmation({ action, basis: basisOf(detail) })
+  }
   const canSave = canEdit && !busy && selected.length === catalog.length && catalog.length > 0 &&
     !!comment && (comment !== 'transcribe' || !!content.trim())
 
@@ -492,23 +509,29 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
             <button className="button button-secondary" disabled={busy || following >= (queue?.total ?? 0)}
               onClick={() => select(following)}>Pular</button>
             {canEdit && (detail.state === 'recovered'
-              ? <button className="button button-secondary button-danger-outline" disabled={busy}
-                onClick={() => setConfirmation('undo')}>Desfazer recuperação</button>
+              ? <button className="button button-secondary button-danger-outline" disabled={busy || !!server}
+                onClick={() => confirm('undo')}>Desfazer recuperação</button>
               : <>
                 <button className="button button-secondary" disabled={busy} onClick={() => save('pending', true)}>Manter pendente</button>
-                <button className="button button-secondary" disabled={busy} onClick={() => setConfirmation('rescan')}>Necessita nova digitalização</button>
-                <button className="button button-secondary button-danger-outline" disabled={busy}
-                  onClick={() => setConfirmation('disregard')}>Desconsiderar página</button>
+                <button className="button button-secondary" disabled={busy || !!server} onClick={() => confirm('rescan')}>Necessita nova digitalização</button>
+                <button className="button button-secondary button-danger-outline" disabled={busy || !!server}
+                  onClick={() => confirm('disregard')}>Desconsiderar página</button>
               </>)}
           </div>
-          {confirmation && <div className="notice notice-demo">
-            <p>{confirmation === 'rescan' ? 'A página será encaminhada para nova digitalização.' : confirmation === 'undo'
+          {confirmation && outdated && <div className="notice notice-demo" role="alert">
+            <p>A página mudou depois que a confirmação foi aberta. Nada foi enviado. Confira a versão atual e refaça a confirmação.</p>
+            <div className="form-actions">
+              <button type="button" className="button button-secondary" onClick={() => setConfirmation(undefined)}>Entendi</button>
+            </div>
+          </div>}
+          {confirmation && !outdated && <div className="notice notice-demo">
+            <p>{confirmation.action === 'rescan' ? 'A página será encaminhada para nova digitalização.' : confirmation.action === 'undo'
               ? 'O formulário, os votos e o comentário sairão dos resultados. A página voltará à fila com o mesmo PDF e histórico.'
               : 'A página ficará fora dos resultados. A finalização do lote poderá exigir justificativa.'}</p>
             <label>Justificativa<input value={justification} maxLength={500} onChange={event => setJustification(event.target.value)} /></label>
             <div className="form-actions">
               <button className="button button-secondary" disabled={busy || !justification.trim()}
-                onClick={() => save(confirmation)}>Confirmar decisão</button>
+                onClick={() => save(confirmation.action)}>Confirmar decisão</button>
               <button className="button button-secondary" onClick={() => setConfirmation(undefined)}>Cancelar</button>
             </div>
           </div>}
