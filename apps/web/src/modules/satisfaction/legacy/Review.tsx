@@ -9,6 +9,7 @@ import { EmptyState, ErrorState, PageHeading, useResource } from './ui'
 import { useQueueViewport } from './useQueueViewport'
 import { FormIdentification, type FormNumbering } from './FormIdentification'
 import { VoteOptions } from './VoteOptions'
+import { QueueSnapshot } from './snapshot'
 
 type Item = {
   survey_id: string; numbering: FormNumbering; indicator: string; label: string; state: string; option: string | null; automatic_state: string
@@ -64,8 +65,8 @@ const actions = {
 }
 type DecisionAction = keyof typeof actions
 
-function Occurrence({ item, busy, setBusy, onSaved, onPrevious, onNext }: {
-  item: Item; busy: boolean; setBusy: (busy: boolean) => void
+function Occurrence({ item, busy, setBusy, snapshot, onSaved, onPrevious, onNext }: {
+  item: Item; busy: boolean; setBusy: (busy: boolean) => void; snapshot: QueueSnapshot
   onSaved: (state: string, advance: boolean) => void
   onPrevious?: () => void; onNext?: () => void
 }) {
@@ -75,6 +76,17 @@ function Occurrence({ item, busy, setBusy, onSaved, onPrevious, onNext }: {
   const [error, setError] = useState('')
   const [history, setHistory] = useState(false)
   const route = `/reviews/${voteKey(item)}`
+  // Versão em que a escolha foi feita: atualizar a fila não a troca por baixo do operador.
+  const [base, setBase] = useState<string>()
+  const outdated = !!action && base !== undefined && item.version !== base
+
+  function choose(next: DecisionAction) {
+    setBase(current => current ?? item.version)
+    setAction(next)
+  }
+  function discard() {
+    setBase(undefined); setAction(undefined); setSelected(''); setError('')
+  }
 
   async function save(advance: boolean) {
     if (!action || busy) return
@@ -82,9 +94,10 @@ function Occurrence({ item, busy, setBusy, onSaved, onPrevious, onNext }: {
     setError('')
     try {
       const result = await request<{ state: string }>(route, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ version: item.version, action, option: action === 'choose' ? selected : action === 'accept' ? item.suggestion : undefined }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, snapshot,
+        body: JSON.stringify({ version: base ?? item.version, action, option: action === 'choose' ? selected : action === 'accept' ? item.suggestion : undefined }),
       })
+      setBase(undefined)
       setAction(undefined)
       setSelected('')
       onSaved(result.state, advance)
@@ -113,17 +126,25 @@ function Occurrence({ item, busy, setBusy, onSaved, onPrevious, onNext }: {
     <fieldset className="review-decision" disabled={busy}>
       <legend>Decisão de revisão</legend>
       <VoteOptions name="review-vote" value={action === 'choose' ? selected : action === 'accept' ? item.suggestion ?? undefined : undefined}
-        onChange={code => { setSelected(code); setAction('choose') }} />
+        onChange={code => { setSelected(code); choose('choose') }} />
       <div className="form-actions">
         {(['accept', 'blank', 'exclude', 'pending'] as const).map(value =>
           <button key={value} type="button" className="button button-secondary"
             aria-pressed={action === value} disabled={value === 'accept' && !item.suggestion}
-            onClick={() => setAction(value)}>{actions[value]}</button>)}
+            onClick={() => choose(value)}>{actions[value]}</button>)}
       </div>
       <p className="registry-hint queue-feedback">{action && <span role="status">Seleção ainda não salva · {
         action === 'choose' ? optionLabel(selected) : actions[action]
       }</span>}</p>
     </fieldset>
+    {outdated && <div className="notice notice-demo" role="alert">
+      <p>Este voto mudou no servidor · {decisionLabel(item.state, optionLabel(item.option))}. Sua escolha foi mantida.</p>
+      <div className="form-actions">
+        <button type="button" className="button button-secondary" disabled={busy}
+          onClick={() => { setBase(item.version); setError('') }}>Manter minha escolha</button>
+        <button type="button" className="button button-secondary" disabled={busy} onClick={discard}>Descartar minha escolha</button>
+      </div>
+    </div>}
     <div className="queue-feedback">{error && <span role="alert">{error}</span>}</div>
     <div className="form-actions">
       <button className="button button-primary" disabled={busy || !action} onClick={() => void save(false)}>
@@ -156,6 +177,10 @@ export function Review({ campaign, params }: { campaign: string; params: URLSear
   const [position, setPosition] = useState(0)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const [snapshot] = useState(() => new QueueSnapshot())
+  // O voto aberto durante Atualizar fila permanece na tela, mesmo que saia do filtro.
+  const [held, setHeld] = useState<Item>()
+  const [refreshAsked, setRefreshAsked] = useState(false)
   const offset = Math.floor(position / pageSize) * pageSize
   const query = new URLSearchParams({ view, campaign_id: campaign })
   if (batch) query.set('batch_id', batch)
@@ -166,13 +191,17 @@ export function Review({ campaign, params }: { campaign: string; params: URLSear
   const scope = String(query)
   query.set('offset', String(offset))
   const key = String(query)
-  const load = useCallback((signal: AbortSignal) => request<ReviewPage>(`/reviews?${key}`, { signal }), [key])
+  const load = useCallback((signal: AbortSignal) => request<ReviewPage>(`/reviews?${key}`, { signal, snapshot }), [key, snapshot])
   const { data, error, reload, refreshing, dataKey } = useResource(key, load, scope)
   const visibleOffset = Number(new URLSearchParams(dataKey).get('offset'))
   const items = data?.items ?? []
-  const index = Math.max(0, Math.min(position - visibleOffset, items.length - 1))
-  const selected = items[index]
-  const hasNext = Boolean(data?.more || index < items.length - 1)
+  const heldAt = held ? items.findIndex(item => voteKey(item) === voteKey(held)) : -1
+  const index = heldAt >= 0 ? heldAt : Math.max(0, Math.min(position - visibleOffset, items.length - 1))
+  // Fora do filtro, o sucessor já ocupa a posição do voto retido.
+  const missing = !!held && heldAt < 0
+  const selected = held ? items[heldAt] ?? held : items[index]
+  const following = missing ? index : index + 1
+  const hasNext = Boolean(data?.more || following < items.length)
 
   const viewport = useQueueViewport(selected && voteKey(selected), refreshing)
 
@@ -180,24 +209,37 @@ export function Review({ campaign, params }: { campaign: string; params: URLSear
     if (!refreshing && data && !data.items.length && offset) setPosition(offset - 1)
   }, [data, offset, refreshing])
 
+  function refresh() {
+    viewport.preserve()
+    setHeld(selected)
+    setRefreshAsked(true)
+    setMessage('')
+    snapshot.clear()
+    reload()
+  }
+
   function select(position: number) {
     viewport.preserve()
+    setHeld(undefined); setRefreshAsked(false)
     setPosition(position)
     setMessage('')
   }
 
   function resetFilters() {
     viewport.reset()
+    snapshot.clear()
+    setHeld(undefined); setRefreshAsked(false)
     setPosition(0)
     setMessage('')
   }
 
   function saved(nextState: string, advance: boolean) {
     if (!selected) return
-    const stays = (!state || state === nextState)
+    const stays = !missing && (!state || state === nextState)
       && (view !== 'occurrences' || selected.automatic_state === 'pending' || nextState === 'pending')
     // Quando o voto sai do filtro, seu sucessor ocupa a mesma posição na fila.
     viewport.preserve()
+    setHeld(undefined); setRefreshAsked(false)
     setPosition(offset + index + (advance && stays ? 1 : 0))
     setMessage('Decisão salva.')
     reload()
@@ -238,12 +280,16 @@ export function Review({ campaign, params }: { campaign: string; params: URLSear
         'Múltiplos resolvidos automaticamente': data.totals.multiple }).map(([label, value]) =>
         <div key={label}><dt>{label}</dt><dd>{formatNumber(value)}</dd></div>)}
     </dl>}
-    <p className="registry-hint queue-feedback" role="status">{message}</p>
+    <div className="queue-toolbar">
+      <p className="registry-hint queue-feedback" role="status">{message}</p>
+      <button type="button" className="button button-secondary" disabled={busy || refreshing} onClick={refresh}>
+        {refreshAsked && refreshing ? 'Atualizando…' : 'Atualizar fila'}</button>
+    </div>
     {lots.error && <ErrorState message={lots.error} retry={lots.reload} />}
     {error && <ErrorState message={error} retry={reload} />}
     {!error && !data && <p className="panel loading" role="status">Carregando ocorrências…</p>}
     <div ref={viewport.workspace} className="queue-workspace">
-      {data && !items.length && !offset && <section className="panel import-panel"><EmptyState icon={ClipboardCheck}
+      {data && !items.length && !offset && !selected && <section className="panel import-panel"><EmptyState icon={ClipboardCheck}
         title={state === 'pending' ? 'Nenhum voto aguardando revisão' : 'Nenhuma ocorrência'}>
         Altere os filtros para consultar outras leituras.
       </EmptyState></section>}
@@ -268,9 +314,9 @@ export function Review({ campaign, params }: { campaign: string; params: URLSear
               onClick={() => select(offset + pageSize)}>Próxima página</button>
           </div>}
         </section>
-        <Occurrence key={voteKey(selected)} item={selected} busy={busy || refreshing} setBusy={setBusy} onSaved={saved}
+        <Occurrence key={voteKey(selected)} item={selected} busy={busy || refreshing} setBusy={setBusy} snapshot={snapshot} onSaved={saved}
           onPrevious={offset + index > 0 ? () => select(offset + index - 1) : undefined}
-          onNext={hasNext ? () => select(offset + index + 1) : undefined} />
+          onNext={hasNext ? () => select(offset + following) : undefined} />
       </div>}
     </div>
   </>

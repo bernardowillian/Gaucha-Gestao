@@ -24,6 +24,8 @@ Cada informação tem uma [fonte canônica](docs/README.md#regra-de-manutenção
 
 Respeite o [monólito modular](docs/decisions/ADR-001-modular-monolith.md). Core possui identidade, perfis, usuários, unidades, setores, permissões, grants e auditoria sistêmica. Não duplique essas entidades. Módulos usam Core e Shared e se integram por contratos explícitos, sem importar detalhes internos. Core não depende de módulos e Shared não depende de domínios.
 
+**Pesquisa de Satisfação tem duas interfaces.** A operacional é o percurso com hash (`/satisfaction#unidades` e `/satisfaction#pesquisas`), hoje em `apps/web/src/modules/satisfaction/legacy/`. O nome da pasta não a torna obsoleta. Antes de alterar uma tela, siga as [rotas e regras canônicas](docs/modules/satisfaction/SAT06_NATIVE_FRONTEND.md#interface-operacional-e-rotas): a PR identifica rota e componente usados, a homologação parte do menu, os testes cobrem a interface operacional e as rotas alternativas só são usadas com necessidade identificada.
+
 Faça a menor mudança suficiente. Reutilize padrões, componentes e RPCs. Preserve tipagem, erros explícitos e separação entre UI, domínio, persistência e infraestrutura. Novas dependências, serviços, filas e abstrações exigem necessidade comprovada e decisão apropriada.
 
 ## 4. Segurança e dados

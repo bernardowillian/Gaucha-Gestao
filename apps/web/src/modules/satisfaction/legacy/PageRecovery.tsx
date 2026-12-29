@@ -10,6 +10,7 @@ import { PdfPageViewer, usePageView } from './PdfPageViewer'
 import { VoteOptions } from './VoteOptions'
 import { EmptyState, ErrorState, PageHeading } from './ui'
 import { useQueueViewport } from './useQueueViewport'
+import { QueueSnapshot } from './snapshot'
 import type { ManualIndicator } from './ManualFields'
 
 const PAGE_SIZE = 30
@@ -103,6 +104,9 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
   const position = useRef(0)
   const alive = useRef(true)
   const viewport = useQueueViewport(detail && keyOf(detail), busy)
+  const [snapshot] = useState(() => new QueueSnapshot())
+  // Página aberta que mudou no servidor enquanto há respostas não salvas.
+  const [server, setServer] = useState<Detail>()
 
   function loadEditor(next: Detail | undefined) {
     setDetail(next)
@@ -113,13 +117,14 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
     setConfirmation(undefined)
     setJustification('')
     setDirty(false)
+    setServer(undefined)
   }
 
   async function load(params: URLSearchParams, index = 0, preferred?: string) {
-    const result = await request<Queue>(`${path}?${params}`)
+    const result = await request<Queue>(`${path}?${params}`, { snapshot })
     const selected = result.items.find(row => keyOf(row) === preferred)
       ?? result.items[Math.min(Math.max(index - result.offset, 0), result.items.length - 1)]
-    const next = selected ? await request<Detail>(detailPath(path, selected)) : undefined
+    const next = selected ? await request<Detail>(detailPath(path, selected), { snapshot }) : undefined
     if (alive.current) {
       position.current = result.offset + (selected ? result.items.indexOf(selected) : 0)
       setQueue(result); loadEditor(next)
@@ -197,10 +202,30 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
     return query
   }
 
+  function refresh() {
+    viewport.preserve()
+    setMessage('')
+    void work(async () => {
+      snapshot.clear()
+      if (!detail) return load(filters(absolute), absolute)
+      const result = await request<Queue>(`${path}?${filters(absolute)}`, { snapshot })
+      if (!alive.current) return
+      setQueue(result)
+      const fresh = await request<Detail>(detailPath(path, detail), { snapshot })
+      if (!alive.current) return
+      const index = result.items.findIndex(row => keyOf(row) === keyOf(detail))
+      position.current = index >= 0 ? result.offset + index : absolute
+      if (!dirty && !confirmation) loadEditor(fresh)
+      else setServer(fresh.version !== detail.version || JSON.stringify(fresh.versions) !== JSON.stringify(detail.versions)
+        || fresh.comment?.updated_at !== detail.comment?.updated_at ? fresh : undefined)
+    })
+  }
+
   function changeFilters(values: Partial<{ batch: string; file: string; state: State | 'all'; reason: string }>) {
     if (!allowLeave()) return
     const next = { batch, file, state, reason, ...values }
     viewport.reset()
+    snapshot.clear()
     setBatch(next.batch); setFile(next.file); setState(next.state); setReason(next.reason)
     void work(() => load(filters(0, next)))
   }
@@ -211,7 +236,7 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
     void work(async () => {
       const row = queue.items[index - queue.offset]
       if (row) {
-        const next = await request<Detail>(detailPath(path, row))
+        const next = await request<Detail>(detailPath(path, row), { snapshot })
         position.current = index
         loadEditor(next)
       }
@@ -232,7 +257,7 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
       const requestKey = JSON.stringify([keyOf(detail), data])
       if (retry.current?.key !== requestKey) retry.current = { key: requestKey, id: crypto.randomUUID() }
       const saved = await request<Detail>(detailPath(path, detail), {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, snapshot,
         body: JSON.stringify({ ...data, request_id: retry.current.id }),
       })
       setDirty(false)
@@ -281,7 +306,10 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
       {Object.entries(recoveryStates).map(([value, label]) =>
         <div key={value}><dt>{label}</dt><dd>{queue?.counts[value as State] ?? 0}</dd></div>)}
     </dl>
-    <p role="status" className="registry-hint queue-feedback">{busy ? 'Atualizando recuperação…' : message}</p>
+    <div className="queue-toolbar">
+      <p role="status" className="registry-hint queue-feedback">{busy ? 'Atualizando recuperação…' : message}</p>
+      <button type="button" className="button button-secondary" disabled={busy} onClick={refresh}>Atualizar fila</button>
+    </div>
     {error && <ErrorState message={error} retry={() => { if (allowLeave()) void work(() => load(filters(absolute), absolute, detail && keyOf(detail))) }} />}
     <div ref={viewport.workspace} className="queue-workspace">
       {queue && !queue.items.length && !detail && <section className="panel">
@@ -309,6 +337,15 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
           <p>{batchLabel({ number: detail.batch_number, name: detail.batch_name })} · {campaign.name}</p>
           <p><strong>{recoveryStates[detail.state]}</strong></p>
           {detail.reason && <p>{reasonLabel(detail.reason)}</p>}
+          {server && <div className="notice notice-demo" role="alert">
+            <p>Esta página mudou no servidor · {recoveryStates[server.state]}. Suas respostas foram mantidas.</p>
+            <div className="form-actions">
+              <button type="button" className="button button-secondary" disabled={busy}
+                onClick={() => { setDetail(server); setServer(undefined); setError('') }}>Manter minhas respostas</button>
+              <button type="button" className="button button-secondary" disabled={busy}
+                onClick={() => loadEditor(server)}>Usar a versão atual</button>
+            </div>
+          </div>}
           {detail.algorithm_version && <p className="muted">OMR · {detail.algorithm_version}</p>}
           <PdfPageViewer view={view} key={detail.batch_id} document={detail.document_id} page={detail.page} transcription />
           <h3>Respostas da página</h3>

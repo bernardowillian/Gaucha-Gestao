@@ -3,6 +3,7 @@ import { indicatorLabel, indicatorsFor, reasonLabel, summarize } from '../model'
 import { unavailable } from './bridge'
 import type { Campaign } from './campaign'
 import type { BatchHeader } from './api'
+import type { QueueSnapshot } from './snapshot'
 
 async function pages(research: string, signal: AbortSignal, batch?: string) {
   const rows: Page[] = []
@@ -57,6 +58,22 @@ async function forms(research: string, signal: AbortSignal, batch: string | null
   }
 }
 
+const pageKey = (p: Page) => p.document_id + '/' + p.page_number
+
+// As versões só crescem: uma leitura com alguma versão menor é anterior à que já está na fila.
+const olderForm = (next: FormDetail, previous: FormDetail) => next.comment_version < previous.comment_version
+  || next.answers.some(a => a.version < (previous.answers.find(b => b.indicator === a.indicator)?.version ?? 0))
+
+async function formIds(research: string, signal: AbortSignal) {
+  const ids: string[] = []
+  while (true) {
+    const part: import('../api').FormRow[] = await rpc(
+      'sat04_forms', { p_research: research, p_after: ids.at(-1) ?? null }, signal)
+    ids.push(...part.map(row => row.id))
+    if (part.length < 100) return ids
+  }
+}
+
 function votes(f: FormDetail) {
   return f.answers.map((a) => {
     const reading = f.answer_readings
@@ -100,7 +117,9 @@ export async function records(
   headers: (Batch & BatchHeader)[],
   method: string,
   body: Decision,
+  snapshot?: QueueSnapshot,
 ): Promise<unknown> {
+  const read = <T>(key: string, load: () => Promise<T>) => snapshot ? snapshot.read(key, signal, load) : load()
   const [, area, id, action, kind, doc, , num] = path.split('/')
   const offset = Number(q.get('offset'))
   const slice = <T>(items: T[]) => ({ items: items.slice(offset, offset + 30), more: items.length > offset + 30 })
@@ -128,10 +147,16 @@ export async function records(
   if (!c) unavailable()
   const manual = action === 'manual-surveys'
   const batchId = specificBatch ? id : kind === 'batches' ? doc : q.get('batch_id')
-  const sheets = manual ? [] : await pages(c.id, signal, batchId ?? undefined)
+  const scope = c.id + ':' + (batchId ?? '')
+  const sheets = manual ? [] : await read('pages:' + scope, () => pages(c.id, signal, batchId ?? undefined))
+  // O editor de uma página sempre relê a própria página; a fila relê só o que foi decidido.
+  if (doc && method === 'GET') snapshot?.invalidate(doc + '/' + num)
+  await snapshot?.renew(sheets, pageKey, signal,
+    async p => (await rpc('sat06_pages', { p_research: c.id, p_document: p.document_id, p_page: p.page_number }, signal))[0],
+    (next, previous) => next.recovery_version < previous.recovery_version)
   // Conferência e recuperação são por página; não recebem documentos sem página.
   const byPage = action === 'page-audit' || action === 'page-recovery' || id === 'documents'
-  const loose = manual || byPage ? [] : await unpaged(c.id, signal, batchId ?? undefined)
+  const loose = manual || byPage ? [] : await read('unpaged:' + scope, () => unpaged(c.id, signal, batchId ?? undefined))
   const docs = [
     ...[...new Set(sheets.map((p) => p.document_id))].map((id) => {
       const group = sheets.filter((p) => p.document_id === id)
@@ -188,21 +213,25 @@ export async function records(
     const p = rows.find((p) => p.document_id === doc && p.page === Number(num))
     if (!p) unavailable()
     if (method !== 'GET') {
-      await rpc('sat05_decide_page', {
-        p_document: doc,
-        p_page: p.page,
-        p_request: body.request_id,
-        p_action: body.action,
-        p_version: body.version,
-        p_reason: body.justification || null,
-        p_answer_versions: body.action === 'save' ? body.versions : null,
-        p_answers:
-          body.action === 'save'
-            ? { marks: body.marks, comment: body.comment, text: body.text,
-                comment_version: Number(body.comment_version ?? 0) }
-            : null,
-      })
-      return records(path, q, signal, campaigns, headers, 'GET', body)
+      try {
+        await rpc('sat05_decide_page', {
+          p_document: doc,
+          p_page: p.page,
+          p_request: body.request_id,
+          p_action: body.action,
+          p_version: body.version,
+          p_reason: body.justification || null,
+          p_answer_versions: body.action === 'save' ? body.versions : null,
+          p_answers:
+            body.action === 'save'
+              ? { marks: body.marks, comment: body.comment, text: body.text,
+                  comment_version: Number(body.comment_version ?? 0) }
+              : null,
+          })
+      } finally {
+        snapshot?.invalidate(doc + '/' + num)
+      }
+      return records(path, q, signal, campaigns, headers, 'GET', body, snapshot)
     }
     const f = p.form_id ? await rpc('sat04_form', { p_form: p.form_id }, signal) : null
     const history = f ? f.page_history.map(h => ({ ...h, at: h.decided_at, marks: h.details?.marks })) : (
@@ -250,25 +279,16 @@ export async function records(
         })),
     )
   if (!manual && !['reviews', 'imports', 'surveys'].includes(area)) unavailable()
-  const list = await forms(
-    c.id,
-    signal,
-    batchId,
-    manual || q.has('manual_only') ? 'manual' : area === 'reviews' ? 'imported' : null,
-  )
+  const origin = manual || q.has('manual_only') ? 'manual' : area === 'reviews' ? 'imported' : null
+  const list = await read(`forms:${scope}:${origin}`, () => forms(c.id, signal, batchId, origin))
+  await snapshot?.renew(list, f => f.id, signal, async f => {
+    const next = await rpc('sat04_form', { p_form: f.id }, signal)
+    return next?.research_id === c.id ? next : undefined
+  }, olderForm)
   const positions = new Map<string, number>()
   if (list.length) {
-    let cursor: string | null = null
-    while (true) {
-      const part: import('../api').FormRow[] = await rpc(
-        'sat04_forms',
-        { p_research: c.id, p_after: cursor },
-        signal,
-      )
-      for (const row of part) positions.set(row.id, positions.size + 1)
-      if (part.length < 100) break
-      cursor = part[99].id
-    }
+    for (const [index, key] of (await read('positions:' + c.id, () => formIds(c.id, signal))).entries())
+      positions.set(key, index + 1)
   }
   const items = list.map((f) => {
     const b = headers.find((b) => b.id === f.batch_id)

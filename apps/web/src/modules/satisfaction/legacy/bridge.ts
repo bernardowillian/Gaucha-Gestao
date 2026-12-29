@@ -4,7 +4,7 @@ import type { CampaignSummary } from './campaign'
 import { listOverview, listResearches, listUnits, rpc, SatisfactionError, type Batch, type Research, type Unit } from '../api'
 import { indicatorsFor, modelsIn, summarize, type FormModel } from '../model'
 import { MAX_MULTIPART, MAX_PDF } from '../upload'
-import { RequestError } from './api'
+import { RequestError, type QueueRequest } from './api'
 import { records } from './records'
 
 export function unavailable(): never {
@@ -80,8 +80,10 @@ function overview(rows: Awaited<ReturnType<typeof listOverview>>, units: Unit[])
   }
 }
 
-export async function dispatch(path: string, init?: RequestInit): Promise<unknown> {
+export async function dispatch(path: string, init?: QueueRequest): Promise<unknown> {
   const signal = init?.signal ?? new AbortController().signal
+  const snapshot = init?.snapshot
+  const read = <T>(key: string, load: () => Promise<T>) => snapshot ? snapshot.read(key, signal, load) : load()
   const { pathname, searchParams: q } = new URL(path, location.origin)
   const [, area, id, action] = pathname.split('/')
   const method = init?.method ?? 'GET'
@@ -174,13 +176,18 @@ export async function dispatch(path: string, init?: RequestInit): Promise<unknow
       return rpc('sat04_form', { p_form: key })
     }
     if (area === 'comments' && method === 'PUT') {
-      await rpc('sat04_review_comment', {
-        p_form: id,
-        p_version: body.version,
-        p_text: body.text,
-        p_state: body.state,
-      })
-      return { state: body.state, text: body.text }
+      try {
+        const version = await rpc('sat04_review_comment', {
+          p_form: id,
+          p_version: body.version,
+          p_text: body.text,
+          p_state: body.state,
+        })
+        return { state: body.state, text: body.text, version }
+      } finally {
+        // Mesmo recusado ou sem resposta, o estado vigente desta ficha precisa ser relido.
+        snapshot?.invalidate(id)
+      }
     }
     if (area === 'reviews' && method === 'POST') {
       const state = (
@@ -190,15 +197,19 @@ export async function dispatch(path: string, init?: RequestInit): Promise<unknow
         >
       )[body.action]
       if (!state) unavailable()
-      await rpc('sat04_review_answer', {
-        p_form: id,
-        p_indicator: action,
-        p_version: body.version,
-        p_state: state,
-        p_option: body.option ?? null,
-        p_justification: body.justification || null,
-      })
-      return { state }
+      try {
+        await rpc('sat04_review_answer', {
+          p_form: id,
+          p_indicator: action,
+          p_version: body.version,
+          p_state: state,
+          p_option: body.option ?? null,
+          p_justification: body.justification || null,
+        })
+        return { state }
+      } finally {
+        snapshot?.invalidate(id)
+      }
     }
     if (area === 'imports' && id === 'documents' && pathname.endsWith('/disposition')) {
       return rpc('sat05_decide_page', {
@@ -320,13 +331,16 @@ export async function dispatch(path: string, init?: RequestInit): Promise<unknow
     if (action === 'overview') return info.units.find((u) => u.id === id) ?? unavailable()
     return info
   }
-  const [units, rows] = await Promise.all([listUnits(signal), listResearches(scope, signal)])
+  const [units, rows] = await Promise.all([
+    read('units', () => listUnits(signal)),
+    read('researches:' + JSON.stringify(scope), () => listResearches(scope, signal)),
+  ])
   const campaigns = rows.map((r) => campaign(r, units))
   if (area === 'campaigns' && !action) return id ? (campaigns[0] ?? unavailable()) : campaigns
   const headers: (Batch & import('./api').BatchHeader)[] = []
   for (const c of campaigns) {
     if (area === 'campaigns' && action === 'manual-surveys') continue
-    for (const b of await batches(c.id, signal))
+    for (const b of await read('batches:' + c.id, () => batches(c.id, signal)))
       headers.push({
         ...b,
         status: b.is_empty ? 'empty' : b.status,
@@ -341,5 +355,5 @@ export async function dispatch(path: string, init?: RequestInit): Promise<unknow
     return headers.filter((b) => q.get('awaiting_action') !== 'true' || (!b.is_empty && (b.incomplete || b.unconfirmed)))
   if (action === 'dashboard-filters')
     return { manual: (await rpc('sat04_dashboard', { p_research: id }, signal)).manual > 0, batches: headers }
-  return records(pathname, q, signal, campaigns, headers, method, body)
+  return records(pathname, q, signal, campaigns, headers, method, body, snapshot)
 }

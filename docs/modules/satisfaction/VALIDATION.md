@@ -865,3 +865,20 @@ Realizada pelo mantenedor no localhost, sobre o mesmo SHA, somente com dados sin
 
 As pesquisas H-M01 e H-M02 do roteiro, inclusive as vazias criadas na unidade sem consumidor, permanecem no DEV pessoal. Sem prova de campo, medição na C30 ou revisão independente. **PROD NO-GO.**
 
+## Filas operacionais · salvamentos · 29/12/2026
+
+DEV pessoal, sessão do mantenedor, pesquisa sintética `OMR sintético R06 limpo` (89 fichas, 7 páginas em recuperação), navegador do aplicativo, sem rede entre cliente e servidor. Antes: `main` em `54056e9`. Depois: a correção. Três salvamentos por jornada, do clique em **Salvar e próximo** (ou **Manter pendente**) até os controles do próximo item aceitarem ação.
+
+| Jornada | Controles liberados antes → depois | Gravação confirmada | Próximo item | Evidência exibida | Requisições até liberar |
+| --- | --- | --- | --- | --- | --- |
+| Comentários (campo, botões e contadores) | 10,5–10,7 s → 0,62–0,67 s | 0,23–0,29 s | 0,25–0,31 s | 1,9–2,9 s → 1,7–2,2 s | 109–112 → 7 |
+| Votos | 9,9–10,8 s → 0,83–0,89 s | 0,41–0,43 s | 0,44–0,46 s | 1,4–1,7 s → 1,5 s | 104–109 → 6 |
+| Recuperação | 2,5–2,6 s → 0,33–0,34 s | 0,09–0,12 s | 0,33–0,34 s | não medida → 1,1–2,1 s | 22–24 → 7–9 |
+
+- A meta de liberar em até 1 s foi atingida nas três jornadas neste volume. A imagem da próxima folha chega depois dos controles.
+- A carga inicial não mudou: cerca de 10 s em comentários e votos, cerca de 1 s na recuperação. **Atualizar fila** custa o mesmo que a carga (11,6 s em comentários).
+- Sem medição na C30 ou com centenas de fichas reais. O custo após salvar deixa de crescer com o total de fichas; isso decorre do código e dos testes, não de medição em volume.
+- [Testes das telas operacionais](../../../tests/satisfaction-main-queues.test.tsx): telas e adaptador reais, cliente Supabase sintético. Contra as telas da `main`, 8 dos 12 falham.
+- Dados sintéticos alterados no DEV pela medição e pelo preparo: comentários transcritos (restam 30 pendentes), votos regravados com o mesmo valor, nove votos marcados como pendentes e decisões "Manter pendente" nas páginas em recuperação.
+- Homologação humana: **NÃO EXECUTADA**. **PROD NO-GO.**
+

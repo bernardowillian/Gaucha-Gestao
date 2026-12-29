@@ -8,6 +8,7 @@ import { CampaignSelect } from './CampaignSelect'
 import { CompetenceSelect } from './CompetenceSelect'
 import { formatNumber, formatTimestamp } from './format'
 import { loadBatches } from './Imports'
+import { QueueSnapshot } from './snapshot'
 import { useQueueViewport } from './useQueueViewport'
 import { UnitSelect } from './UnitSelect'
 import { EmptyState, ErrorState, PageHeading, useResource } from './ui'
@@ -40,13 +41,28 @@ function OriginLabel({ item }: { item: Origin }) {
   </div>
 }
 
-function CommentEditor({ view, item, details, busy, setBusy, input, onSaved, onPrevious, onNext }: {
+function CommentEditor({ view, item, details, busy, setBusy, input, snapshot, onSaved, onPrevious, onNext }: {
   view: ReturnType<typeof usePageView>
+  snapshot: QueueSnapshot
   item: Origin; details: Details; busy: boolean; setBusy: (busy: boolean) => void; input: RefObject<HTMLTextAreaElement | null>; onSaved: (next: boolean, decision: Decision) => void
   onPrevious?: () => void; onNext?: () => void
 }) {
-  const [text, setText] = useState(details.text ?? '')
+  // Versão e texto em que o rascunho se baseia: atualizar a fila não os troca por baixo do operador.
+  const [base, setBase] = useState({ version: details.version, text: details.text ?? '' })
+  const [text, setText] = useState(base.text)
   const [error, setError] = useState('')
+  const dirty = text !== base.text
+  const outdated = details.version > base.version
+  function adopt() {
+    setBase({ version: details.version, text: details.text ?? '' })
+    setError('')
+  }
+  useEffect(() => {
+    if (details.version > base.version && text === base.text) {
+      adopt()
+      setText(details.text ?? '')
+    }
+  }, [details.version])
   const pageRoute = `/comments/${item.survey_id}`
 
   async function save(state: 'transcribed' | 'dismissed', next = false) {
@@ -54,13 +70,15 @@ function CommentEditor({ view, item, details, busy, setBusy, input, onSaved, onP
     setBusy(true)
     setError('')
     try {
-      const saved = await request<Decision>(pageRoute, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      const saved = await request<Decision & { version: number }>(pageRoute, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, snapshot,
         body: JSON.stringify({
           state, text: state === 'transcribed' ? text.trim() : null,
-          version: details.version,
+          version: base.version,
         }),
       })
+      setBase({ version: saved.version, text: saved.text ?? '' })
+      setText(saved.text ?? '')
       onSaved(next, saved)
     } catch (failure) {
       setError(errorMessage(failure))
@@ -92,6 +110,14 @@ function CommentEditor({ view, item, details, busy, setBusy, input, onSaved, onP
       <summary>Recorte do comentário</summary>
       <PrivateCrop key={details.evidence} id={details.evidence} selector="comment" alt="Recorte original da área manuscrita" />
     </details>}
+    {outdated && dirty && <div className="notice notice-demo" role="alert">
+      <p>Este comentário mudou no servidor · {decisionStates[details.state]}{details.text && ` · ${details.text}`}. Seu rascunho foi mantido.</p>
+      <div className="form-actions">
+        <button type="button" className="button button-secondary" disabled={busy} onClick={adopt}>Manter meu rascunho</button>
+        <button type="button" className="button button-secondary" disabled={busy}
+          onClick={() => { adopt(); setText(details.text ?? '') }}>Usar o texto atual</button>
+      </div>
+    </div>}
     <form className="comment-form" onSubmit={submit} noValidate>
       <label>Transcrição<textarea ref={input} value={text} rows={5} maxLength={8000} required disabled={busy}
         onChange={event => setText(event.target.value)} /></label>
@@ -137,7 +163,14 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
   const input = useRef<HTMLTextAreaElement>(null)
   const focusNext = useRef<string | undefined>(undefined)
   const [message, setMessage] = useState('')
-  const batches = useResource('comments-batches', loadBatches)
+  const [snapshot] = useState(() => new QueueSnapshot())
+  // O item aberto durante Atualizar fila permanece na tela, mesmo que saia do filtro.
+  const [held, setHeld] = useState<Item | Origin>()
+  const [refreshAsked, setRefreshAsked] = useState(false)
+  const loadScopedBatches = useCallback((signal: AbortSignal) => fixedCampaign
+    ? request<Awaited<ReturnType<typeof loadBatches>>>(`/imports?campaign_id=${fixedCampaign}`, { signal })
+    : loadBatches(signal), [fixedCampaign])
+  const batches = useResource(`comments-batches:${fixedCampaign ?? ''}`, loadScopedBatches)
   const query = new URLSearchParams()
   if (campaign) query.set('campaign_id', campaign)
   if (unit) query.set('unit_id', unit)
@@ -154,14 +187,18 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
   const scope = `${endpoint}?${query}`
   query.set('offset', String(offset))
   const path = `${endpoint}?${query}`
-  const load = useCallback((signal: AbortSignal) => request<Queue | Page<Origin>>(path, { signal }), [path])
+  const load = useCallback((signal: AbortSignal) => request<Queue | Page<Origin>>(path, { signal, snapshot }), [path, snapshot])
   const results = useResource(path, load, scope)
   const visibleOffset = Number(new URLSearchParams(results.dataKey?.split('?')[1]).get('offset'))
   const items = results.data?.items ?? []
   const totals = results.data && 'totals' in results.data ? results.data.totals : undefined
-  const current = Math.max(0, Math.min(position - visibleOffset, items.length - 1))
-  const selected = !lookup || chosen ? items[current] : undefined
-  const hasNext = current + 1 < items.length || !!results.data?.more
+  const heldAt = held ? items.findIndex(item => item.survey_id === held.survey_id) : -1
+  const current = heldAt >= 0 ? heldAt : Math.max(0, Math.min(position - visibleOffset, items.length - 1))
+  // Fora do filtro, o sucessor já ocupa a posição do item retido.
+  const missing = !!held && heldAt < 0
+  const selected = held ? items[heldAt] ?? held : !lookup || chosen ? items[current] : undefined
+  const following = missing ? current : current + 1
+  const hasNext = following < items.length || !!results.data?.more
   const hasPrevious = current > 0 || offset > 0
   const detailPath = selected ? `/comments/${selected.survey_id}` : ''
   const loadDetail = useCallback((signal: AbortSignal) =>
@@ -184,14 +221,27 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
     if (!results.refreshing && !selected) focusNext.current = undefined
   }, [selected, busy, results.refreshing, details.data])
 
+  function refresh() {
+    viewport.preserve()
+    setHeld(selected)
+    setRefreshAsked(true)
+    setMessage('')
+    snapshot.clear()
+    results.reload()
+    details.reload()
+  }
+
   function resetList() {
     viewport.reset()
+    snapshot.clear()
+    setHeld(undefined); setRefreshAsked(false)
     setPosition(0); setChosen(false); setMessage('')
     focusNext.current = undefined
   }
 
   function select(position: number, chosen = true) {
     viewport.preserve()
+    setHeld(undefined); setRefreshAsked(false)
     setPosition(position)
     setChosen(chosen)
     setMessage('')
@@ -201,7 +251,8 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
   function saved(next: boolean, decision: Decision) {
     if (!selected) return
     viewport.preserve()
-    const remains = lookup || !state || state === decision.state
+    const remains = !missing && (lookup || !state || state === decision.state)
+    setHeld(undefined); setRefreshAsked(false)
     const advance = next && hasNext
     if (advance) focusNext.current = selected.survey_id
     setPosition(offset + current + (advance && remains ? 1 : 0))
@@ -251,15 +302,19 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
         'Transcritos': totals.transcribed, 'Falsos positivos': totals.dismissed }).map(([label, value]) =>
         <div key={label}><dt>{label}</dt><dd>{formatNumber(value)}</dd></div>)}
     </dl>}
-    <p className="registry-hint queue-feedback" role="status">{message}</p>
+    <div className="queue-toolbar">
+      <p className="registry-hint queue-feedback" role="status">{message}</p>
+      <button type="button" className="button button-secondary" disabled={working || details.refreshing && !!selected} onClick={refresh}>
+        {refreshAsked && results.refreshing ? 'Atualizando…' : 'Atualizar fila'}</button>
+    </div>
     {batches.error && <ErrorState message={batches.error} retry={batches.reload} />}
     {results.error && <ErrorState message={results.error} retry={results.reload} />}
     {!results.error && !results.data && <p className="loading" role="status">Carregando…</p>}
     <div ref={viewport.workspace} className="queue-workspace">
-      {results.data && !items.length && <section className="panel">
+      {results.data && !items.length && !selected && <section className="panel">
         <EmptyState icon={MessageSquareText} title={lookup ? 'Nenhum formulário encontrado' : 'Nenhum comentário encontrado'} />
       </section>}
-      {!!items.length && <div className="comment-grid">
+      {(!!items.length || selected) && <div className="comment-grid">
         <section className="panel import-panel" aria-label={lookup ? 'Formulários encontrados' : 'Fila de comentários'}>
           <ul className="comment-list" ref={viewport.list}>{items.map((item, index) => <li key={item.survey_id}>
             <button type="button" aria-pressed={item.survey_id === selected?.survey_id}
@@ -279,9 +334,9 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
           {details.error && <ErrorState message={details.error} retry={details.reload} />}
           {!details.error && !details.data && <p className="panel loading" role="status">Carregando transcrição…</p>}
           {details.data && <CommentEditor view={view} key={selected.survey_id} item={selected} details={details.data}
-            input={input} busy={working || details.refreshing} setBusy={setBusy} onSaved={saved}
+            input={input} busy={working || details.refreshing} setBusy={setBusy} snapshot={snapshot} onSaved={saved}
             onPrevious={hasPrevious ? () => select(offset + current - 1) : undefined}
-            onNext={hasNext ? () => select(offset + current + 1) : undefined} />}
+            onNext={hasNext ? () => select(offset + following) : undefined} />}
         </div>}
       </div>}
     </div>
