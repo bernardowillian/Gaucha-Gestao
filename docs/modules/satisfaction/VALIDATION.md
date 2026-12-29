@@ -943,3 +943,31 @@ Este registro prevalece sobre o "NÃO EXECUTADA" acima. O mantenedor homologou o
 - **Expectativa alterada:** o caso do R01 que desfaz uma segunda recuperação passou a esperar **Não existe comentário**, registrado na anterior, em vez de não informado.
 - **Limites:** salvamentos sem marcas registradas (formato SAT-05 anterior e histórico importado) não permitem reconstruir múltiplas, e a tela mostra a alternativa gravada. A interface nativa não foi alterada.
 - Homologação humana: **NÃO EXECUTADA**. **PROD NO-GO.**
+
+## R02 · Aceite humano da PR #177 · 29/12/2026
+
+Este registro atualiza a linha "Homologação humana: NÃO EXECUTADA" da seção anterior, escrita antes do aceite. Fonte: comentário do mantenedor na [PR #177](https://github.com/bernardowillian/Gaucha-Gestao/pull/177).
+
+- SHA homologado `6ef9ebf7f63810eaf8dcf2684fbbd2ae58816f90`: 11/11 critérios aprovados (cenário A 6/6, cenário B 5/5), sem ressalvas.
+- O mantenedor autorizou explicitamente o merge. Aceite verbal registrado pelo agente executor; **não há review formal `APPROVED`**, e o aceite não se estende a outra PR.
+
+## Desempenho da RLS · escopo de leitura por unidade · 29/12/2026
+
+- **Causa:** `sat04_read` avaliava `satisfaction.allowed` por pesquisa e cada subconsulta de RLS repetia a varredura. No `EXPLAIN ANALYZE` de uma ficha com 125 pesquisas, cinco varreduras somavam o tempo da consulta.
+- **Correção:** [escopo de leitura por unidade](SAT04_POSTGRESQL.md#escopo-de-leitura-por-unidade), sem mudança de interface, RPC ou dados.
+- **Medição:** [script](../../../tests/performance/satisfaction-rls.sql), PostgreSQL 17 do DEV pessoal, 100 migrations antes e 101 depois, mesmo conjunto sintético, unidade, gestor, sessão e parâmetros, 9 unidades no banco, mediana de 7 execuções em ms. Chamada pelo papel `authenticated`, sem HTTP.
+
+| Operação | 25 antes → depois | 125 antes → depois | `allowed` com 125 |
+| --- | --- | --- | --- |
+| `sat04_form` | 151 → 64 | 705 → 67 | 626 → 54 |
+| `sat04_forms` | 111 → 40 | 420 → 41 | 379 → 36 |
+| `sat04_dashboard` | 179 → 84 | 836 → 90 | 752 → 72 |
+| `sat06_overview` | 287 → 107 | 1427 → 128 | 1250 → 90 |
+| `sat06_batches` | 81 → 43 | 411 → 35 | 375 → 27 |
+| `sat06_pages` | 124 → 103 | 229 → 110 | 205 → 89 |
+| `sat04_create_manual` | 88 → 69 | 308 → 73 | 276 → 60 |
+| `sat04_review_answer` | 211 → 102 | 987 → 110 | 887 → 91 |
+| `sat05_decide_page` | 82 → 85 | 79 → 87 | 0 → 0 |
+
+- **Autorização:** a [matriz](../../../tests/satisfaction-rls-database.test.ts) compara, no mesmo banco antes e depois da migration, linhas visíveis, `in_scope` das seis permissões e o resultado de leituras e escritas pelas RPCs para 18 contextos, inclusive outra unidade, setor, perfil e atribuição inativos, sessão ausente, expirada, revogada, alheia ou anônima, credencial temporária e identidade técnica. Sem divergência.
+- **Limites:** o ganho não se aplica a `sat05_decide_page`, que não passava por essa política. O carregamento das filas segue com um `sat04_form` por ficha. Sem medição na C30. Homologação operacional de desempenho a coordenar com a próxima otimização. **PROD NO-GO.**

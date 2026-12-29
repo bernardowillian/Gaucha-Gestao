@@ -74,6 +74,48 @@ A SAT-04-R01 registra `forms.created_by` na mesma transação que grava o formul
 
 Para origem digitalizada, `created_by` é nulo. A integração futura do worker define sua própria proveniência. Um escritor técnico com contexto de usuário deve informar nulo explicitamente ao inserir uma origem digitalizada. Na transferência legada, formulários históricos com autoria desconhecida exigem um contrato de proveniência próprio na SAT-07. A restrição rejeita registros manuais sem autor e a migration acrescenta a coluna antes do default, sem preencher autoria retroativamente.
 
+### Escopo de leitura por unidade
+
+A [migration `20261229120000`](../../../supabase/migrations/20261229120000_sat_rls_unit_scope.sql) muda a forma de avaliar a leitura de pesquisas, sem mudar a regra. A política `sat04_read` chamava `satisfaction.allowed` uma vez por pesquisa, e cada subconsulta das demais políticas repetia a varredura. Agora:
+
+- `satisfaction.authorized_units` devolve as unidades em que `allowed` é verdadeiro, e a política compara `unit_id`, que é obrigatória e referencia `core.units`;
+- `satisfaction.in_scope`, avaliada linha a linha, confere na própria consulta a leitura e a permissão pedida. **Quem mudar a regra de `sat04_read` muda também `in_scope`**; a [matriz](../../../tests/satisfaction-rls-database.test.ts) falha se divergirem;
+- as duas funções são `SECURITY DEFINER`, com `search_path` vazio, e pertencem a `satisfaction_scope_executor`: sem login, herança ou `BYPASSRLS`, lendo somente `core.units.id` e `researches.id, unit_id`. Somente `satisfaction_domain_executor` as executa, sem receber privilégio em `core`.
+
+O custo passa a crescer com o número de unidades, não com o de pesquisas.
+
+**Aplicação.** Uma transação, sem reescrita de dados nem índice. `ALTER POLICY` e `CREATE POLICY` pedem bloqueio exclusivo breve em `satisfaction.researches` e `core.units`, esta lida por todos os módulos. A migration usa `lock_timeout = '5s'`: se não obtiver o bloqueio, falha por inteiro e pode ser repetida. Aplique com a digitação da Satisfação pausada e sem transação longa aberta. Ambiente persistente exige GO próprio.
+
+**Verificação.** Executar o [catálogo de autoridade](../../../tests/integration/sat09-catalog.sql) e conferir o ledger, uma leitura autorizada e uma recusa de outra unidade. A [medição](../../../tests/performance/satisfaction-rls.sql) cria dados sintéticos e os descarta: use somente em DEV ou banco descartável.
+
+**Reversão.** Por migration posterior, nunca editando a aplicada. O corpo abaixo foi ensaiado no DEV em 29/12/2026, em transação descartada:
+
+```sql
+begin;
+set local lock_timeout = '5s';
+alter policy sat04_read on satisfaction.researches
+  using (satisfaction.allowed('satisfaction.research.read', unit_id));
+grant satisfaction_scope_executor to postgres with inherit true, set true;
+alter function satisfaction.in_scope(text, uuid) owner to postgres;
+create or replace function satisfaction.in_scope(p_permission text, p_research uuid) returns boolean
+language sql stable set search_path = '' as $$
+  select exists (select from satisfaction.researches r where r.id = p_research
+    and satisfaction.allowed(p_permission, r.unit_id));
+$$;
+drop function satisfaction.authorized_units(text);
+drop policy sat_scope_research_unit on satisfaction.researches;
+drop policy sat_scope_units on core.units;
+revoke select (id, unit_id) on satisfaction.researches from satisfaction_scope_executor;
+revoke select (id) on core.units from satisfaction_scope_executor;
+revoke execute on function private.identity_enabled(), private.has_unit_permission(text, uuid),
+  satisfaction.allowed(text, uuid) from satisfaction_scope_executor;
+revoke usage on schema satisfaction, private, core from satisfaction_scope_executor;
+revoke satisfaction_scope_executor from postgres;
+commit;
+```
+
+O papel permanece sem privilégios; removê-lo exige conferência própria no cluster.
+
 ## Evolução e continuidade
 
 1. A SAT-02 permanece executável enquanto a fronteira substituta passa por validação e aceite. Retirada futura por migration incremental, com inventário de grants, funções, tabelas, objetos, consumidores e trilhas e plano de restauração.
