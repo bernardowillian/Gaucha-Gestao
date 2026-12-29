@@ -10,6 +10,7 @@ import { PdfPageViewer, usePageView } from './PdfPageViewer'
 import { VoteOptions } from './VoteOptions'
 import { EmptyState, ErrorState, PageHeading } from './ui'
 import { useQueueViewport } from './useQueueViewport'
+import { QueueSnapshot } from './snapshot'
 import type { ManualIndicator } from './ManualFields'
 
 const PAGE_SIZE = 30
@@ -47,7 +48,46 @@ type Queue = {
   items: Row[]; counts: Partial<Record<State, number>>; documents: { id: string; name: string }[]
   reasons: { code: string; label: string }[]; offset: number; total: number
 }
+type Draft = { marks: Record<string, string[]>; comment: Comment | ''; content: string }
+const draftOf = (detail?: Detail): Draft => ({
+  marks: detail?.marks ?? {},
+  comment: detail?.comment?.state === 'transcribed' ? 'transcribe'
+    : detail?.comment?.state === 'pending' ? 'later' : detail?.survey_id ? 'none' : '',
+  content: detail?.comment?.text ?? '',
+})
+const commentLabels: Record<Comment | '', string> = {
+  '': 'Não informado', none: 'Não existe comentário', later: 'Transcrever posteriormente', transcribe: 'Transcrever agora',
+}
+const sameMarks = (a?: string[], b?: string[]) => JSON.stringify(a && [...a].sort()) === JSON.stringify(b && [...b].sort())
+const sameComment = (a: Draft, b: Draft) => a.comment === b.comment && (a.comment !== 'transcribe' || a.content === b.content)
+
+/** Parte da resposta aberta, da atual no servidor e do rascunho: só o que foi editado prevalece sobre o servidor. */
+function reconcile(base: Detail, server: Detail, draft: Draft) {
+  const before = draftOf(base), after = draftOf(server)
+  const codes = [...new Set([...Object.keys(before.marks), ...Object.keys(after.marks), ...Object.keys(draft.marks)])]
+  const marks: Record<string, string[]> = {}
+  const conflicts: string[] = []
+  let edited = false
+  for (const code of codes) {
+    const mine = !sameMarks(draft.marks[code], before.marks[code])
+    const value = mine ? draft.marks[code] : after.marks[code]
+    if (value) marks[code] = value
+    if (!mine || sameMarks(draft.marks[code], after.marks[code])) continue
+    edited = true
+    if (!sameMarks(before.marks[code], after.marks[code])) conflicts.push(code)
+  }
+  const mine = !sameComment(draft, before)
+  const text = mine ? draft : after
+  const differs = mine && !sameComment(draft, after)
+  return {
+    marks, comment: text.comment, content: text.content, dirty: edited || differs,
+    conflicts, commentConflict: differs && !sameComment(before, after), after,
+  }
+}
+
 const keyOf = (row: Row) => `${row.document_id}/${row.page}`
+/** Página e versões sobre as quais uma decisão foi confirmada. */
+const basisOf = (detail: Detail) => JSON.stringify([keyOf(detail), detail.version, detail.versions, detail.comment?.updated_at ?? null])
 const detailPath = (path: string, row: Row) => `${path}/documents/${row.document_id}/pages/${row.page}`
 
 export function recoveryHref(campaign: string, batch?: string, file?: string, page?: number) {
@@ -96,30 +136,49 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
-  const [confirmation, setConfirmation] = useState<'undo' | 'disregard' | 'rescan'>()
+  const [confirmation, setConfirmation] = useState<{ action: 'undo' | 'disregard' | 'rescan'; basis: string }>()
   const [justification, setJustification] = useState('')
   const retry = useRef<{ key: string; id: string } | undefined>(undefined)
   const locked = useRef(false)
   const position = useRef(0)
   const alive = useRef(true)
   const viewport = useQueueViewport(detail && keyOf(detail), busy)
+  const [snapshot] = useState(() => new QueueSnapshot())
+  // Página aberta que mudou no servidor enquanto há respostas não salvas.
+  const [server, setServer] = useState<Detail>()
+  // Decisão já gravada cuja releitura falhou: repete somente a leitura.
+  const [reread, setReread] = useState<{ read: () => Promise<void>; failure: string }>()
 
   function loadEditor(next: Detail | undefined) {
+    const draft = draftOf(next)
     setDetail(next)
-    setMarks(next?.marks ?? {})
-    setComment(next?.comment?.state === 'transcribed' ? 'transcribe'
-      : next?.comment?.state === 'pending' ? 'later' : next?.survey_id ? 'none' : '')
-    setContent(next?.comment?.text ?? '')
+    setMarks(draft.marks)
+    setComment(draft.comment)
+    setContent(draft.content)
+    setReread(undefined)
     setConfirmation(undefined)
     setJustification('')
     setDirty(false)
+    setServer(undefined)
   }
 
-  async function load(params: URLSearchParams, index = 0, preferred?: string) {
-    const result = await request<Queue>(`${path}?${params}`)
+  async function readQueue(params: URLSearchParams, index: number) {
+    let result = await request<Queue>(`${path}?${params}`, { snapshot })
+    if (!result.items.length && result.offset && result.total) {
+      // A última página da fila esvaziou: volta para a anterior.
+      const last = new URLSearchParams(params)
+      index = result.total - 1
+      last.set('offset', String(Math.floor(index / PAGE_SIZE) * PAGE_SIZE))
+      result = await request<Queue>(`${path}?${last}`, { snapshot })
+    }
+    return { result, index }
+  }
+
+  async function load(params: URLSearchParams, start = 0, preferred?: string) {
+    const { result, index } = await readQueue(params, start)
     const selected = result.items.find(row => keyOf(row) === preferred)
       ?? result.items[Math.min(Math.max(index - result.offset, 0), result.items.length - 1)]
-    const next = selected ? await request<Detail>(detailPath(path, selected)) : undefined
+    const next = selected ? await request<Detail>(detailPath(path, selected), { snapshot }) : undefined
     if (alive.current) {
       position.current = result.offset + (selected ? result.items.indexOf(selected) : 0)
       setQueue(result); loadEditor(next)
@@ -188,6 +247,20 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
   const allowLeave = () => !dirty || window.confirm(unsaved)
   const current = queue?.items.findIndex(row => detail && keyOf(row) === keyOf(detail)) ?? -1
   const absolute = current >= 0 ? (queue?.offset ?? 0) + current : position.current
+  // Fora da fila, o sucessor já ocupa a posição do item aberto.
+  const following = detail && current < 0 ? absolute : absolute + 1
+  const merged = server && detail ? reconcile(detail, server, { marks, comment, content }) : undefined
+
+  function keepMine() {
+    if (!server || !merged) return
+    setDetail(server)
+    setMarks(merged.marks)
+    setComment(merged.comment)
+    setContent(merged.content)
+    setDirty(merged.dirty)
+    setServer(undefined)
+    setError('')
+  }
 
   function filters(index: number, values = { batch, file, state, reason }) {
     const query = new URLSearchParams({ state: values.state, offset: String(Math.floor(index / PAGE_SIZE) * PAGE_SIZE) })
@@ -197,11 +270,37 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
     return query
   }
 
+  function refresh() {
+    viewport.preserve()
+    setMessage('')
+    void work(async () => {
+      snapshot.clear()
+      const lots = request<BatchHeader[]>(`/imports?campaign_id=${campaign.id}`).then(value => { if (alive.current) setBatches(value) })
+      if (!detail) { await Promise.all([lots, load(filters(absolute), absolute)]); return }
+      const [{ result }] = await Promise.all([readQueue(filters(absolute), absolute), lots])
+      if (!alive.current) return
+      setQueue(result)
+      const fresh = await request<Detail>(detailPath(path, detail), { snapshot })
+      if (!alive.current) return
+      const index = result.items.findIndex(row => keyOf(row) === keyOf(detail))
+      position.current = index >= 0 ? result.offset + index : absolute
+      if (!dirty && !confirmation) return loadEditor(fresh)
+      // O histórico não depende do rascunho.
+      setDetail({ ...detail, history: fresh.history, attempts: fresh.attempts })
+      setReread(undefined)
+      setServer(fresh.version !== detail.version || JSON.stringify(fresh.versions) !== JSON.stringify(detail.versions)
+        || fresh.comment?.updated_at !== detail.comment?.updated_at ? fresh : undefined)
+    })
+  }
+
   function changeFilters(values: Partial<{ batch: string; file: string; state: State | 'all'; reason: string }>) {
     if (!allowLeave()) return
     const next = { batch, file, state, reason, ...values }
     viewport.reset()
+    snapshot.clear()
     setBatch(next.batch); setFile(next.file); setState(next.state); setReason(next.reason)
+    // A releitura pendente passa a valer para o recorte escolhido.
+    if (reread) setReread({ ...reread, read: () => load(filters(0, next)) })
     void work(() => load(filters(0, next)))
   }
 
@@ -210,12 +309,13 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
     viewport.preserve()
     void work(async () => {
       const row = queue.items[index - queue.offset]
-      if (row) {
-        const next = await request<Detail>(detailPath(path, row))
+      // Com releitura pendente, navegar reconstrói fila e contadores antes de trocar de página.
+      if (row && !reread) {
+        const next = await request<Detail>(detailPath(path, row), { snapshot })
         position.current = index
         loadEditor(next)
       }
-      else await load(filters(index), index)
+      else await load(filters(index), index, row && keyOf(row))
     })
   }
 
@@ -231,8 +331,8 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
       }
       const requestKey = JSON.stringify([keyOf(detail), data])
       if (retry.current?.key !== requestKey) retry.current = { key: requestKey, id: crypto.randomUUID() }
-      const saved = await request<Detail>(detailPath(path, detail), {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      const saved = await request<{ state: State }>(detailPath(path, detail), {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, snapshot,
         body: JSON.stringify({ ...data, request_id: retry.current.id }),
       })
       setDirty(false)
@@ -240,19 +340,40 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
       setMessage(actionLabels[action] + '.')
       const leavesFilter = state !== 'all' && saved.state !== state
       const target = next && !leavesFilter && absolute + 1 < (queue?.total ?? 0) ? absolute + 1 : absolute
-      if (!next && leavesFilter) {
-        await load(filters(absolute), absolute)
-        if (alive.current) { position.current = absolute; loadEditor(saved) }
-      } else {
-        await load(filters(target), target, !next ? keyOf(saved) : undefined)
+      const read = async () => {
+        if (!next && leavesFilter) {
+          const fresh = await request<Detail>(detailPath(path, detail), { snapshot })
+          await load(filters(absolute), absolute)
+          if (alive.current) { position.current = absolute; loadEditor(fresh) }
+        } else {
+          await load(filters(target), target, !next ? keyOf(detail) : undefined)
+        }
+      }
+      setServer(undefined)
+      try { await read() }
+      catch (failure) {
+        if (!alive.current) return
+        setDetail({ ...detail, state: saved.state })
+        setReread({ read, failure: errorMessage(failure) })
       }
     })
   }
 
+  const answerText = (values?: string[]) => !values ? 'sem decisão'
+    : values.map(mark => options.find(([code]) => code === mark)?.[1]).join(', ') || 'Em branco'
+  const commentText = (value: Comment | '', text: string) => value === 'transcribe' ? text : commentLabels[value]
   const selected = Object.values(marks).map(values => options.find(([code]) => values.includes(code))?.[0])
   const valid = selected.filter(Boolean).length
   const favorable = selected.filter(value => value === 'muito_satisfeito' || value === 'satisfeito').length
-  const canEdit = canAddEntries(campaign) && detail?.state !== 'disregarded' && !detail?.busy
+  // Sem a releitura, as versões da tela são anteriores à gravação.
+  const canEdit = canAddEntries(campaign) && detail?.state !== 'disregarded' && !detail?.busy && !reread
+  // Vale a versão mais nova conhecida, ainda que a tela não a tenha adotado.
+  const outdated = !!confirmation && !!detail && confirmation.basis !== basisOf(server ?? detail)
+  const confirm = (action: 'undo' | 'disregard' | 'rescan') => {
+    if (!detail) return
+    setJustification('')
+    setConfirmation({ action, basis: basisOf(detail) })
+  }
   const canSave = canEdit && !busy && selected.length === catalog.length && catalog.length > 0 &&
     !!comment && (comment !== 'transcribe' || !!content.trim())
 
@@ -281,7 +402,15 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
       {Object.entries(recoveryStates).map(([value, label]) =>
         <div key={value}><dt>{label}</dt><dd>{queue?.counts[value as State] ?? 0}</dd></div>)}
     </dl>
-    <p role="status" className="registry-hint queue-feedback">{busy ? 'Atualizando recuperação…' : message}</p>
+    <div className="queue-toolbar">
+      <p role="status" className="registry-hint queue-feedback">{busy ? 'Atualizando recuperação…' : message}</p>
+      <button type="button" className="button button-secondary" disabled={busy} onClick={refresh}>Atualizar fila</button>
+    </div>
+    {reread && <ErrorState message={`A decisão foi salva, mas a tela não pôde ser atualizada. ${reread.failure}`}
+      retry={() => void work(async () => {
+        try { await reread.read() }
+        catch (failure) { if (alive.current) setReread({ ...reread, failure: errorMessage(failure) }) }
+      })} />}
     {error && <ErrorState message={error} retry={() => { if (allowLeave()) void work(() => load(filters(absolute), absolute, detail && keyOf(detail))) }} />}
     <div ref={viewport.workspace} className="queue-workspace">
       {queue && !queue.items.length && !detail && <section className="panel">
@@ -309,6 +438,23 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
           <p>{batchLabel({ number: detail.batch_number, name: detail.batch_name })} · {campaign.name}</p>
           <p><strong>{recoveryStates[detail.state]}</strong></p>
           {detail.reason && <p>{reasonLabel(detail.reason)}</p>}
+          {server && merged && <div className="notice notice-demo" role="alert">
+            <p>Esta página mudou no servidor · {recoveryStates[server.state]}. Suas respostas foram mantidas.</p>
+            <p>Ao manter as suas, os campos que você não editou passam a mostrar os valores atuais.</p>
+            {(merged.conflicts.length > 0 || merged.commentConflict) && <>
+              <p>Você e outro operador alteraram:</p>
+              <ul>
+                {merged.conflicts.map(code => <li key={code}>{`${indicatorLabel(code)} · sua resposta: ${answerText(marks[code])} · atual: ${answerText(merged.after.marks[code])}`}</li>)}
+                {merged.commentConflict && <li>{`Comentário · sua resposta: ${commentText(comment, content)} · atual: ${commentText(merged.after.comment, merged.after.content)}`}</li>}
+              </ul>
+            </>}
+            <div className="form-actions">
+              <button type="button" className="button button-secondary" disabled={busy}
+                onClick={keepMine}>Manter minhas respostas</button>
+              <button type="button" className="button button-secondary" disabled={busy}
+                onClick={() => loadEditor(server)}>Usar a versão atual</button>
+            </div>
+          </div>}
           {detail.algorithm_version && <p className="muted">OMR · {detail.algorithm_version}</p>}
           <PdfPageViewer view={view} key={detail.batch_id} document={detail.document_id} page={detail.page} transcription />
           <h3>Respostas da página</h3>
@@ -359,27 +505,33 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
               <button className="button button-primary" disabled={!canSave} onClick={() => save('save', true)}>Salvar e próximo</button>
               <button className="button button-secondary" disabled={!canSave} onClick={() => save('save')}>Salvar recuperação</button>
             </>}
-            <button className="button button-secondary" disabled={busy || absolute === 0} onClick={() => select(absolute - 1)}>Anterior</button>
-            <button className="button button-secondary" disabled={busy || absolute + 1 >= (queue?.total ?? 0)}
-              onClick={() => select(absolute + 1)}>Pular</button>
+            <button className="button button-secondary" disabled={busy || absolute === 0} onClick={() => select(Math.min(absolute, queue?.total ?? 0) - 1)}>Anterior</button>
+            <button className="button button-secondary" disabled={busy || following >= (queue?.total ?? 0)}
+              onClick={() => select(following)}>Pular</button>
             {canEdit && (detail.state === 'recovered'
-              ? <button className="button button-secondary button-danger-outline" disabled={busy}
-                onClick={() => setConfirmation('undo')}>Desfazer recuperação</button>
+              ? <button className="button button-secondary button-danger-outline" disabled={busy || !!server}
+                onClick={() => confirm('undo')}>Desfazer recuperação</button>
               : <>
                 <button className="button button-secondary" disabled={busy} onClick={() => save('pending', true)}>Manter pendente</button>
-                <button className="button button-secondary" disabled={busy} onClick={() => setConfirmation('rescan')}>Necessita nova digitalização</button>
-                <button className="button button-secondary button-danger-outline" disabled={busy}
-                  onClick={() => setConfirmation('disregard')}>Desconsiderar página</button>
+                <button className="button button-secondary" disabled={busy || !!server} onClick={() => confirm('rescan')}>Necessita nova digitalização</button>
+                <button className="button button-secondary button-danger-outline" disabled={busy || !!server}
+                  onClick={() => confirm('disregard')}>Desconsiderar página</button>
               </>)}
           </div>
-          {confirmation && <div className="notice notice-demo">
-            <p>{confirmation === 'rescan' ? 'A página será encaminhada para nova digitalização.' : confirmation === 'undo'
+          {confirmation && outdated && <div className="notice notice-demo" role="alert">
+            <p>A página mudou depois que a confirmação foi aberta. Nada foi enviado. Confira a versão atual e refaça a confirmação.</p>
+            <div className="form-actions">
+              <button type="button" className="button button-secondary" onClick={() => setConfirmation(undefined)}>Entendi</button>
+            </div>
+          </div>}
+          {confirmation && !outdated && <div className="notice notice-demo">
+            <p>{confirmation.action === 'rescan' ? 'A página será encaminhada para nova digitalização.' : confirmation.action === 'undo'
               ? 'O formulário, os votos e o comentário sairão dos resultados. A página voltará à fila com o mesmo PDF e histórico.'
               : 'A página ficará fora dos resultados. A finalização do lote poderá exigir justificativa.'}</p>
             <label>Justificativa<input value={justification} maxLength={500} onChange={event => setJustification(event.target.value)} /></label>
             <div className="form-actions">
               <button className="button button-secondary" disabled={busy || !justification.trim()}
-                onClick={() => save(confirmation)}>Confirmar decisão</button>
+                onClick={() => save(confirmation.action)}>Confirmar decisão</button>
               <button className="button button-secondary" onClick={() => setConfirmation(undefined)}>Cancelar</button>
             </div>
           </div>}

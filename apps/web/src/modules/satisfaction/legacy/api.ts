@@ -72,12 +72,14 @@ export const batchStatus: Record<string, string> = {
 }
 
 import { dispatch } from './bridge'
+import type { QueueSnapshot } from './snapshot'
 export { uploadImport } from './ingress'
 export type CommentImages = 'none' | 'crop' | 'page'
 export async function downloadCampaignReport(): Promise<never> {
   throw new Error('Exportação HTML indisponível na Gaúcha Gestão.')
 }
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export type QueueRequest = RequestInit & { snapshot?: QueueSnapshot }
+export async function request<T>(path: string, init?: QueueRequest): Promise<T> {
   const result = await dispatch(path, init)
   if (init?.method && init.method !== 'GET') window.dispatchEvent(new Event(notificationsChanged))
   return result as T

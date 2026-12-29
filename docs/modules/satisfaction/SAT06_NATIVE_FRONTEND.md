@@ -4,6 +4,28 @@
 
 Consulte o [fechamento de 21/12/2026](VALIDATION.md#fechamento-da-sat-06) e os [adiamentos](SAT06_PARIDADE.md#escopo-homologado). Os checkpoints abaixo preservam o estado de cada rodada. Desde R02, Platform Administrator tem autoridade operacional global conforme ADR-005. A R05 mantém a edição de pesquisa e retira a edição de unidade.
 
+## Interface operacional e rotas
+
+A interface de referência é o percurso com hash, implementado em [`legacy/`](../../../apps/web/src/modules/satisfaction/legacy/App.tsx). É a que o menu abre e a que o mantenedor homologou. A interface nativa em `/satisfaction/…` veio primeiro (15/12/2026), foi reprovada em 17/12 e permaneceu [por compatibilidade e reconciliação](#sat-06-r03-após-a-reprovação-de-06c640f).
+
+| Jornada | Operacional (`/satisfaction#…`) | Componente em `legacy/` | Alternativa (`/satisfaction/…`) | Necessidade própria da alternativa |
+| --- | --- | --- | --- | --- |
+| Unidades e histórico | `unidades`, `unidades/<id>/pesquisas` | `Registry`, `Campaigns` | `units/…`, `researches`, `?results=1` | Nenhuma identificada |
+| Visão geral | `pesquisas/<id>/visao-geral` | `Dashboard` | `researches/<id>`, `overview`, `comments` | Nenhuma identificada |
+| Importação | `…/importar` | `Imports` | `researches/<id>/digitization` | Recibo, reconciliação e trabalhos individuais |
+| Recuperação | `…/recuperacao` | `PageRecovery` | `…/recovery` | Nenhuma identificada |
+| Cadastro manual | `…/cadastro-manual` | `ManualSurvey` | `…/manual` | Nenhuma identificada |
+| Votos | `…/revisao` | `Review` | `…/review` | Conferência em lote por `?mode=pages` |
+| Comentários | `…/comentarios` | `Comments` | `…/comments` | Nenhuma identificada |
+| Relatórios | `…/relatorios` | `CampaignReports` | `…/reports` | Nenhuma identificada |
+| Conferência por página | `…/conferencia` | `PageAudit` | `…/audit` | Nenhuma identificada |
+| Ficha individual | Não há | Não há | `researches/<id>/forms/<id>` | Histórico e evidências da ficha |
+
+- A PR de interface identifica a rota e o componente efetivamente usados.
+- A homologação começa em `/satisfaction` e segue por cliques. A URL das abas contém `#`.
+- Os testes das jornadas operacionais montam os componentes de `legacy/`.
+- A rota alternativa só é usada quando a tabela ou a tarefa identifica a necessidade. A [consolidação](ROADMAP.md#consolidação-das-interfaces) ainda não começou.
+
 ## Recorte inicial de 15/12/2026
 
 A [PR #150](https://github.com/bernardowillian/Gaucha-Gestao/pull/150) integrou a SAT-05B em `b802f9a6f4dd3b41029b9337740441668efc19ba`. O [aceite do mantenedor](https://github.com/bernardowillian/Gaucha-Gestao/pull/150#issuecomment-7743113605) registra a homologação sintética do SHA `8da43284f9c1d397883ec3f5b93eeb1aed99030c`. A [Fundação](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/49598056661) e a [Infraestrutura](https://github.com/bernardowillian/Gaucha-Gestao/actions/runs/49598056766) passaram no SHA da main, 7/7 e 3/3. Os logs confirmam SAT-02, SAT-04, SAT-05B e SAT-05B-R01, Chromium, Firefox, auditoria npm e auditoria dos locks Python.
@@ -273,3 +295,16 @@ A R06-A foi aceita pelo mantenedor em 21/12/2026. Há relato de demora ao carreg
 Em **Importar PDFs**, selecione o lote. Use **Excluir PDF** junto ao arquivo ou **Excluir lote** no cabeçalho. Confira a unidade, a pesquisa, o lote, as páginas de referência e os registros afetados. Digite `excluir pdf` ou `excluir lote`, marque a ciência e confirme. Aguarde o recibo antes de sair. A operação é definitiva.
 
 Se o processamento estiver ativo, aguarde e consulte novamente. Se a conexão cair, volte à mesma ação no mesmo alvo e selecione **Retomar exclusão**. Mesmo com zero arquivos no catálogo, a reconciliação excepcional pode ser necessária. O operador usa o UUID da pesquisa conforme o [procedimento de custódia](SAT05B_IMPLEMENTATION.md#sat-06-r07). A pesquisa permanece congelada até a conclusão.
+
+## Filas operacionais após salvar · 29/12/2026
+
+Vale para Revisão de votos, Comentários e Recuperação de páginas da [interface operacional](#interface-operacional-e-rotas).
+
+- O adaptador guarda as leituras da fila [enquanto a tela está aberta](../../../apps/web/src/modules/satisfaction/legacy/snapshot.ts). Após salvar, relê somente a ficha ou a página afetada. Filtrar descarta o que foi guardado.
+- Uma releitura de versão menor que a guardada é descartada.
+- **Atualizar fila** descarta o que foi guardado, relê a fila, as opções de lote e o histórico aberto, e traz o trabalho de outros operadores. O item aberto e o que ainda não foi salvo permanecem, mesmo que o item já não caiba no filtro. O salvamento continua baseado na versão sobre a qual a edição foi feita e é recusado se ela mudou.
+- Se o item aberto mudou no servidor, a tela avisa e o operador escolhe entre manter a própria edição ou usar a versão atual. Em Comentários e Votos a escolha vale para o item inteiro. Na Recuperação vale o que foi editado: os demais campos recebem os valores atuais, e um campo alterado pelos dois é listado com os dois valores antes da escolha.
+- Na Recuperação, a confirmação de desfazer, desconsiderar ou pedir nova digitalização vale só para a versão em que foi aberta. Se a página mudar, a confirmação e a justificativa não são aproveitadas: o operador confere a versão atual e refaz a decisão.
+- Até atualizar ou filtrar, decisões de outros operadores em outros itens não aparecem, inclusive o fim do processamento de uma releitura solicitada.
+- A confirmação da gravação é separada da releitura. Se a releitura falhar, a decisão continua salva e a tela oferece **Tentar novamente**, que só lê. Na Recuperação, a página não aceita nova decisão até ser relida, e navegar ou filtrar nesse estado relê também a fila e os contadores antes de dar a atualização por concluída. Se a própria gravação ficar sem resposta, repetir sem alterar as respostas usa o mesmo identificador, e o banco não duplica a decisão.
+- A carga inicial e a atualização manual continuam lendo a fila inteira. Depois de salvar, a quantidade de consultas remotas não cresce com o total de fichas, mas o navegador ainda percorre a fila guardada para montar posições, filtros e contadores.

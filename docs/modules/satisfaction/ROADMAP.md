@@ -1,6 +1,6 @@
 # Pesquisa de Satisfação — Roadmap central
 
-**Revisão em 27/12/2026 · SAT-M01 encerrada com a integração da #171 · PROD NO-GO**
+**Revisão em 29/12/2026 · C30 instalada em uso; desempenho das filas em tratamento · PROD NO-GO**
 
 Este é o índice central de planejamento e acompanhamento do módulo Pesquisa de Satisfação. Os contratos, matrizes e registros de evidência continuam sendo as fontes detalhadas; este documento consolida estado, dependências, aceites e pendências sem substituí-los. O planejamento institucional aprovado permanece o do [contrato](CONTRACT.md#planejamento-aprovado) e o das [decisões D-SAT-01 a D-SAT-07](../../planning/DECISION_REGISTER.md#pesquisa-de-satisfação--decisões-da-sat-01).
 
@@ -204,7 +204,16 @@ Os registros acima são históricos. Prevalecem o aceite integral e os [adiament
 
 ### Próximas ações
 
-1. Disponibilização na C30, priorizada em 27/12/2026: [instalação persistente](../../operations/C30_INSTALLATION.md) preparada no repositório pela PR #172, com [aceites de 27/12](../../planning/DECISION_REGISTER.md#c30--aceites-para-integrar-a-pr-172--27122026), sem intervenção na C30 e aguardando GO da janela. Um consumidor compartilhado processa PDFs de todas as unidades, em sequência. O cadastro manual já está disponível na versão atual, sem depender do worker, e chega à C30 com essa instalação. Backup e restauração viraram frente própria, com [risco temporário aceito](../../planning/DECISION_REGISTER.md#c30--contagem-das-pesquisas-sem-backup-operacional--27122026) para a contagem; a janela segue o [checklist final](../../operations/C30_INSTALLATION.md#checklist-final-da-janela). A SAT-10 permanece condicionada aos gates aplicáveis; SAT-08 e SAT-11 seguem adiadas. Nada começa sem autorização.
+1. C30: a [instalação persistente](../../operations/C30_INSTALLATION.md) (PR #172, [aceites de 27/12](../../planning/DECISION_REGISTER.md#c30--aceites-para-integrar-a-pr-172--27122026)) está em uso. Após a primeira adoção da atualização incremental (PR #173), a release adotada e a referência `current` são `54056e9` e o frontend publicado segue em `ebcc005`, conforme informado pelo mantenedor em 29/12/2026. A adoção preserva serviços e imagens; a atualização efetiva deles ainda não foi exercitada, e o backup restaurável está pendente. Um consumidor compartilhado processa PDFs de todas as unidades, em sequência. Backup e restauração viraram frente própria, com [risco temporário aceito](../../planning/DECISION_REGISTER.md#c30--contagem-das-pesquisas-sem-backup-operacional--27122026) para a contagem. A SAT-10 permanece condicionada aos gates aplicáveis; SAT-08 e SAT-11 seguem adiadas. Nada começa sem autorização.
+
+**Desempenho das filas (29/12/2026).** O mantenedor observou lentidão na C30. A correção dos salvamentos na interface operacional está [em homologação](VALIDATION.md#filas-operacionais--salvamentos--29122026). A primeira tentativa (PR #174) atingiu apenas a interface alternativa. Seguem pendentes, cada uma com autorização própria:
+
+- carga inicial e atualização manual das filas, que ainda leem uma ficha por vez: exigem projeção agregada ou mudança de permissão no banco, com migration e revisão de segurança;
+- hipótese do diagnóstico, ainda não verificada: a permissão de leitura é reavaliada para todas as pesquisas em cada consulta.
+
+### Consolidação das interfaces
+
+Não iniciada. Ordem proposta, cada etapa com autorização e aceite visual próprios: redirecionar as rotas que apenas duplicam a [interface operacional](SAT06_NATIVE_FRONTEND.md#interface-operacional-e-rotas); levar para ela o recibo de envio, os trabalhos individuais e a ficha individual; redirecionar o restante e remover o código sem uso junto com seus testes.
 
 ### Bloqueios e decisões pendentes
 

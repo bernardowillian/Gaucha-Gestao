@@ -691,6 +691,8 @@ dialog:modal { max-inline-size: calc(100cqw - 2em - 6px); }
 
 .queue-workspace, .queue-workspace .comment-list { overflow-anchor: none; }
 .queue-feedback { min-height: 1.5em; }
+.queue-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.queue-toolbar > .queue-feedback { margin: 0; }
 .queue-feedback > [role="alert"] { color: var(--danger, #922); }
 .review-filters > .registry-hint { grid-column: 1 / -1; }
 .comment-editor-slot { min-height: 420px; min-width: 0; }
