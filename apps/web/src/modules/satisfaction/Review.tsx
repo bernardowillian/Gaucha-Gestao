@@ -298,7 +298,13 @@ function VersionHistory({ load }: { load: (cursor: number, signal: AbortSignal) 
   </>}</Result>;
 }
 
-export function FormReview({ form, research, reloaded, advance, focus }: { advance?: () => void; focus?: string; form: FormDetail; research: Research; reloaded: () => void }) {
+/** Fila de trabalho: aplica a decisão confirmada sem recarregar os demais itens. */
+export type FormQueue = {
+  saved: (change: (form: FormDetail) => FormDetail, next: boolean) => void;
+  read: (form: FormDetail) => void;
+};
+
+export function FormReview({ form, research, reloaded, queue, focus }: { queue?: FormQueue; focus?: string; form: FormDetail; research: Research; reloaded?: () => void }) {
   const { can } = useAuth();
   const voteLabel = useVoteName();
   const navigate = useNavigate();
@@ -307,6 +313,7 @@ export function FormReview({ form, research, reloaded, advance, focus }: { advan
   const [notice, setNotice] = useState("");
   const expected = useRef(focus === "comment" ? form.comment_version : form.answers.find(a => a.indicator === focus)?.version ?? 0);
   const after = useOperation();
+  const confirmed = useRef((current: FormDetail) => current);
   const scope = { unit_id: research.unit_id };
   const root = researchPath(research.id);
   const answer = form.answers.find(row => row.indicator === editing);
@@ -319,9 +326,10 @@ export function FormReview({ form, research, reloaded, advance, focus }: { advan
   }
 
   function saved(next: boolean) {
+    // Ao avançar, o editor não é fechado antes da troca: o painel da folha inteira não chega a montar.
+    if (queue) { if (!next) setEditing(undefined); queue.saved(confirmed.current, next); return; }
     setEditing(undefined);
-    if (advance) { if (next) advance(); reloaded(); return; }
-    if (!next) { reloaded(); return; }
+    if (!next) { reloaded?.(); return; }
     void after.run(async () => {
       try {
         const batch = params.get("batch") ?? "";
@@ -330,13 +338,14 @@ export function FormReview({ form, research, reloaded, advance, focus }: { advan
           p_batch: isUuid(batch) ? batch : null, p_origin: origin === "manual" || origin === "imported" ? origin : null });
         if (rows[0]) { navigate(`${root}/forms/${rows[0].id}?${params}`); return; }
         setNotice("Registro salvo. Você chegou ao último formulário do recorte.");
-      } finally { reloaded(); }
+      } finally { reloaded?.(); }
     });
   }
 
   async function reloadVersion() {
     const latest = await rpc("sat04_form", { p_form: form.id });
     if (!latest?.published) throw new SatisfactionError("Formulário indisponível para revisão.", "access");
+    queue?.read(latest);
     const current = latest.answers.find(row => row.indicator === editing);
     expected.current = editing === "comment" ? latest.comment_version : current?.version ?? expected.current;
     return editing === "comment" ? `Comentário vigente · ${stateLabel(latest.comment_state)}${latest.body ? ` · ${latest.body}` : ""}.`
@@ -349,10 +358,13 @@ export function FormReview({ form, research, reloaded, advance, focus }: { advan
 
   return <div className="sat-stack">
     {answer && editable(answer) && <DecisionEditor key={answer.indicator} inline={!!focus} title={indicatorLabel(answer.indicator)} close={() => setEditing(undefined)}
-      saved={saved} revalidate={reloadVersion} save={draft => {
+      saved={saved} revalidate={reloadVersion} save={async draft => {
         const change = vote(String(draft.get("vote")));
-        return rpc("sat04_review_answer", { p_form: form.id, p_indicator: answer.indicator,
+        const indicator = answer.indicator;
+        const version = await rpc("sat04_review_answer", { p_form: form.id, p_indicator: indicator,
           p_version: expected.current, p_state: change.state, p_option: change.option, p_justification: draft.get("reason") || null });
+        confirmed.current = current => ({ ...current, answers: current.answers.map(row => row.indicator === indicator
+          ? { ...row, state: change.state as Answer["state"], final_option: change.option, version } : row) });
       }}>
       {form.document_id && form.page_number && <PageFiles research={research.id} document={form.document_id} page={form.page_number} focus={answer.indicator}/>}
       {form.answer_readings.filter(r => r.indicator === answer.indicator).slice(-1).map(r =>
@@ -362,10 +374,12 @@ export function FormReview({ form, research, reloaded, advance, focus }: { advan
       <label>Justificativa<textarea name="reason" maxLength={500}/></label>
     </DecisionEditor>}
     {editing === "comment" && canComment && <DecisionEditor inline={!!focus} title="Revisar comentário" close={() => setEditing(undefined)}
-      saved={saved} revalidate={reloadVersion} save={draft => rpc("sat04_review_comment", {
-        p_form: form.id, p_version: expected.current, p_state: draft.get("state"),
-        p_text: draft.get("state") === "transcribed" ? draft.get("comment") : null,
-      })}>
+      saved={saved} revalidate={reloadVersion} save={async draft => {
+        const state = String(draft.get("state"));
+        const text = state === "transcribed" ? String(draft.get("comment")) : null;
+        const version = await rpc("sat04_review_comment", { p_form: form.id, p_version: expected.current, p_state: state, p_text: text });
+        confirmed.current = current => ({ ...current, comment_state: state, body: text?.trim() || null, comment_version: version });
+      }}>
       {form.document_id && form.page_number && <PageFiles research={research.id} document={form.document_id} page={form.page_number} focus="comment"/>}
       <label>Decisão<select name="state" defaultValue="transcribed">
         <option value="transcribed">Transcrever</option>
@@ -421,8 +435,10 @@ const pageActions = {
   reference: "Classificar como referência", disregard: "Desconsiderar página", restore: "Restaurar página",
 };
 
-export function PageReview({ research, page, enabled, reloaded, advance }: { advance?: () => void;
-  research: Research; page: Page; enabled: boolean; reloaded: () => void;
+export type PageQueue = { saved: (next: boolean) => void; read: (page: Page) => void };
+
+export function PageReview({ research, page, enabled, reloaded, queue }: { queue?: PageQueue;
+  research: Research; page: Page; enabled: boolean; reloaded?: () => void;
 }) {
   const { can } = useAuth();
   const voteLabel = useVoteName();
@@ -434,6 +450,13 @@ export function PageReview({ research, page, enabled, reloaded, advance }: { adv
   const after = useOperation();
   const form = useData(page.form_id ?? "", signal => page.form_id ? rpc("sat04_form", { p_form: page.form_id }, signal) : Promise.resolve(null));
   const versions = useRef<Record<string, number> | null>(null);
+  const seen = useRef(page);
+  useEffect(() => {
+    // Uma recuperação altera votos sem trocar o formulário consultado; um formulário novo já é lido pela chave.
+    const previous = seen.current;
+    seen.current = page;
+    if (previous.form_id === page.form_id && previous.recovery_version !== page.recovery_version) form.reload();
+  });
   const allowed = !research.closed_at && enabled && can("satisfaction.page.recover", { unit_id: research.unit_id });
   const recoverable = !page.disposition && (page.status !== "recognized" || page.recovery_state === "recovered");
   const root = researchPath(research.id);
@@ -453,21 +476,22 @@ export function PageReview({ research, page, enabled, reloaded, advance }: { adv
     const latest = updated.form_id ? await rpc("sat04_form", { p_form: updated.form_id }) : null;
     versions.current = latest ? Object.fromEntries(latest.answers.map(row => [row.indicator, row.version])) : null;
     setCurrent(updated);
+    queue?.read(updated);
     return `Página na versão ${updated.recovery_version} · ${stateLabel(updated.disposition ?? updated.recovery_state ?? updated.status)}.
       ${latest?.answers.map(row => `${indicatorLabel(row.indicator)} · ${row.final_option ? voteLabel(row.final_option) : stateLabel(row.state)}`).join(" / ") ?? ""}`;
   }
 
   function saved(next: boolean) {
     setAction(undefined);
-    if (advance) { if (next) advance(); reloaded(); return; }
-    if (!next) { reloaded(); return; }
+    if (queue) { queue.saved(next); return; }
+    if (!next) { reloaded?.(); return; }
     void after.run(async () => {
       try {
         const [following] = await rpc("sat06_pages", { p_research: research.id, p_batch: page.batch_id,
           p_after_document: page.document_id, p_after_page: page.page_number });
         if (following) navigate(links(research.id, following));
         else navigate(`${root}/review?batch=${page.batch_id}&mode=pages`);
-      } finally { reloaded(); }
+      } finally { reloaded?.(); }
     });
   }
 

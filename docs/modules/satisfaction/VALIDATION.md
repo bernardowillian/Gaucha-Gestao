@@ -865,3 +865,26 @@ Realizada pelo mantenedor no localhost, sobre o mesmo SHA, somente com dados sin
 
 As pesquisas H-M01 e H-M02 do roteiro, inclusive as vazias criadas na unidade sem consumidor, permanecem no DEV pessoal. Sem prova de campo, medição na C30 ou revisão independente. **PROD NO-GO.**
 
+## Desempenho das filas · releitura pontual (29/12/2026)
+
+**Diagnóstico no DEV pessoal**, na `main` `54056e9`, com 25 pesquisas e dados sintéticos em transação desfeita: `sat04_form` levou de 148 a 195 ms, quase todo na avaliação de permissão, e cresceu em linha reta com o total de pesquisas (186 ms com 25; 915 ms com 125). Essa causa não é tratada aqui.
+
+**Requisições por salvamento**, contadas nos [testes](../../../tests/satisfaction-queue-refresh.test.tsx) (os de contagem falham na `main` anterior):
+
+| Jornada | Antes | Depois |
+| --- | --- | --- |
+| Votos ou comentários, página de 100 formulários | 106 | 4: salvamento, 1 formulário, evidência e custódia |
+| Recuperação, 500 páginas, sem contar os lotes | 15, com 11 leituras de páginas | 5: salvamento, 1 página, evidência, custódia e histórico |
+
+**Navegador**, com componentes reais, API simulada em memória e tempos de serviço fixos próximos aos medidos no banco, sem contenção, sem RLS e sem imagens. Uma amostra por caso; não é medição ponta a ponta. Ida e volta de 100 ms acrescentada quando indicado.
+
+| Caso | Antes | Depois |
+| --- | --- | --- |
+| Votos, contador atualizado, sem atraso de rede | 4.571 ms | 300 ms |
+| Votos, contador atualizado, 100 ms | 7.053 ms | 395 ms |
+| Votos, próximo item disponível, 100 ms | 418 ms | 395 ms |
+| Recuperação, contador atualizado, 100 ms | 5.404 ms | 829 ms |
+| Votos, carga inicial, 100 ms | 6.587 ms | 6.618 ms |
+| Recuperação, carga inicial, 100 ms | 5.054 ms | 5.068 ms |
+
+A carga inicial **não melhora** nesta intervenção e continua acima da meta de 2 s. Sem medição na C30. Homologação humana pendente. **PROD NO-GO.**

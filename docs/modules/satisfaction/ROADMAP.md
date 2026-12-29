@@ -1,6 +1,6 @@
 # Pesquisa de Satisfação — Roadmap central
 
-**Revisão em 27/12/2026 · SAT-M01 encerrada com a integração da #171 · PROD NO-GO**
+**Revisão em 29/12/2026 · C30 instalada em uso; desempenho das filas em tratamento · PROD NO-GO**
 
 Este é o índice central de planejamento e acompanhamento do módulo Pesquisa de Satisfação. Os contratos, matrizes e registros de evidência continuam sendo as fontes detalhadas; este documento consolida estado, dependências, aceites e pendências sem substituí-los. O planejamento institucional aprovado permanece o do [contrato](CONTRACT.md#planejamento-aprovado) e o das [decisões D-SAT-01 a D-SAT-07](../../planning/DECISION_REGISTER.md#pesquisa-de-satisfação--decisões-da-sat-01).
 
@@ -204,7 +204,13 @@ Os registros acima são históricos. Prevalecem o aceite integral e os [adiament
 
 ### Próximas ações
 
-1. Disponibilização na C30, priorizada em 27/12/2026: [instalação persistente](../../operations/C30_INSTALLATION.md) preparada no repositório pela PR #172, com [aceites de 27/12](../../planning/DECISION_REGISTER.md#c30--aceites-para-integrar-a-pr-172--27122026), sem intervenção na C30 e aguardando GO da janela. Um consumidor compartilhado processa PDFs de todas as unidades, em sequência. O cadastro manual já está disponível na versão atual, sem depender do worker, e chega à C30 com essa instalação. Backup e restauração viraram frente própria, com [risco temporário aceito](../../planning/DECISION_REGISTER.md#c30--contagem-das-pesquisas-sem-backup-operacional--27122026) para a contagem; a janela segue o [checklist final](../../operations/C30_INSTALLATION.md#checklist-final-da-janela). A SAT-10 permanece condicionada aos gates aplicáveis; SAT-08 e SAT-11 seguem adiadas. Nada começa sem autorização.
+1. C30: a [instalação persistente](../../operations/C30_INSTALLATION.md) (PR #172, [aceites de 27/12](../../planning/DECISION_REGISTER.md#c30--aceites-para-integrar-a-pr-172--27122026)) está em uso, com o frontend em `ebcc005` e, após a primeira adoção da atualização incremental (PR #173), o backend em `54056e9`, conforme informado pelo mantenedor em 29/12/2026. Um consumidor compartilhado processa PDFs de todas as unidades, em sequência. O cadastro manual já está disponível na versão atual, sem depender do worker, e chega à C30 com essa instalação. Backup e restauração viraram frente própria, com [risco temporário aceito](../../planning/DECISION_REGISTER.md#c30--contagem-das-pesquisas-sem-backup-operacional--27122026) para a contagem. A SAT-10 permanece condicionada aos gates aplicáveis; SAT-08 e SAT-11 seguem adiadas. Nada começa sem autorização.
+
+**Desempenho das filas (29/12/2026).** O diagnóstico no DEV pessoal, a partir de lentidão observada pelo mantenedor na C30 por HTTPS, apontou duas causas: a permissão reavaliada para todas as pesquisas em cada consulta e a recarga integral das filas após cada salvamento. A primeira intervenção (P0-A, só frontend) está [em homologação](VALIDATION.md#desempenho-das-filas--releitura-pontual-29122026) e trata a recarga. Seguem pendentes, cada uma com autorização própria:
+
+- P0-B: avaliar a permissão de leitura uma vez por consulta, com migration e revisão de segurança;
+- P1: resumo da fila em uma única consulta, com migration, e exibição progressiva das páginas na Recuperação;
+- **pendência obrigatória da próxima intervenção nas filas:** os filtros de Revisão de votos e Comentários valem só para a página atual de até 100 formulários, ordenada por identificador interno. A tela pode informar “Nenhuma ocorrência” havendo pendências em outra página. A P1 não se encerra sem resolver isso.
 
 ### Bloqueios e decisões pendentes
 

@@ -273,3 +273,13 @@ A R06-A foi aceita pelo mantenedor em 21/12/2026. Há relato de demora ao carreg
 Em **Importar PDFs**, selecione o lote. Use **Excluir PDF** junto ao arquivo ou **Excluir lote** no cabeçalho. Confira a unidade, a pesquisa, o lote, as páginas de referência e os registros afetados. Digite `excluir pdf` ou `excluir lote`, marque a ciência e confirme. Aguarde o recibo antes de sair. A operação é definitiva.
 
 Se o processamento estiver ativo, aguarde e consulte novamente. Se a conexão cair, volte à mesma ação no mesmo alvo e selecione **Retomar exclusão**. Mesmo com zero arquivos no catálogo, a reconciliação excepcional pode ser necessária. O operador usa o UUID da pesquisa conforme o [procedimento de custódia](SAT05B_IMPLEMENTATION.md#sat-06-r07). A pesquisa permanece congelada até a conclusão.
+
+## Atualização das filas após salvar · 29/12/2026
+
+Vale para [Revisão de votos, Comentários, Recuperação de páginas e Conferência por página](../../../apps/web/src/modules/satisfaction/Queues.tsx).
+
+- O salvamento confirmado não recarrega a fila. Nos votos e comentários, a decisão é aplicada ao item com a versão devolvida pela RPC e o formulário é relido sozinho. Na recuperação, somente a página decidida é relida, além dos lotes.
+- As versões só crescem: uma leitura com versão menor que a exibida é descartada.
+- **Atualizar fila** traz o trabalho de outros operadores. O item aberto e o rascunho permanecem; se a versão mudou, o salvamento é recusado como conflito.
+- Enquanto a fila não é atualizada, decisões de outros operadores em outros itens não aparecem. O controle de versão continua impedindo a sobrescrita.
+- Se a releitura falhar, a decisão continua salva e a tela informa que o item não foi atualizado.

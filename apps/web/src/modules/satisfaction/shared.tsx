@@ -7,13 +7,16 @@ import { formatTimestamp } from "./format";
 import { indicatorLabel, stateLabel } from "./model";
 import { useVoteName } from "./votes";
 
-type LoadResult<T> = { key: string; data?: T; error?: unknown };
-export function useData<T>(key: string, load: (signal: AbortSignal) => Promise<T>, poll = 0) {
+type LoadResult<T> = { key: string; revision: number; data?: T; error?: unknown };
+// `merge` impede que uma recarga iniciada antes de um salvamento desfaça o que já foi confirmado.
+export function useData<T>(key: string, load: (signal: AbortSignal) => Promise<T>, poll = 0, merge?: (previous: T, next: T) => T) {
   const { refresh } = useAuth();
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<LoadResult<T>>();
   const latest = useRef(load);
   latest.current = load;
+  const merged = useRef(merge);
+  merged.current = merge;
   const current = key;
   useEffect(() => {
     const controller = new AbortController();
@@ -21,13 +24,15 @@ export function useData<T>(key: string, load: (signal: AbortSignal) => Promise<T
     async function run() {
       try {
         const data = await latest.current(controller.signal);
-        if (!controller.signal.aborted) setResult({ key: current, data });
+        if (!controller.signal.aborted) setResult(previous => ({ key: current, revision,
+          data: merged.current && previous?.key === current && previous.data !== undefined ? merged.current(previous.data, data) : data,
+        }));
       } catch (error) {
         if (controller.signal.aborted) return;
         if (error instanceof SatisfactionError && (error.kind === "session" || error.kind === "access")) refresh();
         const recoverable = error instanceof SatisfactionError && error.kind === "network";
         setResult(previous => ({
-          key: current, error, data: recoverable && previous?.key === current ? previous.data : undefined,
+          key: current, revision, error, data: recoverable && previous?.key === current ? previous.data : undefined,
         }));
       }
       if (poll && !controller.signal.aborted) timer = window.setTimeout(checkVisible, poll);
@@ -47,6 +52,9 @@ export function useData<T>(key: string, load: (signal: AbortSignal) => Promise<T
   return {
     data: matched?.data, error: matched?.error, loading: !matched,
     reload: () => setRevision(n => n + 1),
+    refreshing: !!matched && matched.revision !== revision,
+    update: (change: (data: T) => T) => setResult(previous => previous?.key === current && previous.data !== undefined
+      ? { ...previous, data: change(previous.data) } : previous),
   };
 }
 
