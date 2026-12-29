@@ -912,3 +912,17 @@ A revisão do Codex sobre `4633adff94cd6de6bb6f53570f4f06b433dbd761` manteve **N
 Os oito casos novos de defeito falham sem a correção; o controle da confirmação sem mudança passa antes e depois. Uma asserção antiga, que nunca encontraria o botão, foi corrigida.
 
 No DEV, com duas abas, a confirmação de desconsiderar foi invalidada após **Manter pendente** na outra aba; nada foi descartado. Um salvamento por jornada, repetido três vezes em votos: comentários 0,57 s, votos 0,74–1,02 s e recuperação 0,32–0,34 s, com 4 a 5 requisições à API até liberar (contagem só de `/rest/v1/`). Sem campanha completa: o caminho de salvamento não mudou. Homologação humana: **NÃO EXECUTADA**. **PROD NO-GO.**
+
+### Aceite da PR #175 · 29/12/2026
+
+Este registro prevalece sobre os "NÃO EXECUTADA" das subseções anteriores, escritas antes da homologação. O mantenedor concluiu e aprovou a homologação humana do SHA `e5861ca259e417d23251989a968450e3a87b9086`, nas três jornadas operacionais e na concorrência entre duas abas, e autorizou o merge. A revisão técnica independente do Codex foi aprovada, conforme informado pelo mantenedor. Aceite verbal [registrado na PR #175](https://github.com/bernardowillian/Gaucha-Gestao/pull/175), sem review formal `APPROVED` e sem segunda revisão humana. **PROD NO-GO.**
+
+## R01 · Preenchimento indevido após desfazer recuperação · 29/12/2026
+
+- **Defeito:** após desfazer a primeira recuperação, a [recuperação operacional](SAT06_NATIVE_FRONTEND.md#interface-operacional-e-rotas) abria os indicadores como **Em branco** e o comentário como **Não existe comentário**, com o salvamento já habilitado.
+- **Causa:** o adaptador da tela convertia toda resposta sem alternativa em marca vazia, que significa Em branco. O desfazimento grava corretamente as respostas como excluídas. A situação do comentário era presumida pela existência da ficha. O banco não recebia Em branco antes de um novo salvamento.
+- **Correção:** somente resposta `blank` aparece como Em branco. Pendente, inválida e excluída ficam sem decisão, inclusive quando decididas na revisão de votos de uma página recuperada. "Não existe comentário" só é presumido com a recuperação vigente. Sem migration ou mudança nas RPCs.
+- **Desfazer uma segunda recuperação:** a tela mostra as respostas que o banco restaura da anterior.
+- **Limites:** nesse último caso as marcas múltiplas da recuperação anterior não são restauradas, e um campo cuja alternativa final não mudou ainda pode mostrar as marcas da recuperação desfeita. A interface nativa não foi alterada. Respostas já salvas não foram corrigidas automaticamente.
+- [Testes de regressão](../../../tests/satisfaction-main-consistency.test.tsx): telas e adaptador reais, servidor sintético. Três dos cinco casos falham sem a correção; cancelamento e novo salvamento são controles.
+- Homologação humana: **NÃO EXECUTADA**. **PROD NO-GO.**

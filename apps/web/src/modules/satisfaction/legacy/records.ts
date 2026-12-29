@@ -263,9 +263,11 @@ export async function records(
       forms: f ? [{ ...f, votes: votes(f), comment: f.body }] : [],
       survey_id: f?.id,
       versions: f ? Object.fromEntries(f.answers.map((a) => [a.indicator, a.version])) : null,
+      // Lista vazia é Em branco. Resposta pendente, inválida ou excluída (inclusive ao desfazer) fica sem decisão.
       marks: Object.fromEntries(
-        f?.answers.map((a) => [a.indicator,
-          marks && versions?.[a.indicator] === a.version ? marks[a.indicator] : a.final_option ? [a.final_option] : []]) ?? [],
+        f?.answers.flatMap((a): [string, (string | null)[]][] => marks && versions?.[a.indicator] === a.version ? [[a.indicator, marks[a.indicator]]]
+          : a.state === 'valid' ? [[a.indicator, [a.final_option]]]
+          : a.state === 'blank' ? [[a.indicator, []]] : []) ?? [],
       ),
       comment: f?.comment_state
         ? { state: f.comment_state, text: f.body, updated_at: String(f.comment_version) }

@@ -67,6 +67,97 @@ function other(s: ReturnType<typeof server>, page: number, marks: Record<string,
 const answersOf = (s: ReturnType<typeof server>, page: number) =>
   Object.fromEntries(s.forms.find(f => f.page_number === page)!.answers.map(a => [a.indicator, a.final_option]));
 
+const checked = () => codes.map(code => ["Muito satisfeito", "Satisfeito", "Razoável", "Insatisfeito", "Muito insatisfeito", "Em branco"]
+  .filter(name => option(code, name).checked).join("+"));
+const statesOf = (s: ReturnType<typeof server>) => s.forms[0].answers.map(a => a.state);
+async function undo() {
+  click("Desfazer recuperação");
+  fireEvent.change(screen.getByLabelText("Justificativa"), { target: { value: "sintética" } });
+  click("Confirmar decisão");
+  await screen.findByText("Recuperação desfeita.");
+  await idle();
+}
+const assertUndecided = () => {
+  expect(checked()).toEqual(codes.map(() => ""));
+  expect(select(/^Situação do comentário/).value).toBe("");
+  expect(counter("Em branco")).toBe("0");
+  expect(counter("Campos sem decisão")).toBe("8");
+  expect(button("Salvar recuperação").disabled).toBe(true);
+  expect(button("Salvar e próximo").disabled).toBe(true);
+};
+
+describe("desfazer recuperação não preenche respostas (R01)", { timeout: 40000 }, () => {
+  it("após desfazer a primeira recuperação, a página volta sem decisões, também ao atualizar e reabrir", async () => {
+    const s = server(net, { forms: 0, pages: 2 });
+    await openRecovery("arquivo=doc&pagina=1");
+    fill();
+    click("Salvar recuperação");
+    await waitFor(() => expect(button("Desfazer recuperação")).toBeTruthy());
+    await idle();
+    await undo();
+    assertUndecided();
+    expect(statesOf(s)).toEqual(codes.map(() => "excluded"));
+    expect(s.args("sat05_decide_page")).toHaveLength(2);
+    await refresh();
+    assertUndecided();
+    cleanup();
+    await openRecovery("arquivo=doc&pagina=1");
+    assertUndecided();
+  });
+
+  it("salvar de novo depois de desfazer grava somente o que o operador decidiu", async () => {
+    const s = server(net, { forms: 0, pages: 1 });
+    other(s, 1);
+    await openRecovery("arquivo=doc&pagina=1");
+    await undo();
+    fill();
+    fireEvent.click(option(codes[0], "Satisfeito"));
+    fireEvent.click(option(codes[0], "Em branco"));
+    click("Salvar recuperação");
+    await waitFor(() => expect(s.pages[0].recovery_version).toBe(3));
+    await idle();
+    expect(statesOf(s)).toEqual(["blank", ...codes.slice(1).map(() => "valid")]);
+    cleanup();
+    await openRecovery("arquivo=doc&pagina=1");
+    expect(checked()).toEqual(["Em branco", ...codes.slice(1).map(() => "Satisfeito")]);
+    expect(select(/^Situação do comentário/).value).toBe("none");
+    expect(counter("Em branco")).toBe("1");
+  });
+
+  it("cancelar o desfazimento não grava nem altera as respostas", async () => {
+    const s = server(net, { forms: 0, pages: 1 });
+    other(s, 1, { [codes[0]]: [] });
+    await openRecovery("arquivo=doc&pagina=1");
+    const before = checked();
+    click("Desfazer recuperação");
+    click("Cancelar");
+    expect(checked()).toEqual(before);
+    expect(before[0]).toBe("Em branco");
+    expect(s.args("sat05_decide_page")).toEqual([]);
+  });
+
+  it("voto pendente, inválido ou desconsiderado na revisão não aparece como Em branco", async () => {
+    const s = server(net, { forms: 0, pages: 1 });
+    other(s, 1, { [codes[3]]: [] });
+    ["pending", "invalid", "excluded"].forEach((state, i) =>
+      Object.assign(s.forms[0].answers[i], { state, final_option: null, version: 2 }));
+    await openRecovery("arquivo=doc&pagina=1");
+    expect(checked().slice(0, 5)).toEqual(["", "", "", "Em branco", "Satisfeito"]);
+    expect(counter("Campos sem decisão")).toBe("3");
+    expect(button("Salvar recuperação").disabled).toBe(true);
+  });
+
+  it("desfazer uma segunda recuperação mostra as respostas que o servidor restaurou", async () => {
+    const s = server(net, { forms: 0, pages: 1 });
+    other(s, 1, { [codes[0]]: [] });
+    other(s, 1, { [codes[0]]: ["razoavel"] });
+    await openRecovery("arquivo=doc&pagina=1");
+    await undo();
+    expect(checked().slice(0, 2)).toEqual(["Em branco", "Satisfeito"]);
+    expect(select(/^Situação do comentário/).value).toBe("");
+  });
+});
+
 describe("recuperação de páginas", { timeout: 40000 }, () => {
   it("com lote filtrado, a página recuperada sai da fila e os contadores acompanham (A01)", async () => {
     const s = server(net, { forms: 0, pages: 4, batch: page => page < 4 ? "b" : "b2" });

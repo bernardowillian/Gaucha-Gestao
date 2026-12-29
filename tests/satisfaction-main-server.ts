@@ -68,9 +68,13 @@ export function server(net: Net, { forms: count = 40, pages: total = 120, batch 
         forms.push(form);
         page.form_id = form.id;
       }
+      const previous = structuredClone(form.answers);
+      // Como na RPC: desfazer restaura o que havia antes do último salvamento, ou exclui se não havia ficha.
+      const saved = [...form.page_history].reverse().find(event => event.action === "save")?.details.previous_answers as Answer[] | undefined;
       for (const code of codes) {
         const marks = input?.marks[code];
-        const next = action === "undo" ? { state: "excluded", final_option: null }
+        const before = saved?.find(x => x.indicator === code);
+        const next = action === "undo" ? { state: before?.state ?? "excluded", final_option: before?.final_option ?? null }
           : { state: marks!.length ? "valid" : "blank", final_option: marks![0] ?? null };
         const answer = form.answers.find(x => x.indicator === code);
         if (!answer) form.answers.push({ indicator: code, version: 1, ...next });
@@ -80,7 +84,7 @@ export function server(net: Net, { forms: count = 40, pages: total = 120, batch 
         reviewComment(form, input!.comment === "later" ? "pending" : "transcribed", input!.text);
       } else if (form.comment_version) reviewComment(form, "removed", null);
       form.page_history.push({ action, decided_at: "2026-12-02T00:00:00Z", justification: (a.p_reason as string) ?? null,
-        details: action === "save" ? { marks: structuredClone(input!.marks),
+        details: action === "save" ? { marks: structuredClone(input!.marks), previous_answers: previous,
           answer_versions: Object.fromEntries(form.answers.map(x => [x.indicator, x.version])) } : {} });
     }
     page.recovery_version += 1;
