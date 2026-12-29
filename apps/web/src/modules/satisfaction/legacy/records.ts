@@ -148,14 +148,18 @@ export async function records(
   const manual = action === 'manual-surveys'
   const batchId = specificBatch ? id : kind === 'batches' ? doc : q.get('batch_id')
   const scope = c.id + ':' + (batchId ?? '')
-  const sheets = manual ? [] : await read('pages:' + scope, () => pages(c.id, signal, batchId ?? undefined))
-  // O editor de uma página sempre relê a própria página; a fila relê só o que foi decidido.
-  if (doc && method === 'GET') snapshot?.invalidate(doc + '/' + num)
-  await snapshot?.renew(sheets, pageKey, signal,
-    async p => (await rpc('sat06_pages', { p_research: c.id, p_document: p.document_id, p_page: p.page_number }, signal))[0],
-    (next, previous) => next.recovery_version < previous.recovery_version)
   // Conferência e recuperação são por página; não recebem documentos sem página.
   const byPage = action === 'page-audit' || action === 'page-recovery' || id === 'documents'
+  // Na recuperação há uma só coleção por pesquisa: o editor não tem lote, e o recorte é feito aqui.
+  const shared = action === 'page-recovery'
+  const stored = manual ? [] : await read('pages:' + (shared ? c.id : scope),
+    () => pages(c.id, signal, shared ? undefined : batchId ?? undefined))
+  // O editor de uma página sempre relê a própria página; a fila relê só o que foi decidido.
+  if (doc && method === 'GET') snapshot?.invalidate(doc + '/' + num)
+  await snapshot?.renew(stored, pageKey, signal,
+    async p => (await rpc('sat06_pages', { p_research: c.id, p_document: p.document_id, p_page: p.page_number }, signal))[0],
+    (next, previous) => next.recovery_version < previous.recovery_version)
+  const sheets = shared && batchId ? stored.filter(p => p.batch_id === batchId) : stored
   const loose = manual || byPage ? [] : await read('unpaged:' + scope, () => unpaged(c.id, signal, batchId ?? undefined))
   const docs = [
     ...[...new Set(sheets.map((p) => p.document_id))].map((id) => {
@@ -231,7 +235,9 @@ export async function records(
       } finally {
         snapshot?.invalidate(doc + '/' + num)
       }
-      return records(path, q, signal, campaigns, headers, 'GET', body, snapshot)
+      // A gravação está confirmada; a releitura é pedida à parte e pode falhar sozinha.
+      return { state: body.action === 'save' ? 'recovered' : body.action === 'disregard' ? 'disregarded'
+        : body.action === 'rescan' && p.state !== 'recovered' ? 'rescan' : body.action === 'rescan' ? p.state : 'pending' }
     }
     const f = p.form_id ? await rpc('sat04_form', { p_form: p.form_id }, signal) : null
     const history = f ? f.page_history.map(h => ({ ...h, at: h.decided_at, marks: h.details?.marks })) : (
@@ -443,7 +449,10 @@ export async function records(
         votes(f).map((v) => ({ ...f, ...v, detected: v.detected, multiple: !!v.rule })),
       )
     const view = q.get('view')
+    // O voto aberto é devolvido mesmo quando o filtro já não o alcança.
+    const keep = q.get('keep')
     return {
+      kept: keep ? all.find(v => `${v.survey_id}/${v.indicator}` === keep) ?? null : undefined,
       ...slice(
         all.filter(
           (v) =>

@@ -170,7 +170,8 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
   const loadScopedBatches = useCallback((signal: AbortSignal) => fixedCampaign
     ? request<Awaited<ReturnType<typeof loadBatches>>>(`/imports?campaign_id=${fixedCampaign}`, { signal })
     : loadBatches(signal), [fixedCampaign])
-  const batches = useResource(`comments-batches:${fixedCampaign ?? ''}`, loadScopedBatches)
+  const batchesKey = `comments-batches:${fixedCampaign ?? ''}`
+  const batches = useResource(batchesKey, loadScopedBatches, batchesKey)
   const query = new URLSearchParams()
   if (campaign) query.set('campaign_id', campaign)
   if (unit) query.set('unit_id', unit)
@@ -227,6 +228,7 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
     setRefreshAsked(true)
     setMessage('')
     snapshot.clear()
+    batches.reload()
     results.reload()
     details.reload()
   }

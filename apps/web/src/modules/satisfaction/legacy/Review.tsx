@@ -17,7 +17,7 @@ type Item = {
   page: number; detected: string[] | null; confirmed: string[] | null; reason: string; reason_code: string | null
   suggestion: string | null; version: string; rule: string | null; has_evidence: boolean
 }
-type ReviewPage = { items: Item[]; more: boolean; totals: Record<'pending' | 'reviewed' | 'multiple', number> }
+type ReviewPage = { kept?: Item | null; items: Item[]; more: boolean; totals: Record<'pending' | 'reviewed' | 'multiple', number> }
 const pageSize = 30
 const voteKey = (item: Item) => `${item.survey_id}/${item.indicator}`
 export const voteStates: Record<string, string> = {
@@ -65,8 +65,8 @@ const actions = {
 }
 type DecisionAction = keyof typeof actions
 
-function Occurrence({ item, busy, setBusy, snapshot, onSaved, onPrevious, onNext }: {
-  item: Item; busy: boolean; setBusy: (busy: boolean) => void; snapshot: QueueSnapshot
+function Occurrence({ item, gone, generation, busy, setBusy, snapshot, onSaved, onPrevious, onNext }: {
+  item: Item; gone: boolean; generation: number; busy: boolean; setBusy: (busy: boolean) => void; snapshot: QueueSnapshot
   onSaved: (state: string, advance: boolean) => void
   onPrevious?: () => void; onNext?: () => void
 }) {
@@ -145,19 +145,20 @@ function Occurrence({ item, busy, setBusy, snapshot, onSaved, onPrevious, onNext
         <button type="button" className="button button-secondary" disabled={busy} onClick={discard}>Descartar minha escolha</button>
       </div>
     </div>}
+    {gone && <p className="notice notice-demo" role="alert">Este voto não está mais disponível na pesquisa.</p>}
     <div className="queue-feedback">{error && <span role="alert">{error}</span>}</div>
     <div className="form-actions">
-      <button className="button button-primary" disabled={busy || !action} onClick={() => void save(false)}>
+      <button className="button button-primary" disabled={busy || gone || !action} onClick={() => void save(false)}>
         {busy ? 'Salvando…' : 'Salvar'}
       </button>
-      <button className="button button-secondary" disabled={busy || !action || !onNext}
+      <button className="button button-secondary" disabled={busy || gone || !action || !onNext}
         onClick={() => void save(true)}>Salvar e próximo</button>
       <button className="button button-secondary" disabled={busy || !onPrevious} onClick={onPrevious}>Anterior</button>
       <button className="button button-secondary" disabled={busy || !onNext} onClick={onNext}>Pular</button>
     </div>
     <details onToggle={event => setHistory(event.currentTarget.open)}>
       <summary>Histórico de leituras e decisões</summary>
-      {history && <OccurrenceHistory route={route} />}
+      {history && <OccurrenceHistory key={`${generation}/${item.version}`} route={route} />}
     </details>
   </article>
 }
@@ -165,7 +166,7 @@ function Occurrence({ item, busy, setBusy, snapshot, onSaved, onPrevious, onNext
 export function Review({ campaign, params }: { campaign: string; params: URLSearchParams }) {
   const loadBatches = useCallback((signal: AbortSignal) =>
     request<BatchHeader[]>(`/imports?campaign_id=${campaign}`, { signal }), [campaign])
-  const lots = useResource(campaign, loadBatches)
+  const lots = useResource(campaign, loadBatches, campaign)
   const [batch, setBatch] = useState(params.get('lote') ?? '')
   const document = batch === params.get('lote') ? params.get('arquivo') : null
   const [page, setPage] = useState(params.get('pagina') ?? '')
@@ -181,6 +182,9 @@ export function Review({ campaign, params }: { campaign: string; params: URLSear
   // O voto aberto durante Atualizar fila permanece na tela, mesmo que saia do filtro.
   const [held, setHeld] = useState<Item>()
   const [refreshAsked, setRefreshAsked] = useState(false)
+  // Voto que a consulta deve trazer mesmo fora do filtro, e quantas atualizações foram pedidas.
+  const [keep, setKeep] = useState('')
+  const [generation, setGeneration] = useState(0)
   const offset = Math.floor(position / pageSize) * pageSize
   const query = new URLSearchParams({ view, campaign_id: campaign })
   if (batch) query.set('batch_id', batch)
@@ -190,6 +194,7 @@ export function Review({ campaign, params }: { campaign: string; params: URLSear
   if (reason) query.set('reason', reason)
   const scope = String(query)
   query.set('offset', String(offset))
+  if (keep) query.set('keep', keep)
   const key = String(query)
   const load = useCallback((signal: AbortSignal) => request<ReviewPage>(`/reviews?${key}`, { signal, snapshot }), [key, snapshot])
   const { data, error, reload, refreshing, dataKey } = useResource(key, load, scope)
@@ -199,7 +204,9 @@ export function Review({ campaign, params }: { campaign: string; params: URLSear
   const index = heldAt >= 0 ? heldAt : Math.max(0, Math.min(position - visibleOffset, items.length - 1))
   // Fora do filtro, o sucessor já ocupa a posição do voto retido.
   const missing = !!held && heldAt < 0
-  const selected = held ? items[heldAt] ?? held : items[index]
+  const kept = held && keep === voteKey(held) ? data?.kept : undefined
+  const selected = held ? items[heldAt] ?? kept ?? held : items[index]
+  const gone = missing && kept === null && !refreshing
   const following = missing ? index : index + 1
   const hasNext = Boolean(data?.more || following < items.length)
 
@@ -214,7 +221,10 @@ export function Review({ campaign, params }: { campaign: string; params: URLSear
     setHeld(selected)
     setRefreshAsked(true)
     setMessage('')
+    setKeep(selected ? voteKey(selected) : '')
+    setGeneration(value => value + 1)
     snapshot.clear()
+    lots.reload()
     reload()
   }
 
@@ -228,7 +238,7 @@ export function Review({ campaign, params }: { campaign: string; params: URLSear
   function resetFilters() {
     viewport.reset()
     snapshot.clear()
-    setHeld(undefined); setRefreshAsked(false)
+    setHeld(undefined); setRefreshAsked(false); setKeep('')
     setPosition(0)
     setMessage('')
   }
@@ -314,7 +324,7 @@ export function Review({ campaign, params }: { campaign: string; params: URLSear
               onClick={() => select(offset + pageSize)}>Próxima página</button>
           </div>}
         </section>
-        <Occurrence key={voteKey(selected)} item={selected} busy={busy || refreshing} setBusy={setBusy} snapshot={snapshot} onSaved={saved}
+        <Occurrence key={voteKey(selected)} item={selected} gone={gone} generation={generation} busy={busy || refreshing} setBusy={setBusy} snapshot={snapshot} onSaved={saved}
           onPrevious={offset + index > 0 ? () => select(offset + index - 1) : undefined}
           onNext={hasNext ? () => select(offset + following) : undefined} />
       </div>}

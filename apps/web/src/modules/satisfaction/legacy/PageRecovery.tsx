@@ -48,6 +48,43 @@ type Queue = {
   items: Row[]; counts: Partial<Record<State, number>>; documents: { id: string; name: string }[]
   reasons: { code: string; label: string }[]; offset: number; total: number
 }
+type Draft = { marks: Record<string, string[]>; comment: Comment | ''; content: string }
+const draftOf = (detail?: Detail): Draft => ({
+  marks: detail?.marks ?? {},
+  comment: detail?.comment?.state === 'transcribed' ? 'transcribe'
+    : detail?.comment?.state === 'pending' ? 'later' : detail?.survey_id ? 'none' : '',
+  content: detail?.comment?.text ?? '',
+})
+const commentLabels: Record<Comment | '', string> = {
+  '': 'Não informado', none: 'Não existe comentário', later: 'Transcrever posteriormente', transcribe: 'Transcrever agora',
+}
+const sameMarks = (a?: string[], b?: string[]) => JSON.stringify(a && [...a].sort()) === JSON.stringify(b && [...b].sort())
+const sameComment = (a: Draft, b: Draft) => a.comment === b.comment && (a.comment !== 'transcribe' || a.content === b.content)
+
+/** Parte da resposta aberta, da atual no servidor e do rascunho: só o que foi editado prevalece sobre o servidor. */
+function reconcile(base: Detail, server: Detail, draft: Draft) {
+  const before = draftOf(base), after = draftOf(server)
+  const codes = [...new Set([...Object.keys(before.marks), ...Object.keys(after.marks), ...Object.keys(draft.marks)])]
+  const marks: Record<string, string[]> = {}
+  const conflicts: string[] = []
+  let edited = false
+  for (const code of codes) {
+    const mine = !sameMarks(draft.marks[code], before.marks[code])
+    const value = mine ? draft.marks[code] : after.marks[code]
+    if (value) marks[code] = value
+    if (!mine || sameMarks(draft.marks[code], after.marks[code])) continue
+    edited = true
+    if (!sameMarks(before.marks[code], after.marks[code])) conflicts.push(code)
+  }
+  const mine = !sameComment(draft, before)
+  const text = mine ? draft : after
+  const differs = mine && !sameComment(draft, after)
+  return {
+    marks, comment: text.comment, content: text.content, dirty: edited || differs,
+    conflicts, commentConflict: differs && !sameComment(before, after), after,
+  }
+}
+
 const keyOf = (row: Row) => `${row.document_id}/${row.page}`
 const detailPath = (path: string, row: Row) => `${path}/documents/${row.document_id}/pages/${row.page}`
 
@@ -107,13 +144,16 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
   const [snapshot] = useState(() => new QueueSnapshot())
   // Página aberta que mudou no servidor enquanto há respostas não salvas.
   const [server, setServer] = useState<Detail>()
+  // Decisão já gravada cuja releitura falhou: repete somente a leitura.
+  const [reread, setReread] = useState<{ read: () => Promise<void>; failure: string }>()
 
   function loadEditor(next: Detail | undefined) {
+    const draft = draftOf(next)
     setDetail(next)
-    setMarks(next?.marks ?? {})
-    setComment(next?.comment?.state === 'transcribed' ? 'transcribe'
-      : next?.comment?.state === 'pending' ? 'later' : next?.survey_id ? 'none' : '')
-    setContent(next?.comment?.text ?? '')
+    setMarks(draft.marks)
+    setComment(draft.comment)
+    setContent(draft.content)
+    setReread(undefined)
     setConfirmation(undefined)
     setJustification('')
     setDirty(false)
@@ -121,7 +161,14 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
   }
 
   async function load(params: URLSearchParams, index = 0, preferred?: string) {
-    const result = await request<Queue>(`${path}?${params}`, { snapshot })
+    let result = await request<Queue>(`${path}?${params}`, { snapshot })
+    if (!result.items.length && result.offset && result.total) {
+      // A última página da fila esvaziou: volta para a anterior.
+      const last = new URLSearchParams(params)
+      index = result.total - 1
+      last.set('offset', String(Math.floor(index / PAGE_SIZE) * PAGE_SIZE))
+      result = await request<Queue>(`${path}?${last}`, { snapshot })
+    }
     const selected = result.items.find(row => keyOf(row) === preferred)
       ?? result.items[Math.min(Math.max(index - result.offset, 0), result.items.length - 1)]
     const next = selected ? await request<Detail>(detailPath(path, selected), { snapshot }) : undefined
@@ -193,6 +240,20 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
   const allowLeave = () => !dirty || window.confirm(unsaved)
   const current = queue?.items.findIndex(row => detail && keyOf(row) === keyOf(detail)) ?? -1
   const absolute = current >= 0 ? (queue?.offset ?? 0) + current : position.current
+  // Fora da fila, o sucessor já ocupa a posição do item aberto.
+  const following = detail && current < 0 ? absolute : absolute + 1
+  const merged = server && detail ? reconcile(detail, server, { marks, comment, content }) : undefined
+
+  function keepMine() {
+    if (!server || !merged) return
+    setDetail(server)
+    setMarks(merged.marks)
+    setComment(merged.comment)
+    setContent(merged.content)
+    setDirty(merged.dirty)
+    setServer(undefined)
+    setError('')
+  }
 
   function filters(index: number, values = { batch, file, state, reason }) {
     const query = new URLSearchParams({ state: values.state, offset: String(Math.floor(index / PAGE_SIZE) * PAGE_SIZE) })
@@ -207,16 +268,20 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
     setMessage('')
     void work(async () => {
       snapshot.clear()
-      if (!detail) return load(filters(absolute), absolute)
-      const result = await request<Queue>(`${path}?${filters(absolute)}`, { snapshot })
+      const lots = request<BatchHeader[]>(`/imports?campaign_id=${campaign.id}`).then(value => { if (alive.current) setBatches(value) })
+      if (!detail) { await Promise.all([lots, load(filters(absolute), absolute)]); return }
+      const [result] = await Promise.all([request<Queue>(`${path}?${filters(absolute)}`, { snapshot }), lots])
       if (!alive.current) return
       setQueue(result)
       const fresh = await request<Detail>(detailPath(path, detail), { snapshot })
       if (!alive.current) return
       const index = result.items.findIndex(row => keyOf(row) === keyOf(detail))
       position.current = index >= 0 ? result.offset + index : absolute
-      if (!dirty && !confirmation) loadEditor(fresh)
-      else setServer(fresh.version !== detail.version || JSON.stringify(fresh.versions) !== JSON.stringify(detail.versions)
+      if (!dirty && !confirmation) return loadEditor(fresh)
+      // O histórico não depende do rascunho.
+      setDetail({ ...detail, history: fresh.history, attempts: fresh.attempts })
+      setReread(undefined)
+      setServer(fresh.version !== detail.version || JSON.stringify(fresh.versions) !== JSON.stringify(detail.versions)
         || fresh.comment?.updated_at !== detail.comment?.updated_at ? fresh : undefined)
     })
   }
@@ -256,7 +321,7 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
       }
       const requestKey = JSON.stringify([keyOf(detail), data])
       if (retry.current?.key !== requestKey) retry.current = { key: requestKey, id: crypto.randomUUID() }
-      const saved = await request<Detail>(detailPath(path, detail), {
+      const saved = await request<{ state: State }>(detailPath(path, detail), {
         method: 'PUT', headers: { 'Content-Type': 'application/json' }, snapshot,
         body: JSON.stringify({ ...data, request_id: retry.current.id }),
       })
@@ -265,19 +330,33 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
       setMessage(actionLabels[action] + '.')
       const leavesFilter = state !== 'all' && saved.state !== state
       const target = next && !leavesFilter && absolute + 1 < (queue?.total ?? 0) ? absolute + 1 : absolute
-      if (!next && leavesFilter) {
-        await load(filters(absolute), absolute)
-        if (alive.current) { position.current = absolute; loadEditor(saved) }
-      } else {
-        await load(filters(target), target, !next ? keyOf(saved) : undefined)
+      const read = async () => {
+        if (!next && leavesFilter) {
+          const fresh = await request<Detail>(detailPath(path, detail), { snapshot })
+          await load(filters(absolute), absolute)
+          if (alive.current) { position.current = absolute; loadEditor(fresh) }
+        } else {
+          await load(filters(target), target, !next ? keyOf(detail) : undefined)
+        }
+      }
+      setServer(undefined)
+      try { await read() }
+      catch (failure) {
+        if (!alive.current) return
+        setDetail({ ...detail, state: saved.state })
+        setReread({ read, failure: errorMessage(failure) })
       }
     })
   }
 
+  const answerText = (values?: string[]) => !values ? 'sem decisão'
+    : values.map(mark => options.find(([code]) => code === mark)?.[1]).join(', ') || 'Em branco'
+  const commentText = (value: Comment | '', text: string) => value === 'transcribe' ? text : commentLabels[value]
   const selected = Object.values(marks).map(values => options.find(([code]) => values.includes(code))?.[0])
   const valid = selected.filter(Boolean).length
   const favorable = selected.filter(value => value === 'muito_satisfeito' || value === 'satisfeito').length
-  const canEdit = canAddEntries(campaign) && detail?.state !== 'disregarded' && !detail?.busy
+  // Sem a releitura, as versões da tela são anteriores à gravação.
+  const canEdit = canAddEntries(campaign) && detail?.state !== 'disregarded' && !detail?.busy && !reread
   const canSave = canEdit && !busy && selected.length === catalog.length && catalog.length > 0 &&
     !!comment && (comment !== 'transcribe' || !!content.trim())
 
@@ -310,6 +389,11 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
       <p role="status" className="registry-hint queue-feedback">{busy ? 'Atualizando recuperação…' : message}</p>
       <button type="button" className="button button-secondary" disabled={busy} onClick={refresh}>Atualizar fila</button>
     </div>
+    {reread && <ErrorState message={`A decisão foi salva, mas a tela não pôde ser atualizada. ${reread.failure}`}
+      retry={() => void work(async () => {
+        try { await reread.read() }
+        catch (failure) { if (alive.current) setReread({ ...reread, failure: errorMessage(failure) }) }
+      })} />}
     {error && <ErrorState message={error} retry={() => { if (allowLeave()) void work(() => load(filters(absolute), absolute, detail && keyOf(detail))) }} />}
     <div ref={viewport.workspace} className="queue-workspace">
       {queue && !queue.items.length && !detail && <section className="panel">
@@ -337,11 +421,19 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
           <p>{batchLabel({ number: detail.batch_number, name: detail.batch_name })} · {campaign.name}</p>
           <p><strong>{recoveryStates[detail.state]}</strong></p>
           {detail.reason && <p>{reasonLabel(detail.reason)}</p>}
-          {server && <div className="notice notice-demo" role="alert">
+          {server && merged && <div className="notice notice-demo" role="alert">
             <p>Esta página mudou no servidor · {recoveryStates[server.state]}. Suas respostas foram mantidas.</p>
+            <p>Ao manter as suas, os campos que você não editou passam a mostrar os valores atuais.</p>
+            {(merged.conflicts.length > 0 || merged.commentConflict) && <>
+              <p>Você e outro operador alteraram:</p>
+              <ul>
+                {merged.conflicts.map(code => <li key={code}>{`${indicatorLabel(code)} · sua resposta: ${answerText(marks[code])} · atual: ${answerText(merged.after.marks[code])}`}</li>)}
+                {merged.commentConflict && <li>{`Comentário · sua resposta: ${commentText(comment, content)} · atual: ${commentText(merged.after.comment, merged.after.content)}`}</li>}
+              </ul>
+            </>}
             <div className="form-actions">
               <button type="button" className="button button-secondary" disabled={busy}
-                onClick={() => { setDetail(server); setServer(undefined); setError('') }}>Manter minhas respostas</button>
+                onClick={keepMine}>Manter minhas respostas</button>
               <button type="button" className="button button-secondary" disabled={busy}
                 onClick={() => loadEditor(server)}>Usar a versão atual</button>
             </div>
@@ -396,9 +488,9 @@ export function PageRecovery({ campaign, params }: { campaign: Campaign; params:
               <button className="button button-primary" disabled={!canSave} onClick={() => save('save', true)}>Salvar e próximo</button>
               <button className="button button-secondary" disabled={!canSave} onClick={() => save('save')}>Salvar recuperação</button>
             </>}
-            <button className="button button-secondary" disabled={busy || absolute === 0} onClick={() => select(absolute - 1)}>Anterior</button>
-            <button className="button button-secondary" disabled={busy || absolute + 1 >= (queue?.total ?? 0)}
-              onClick={() => select(absolute + 1)}>Pular</button>
+            <button className="button button-secondary" disabled={busy || absolute === 0} onClick={() => select(Math.min(absolute, queue?.total ?? 0) - 1)}>Anterior</button>
+            <button className="button button-secondary" disabled={busy || following >= (queue?.total ?? 0)}
+              onClick={() => select(following)}>Pular</button>
             {canEdit && (detail.state === 'recovered'
               ? <button className="button button-secondary button-danger-outline" disabled={busy}
                 onClick={() => setConfirmation('undo')}>Desfazer recuperação</button>

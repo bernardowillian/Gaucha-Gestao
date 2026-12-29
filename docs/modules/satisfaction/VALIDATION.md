@@ -877,8 +877,26 @@ DEV pessoal, sessão do mantenedor, pesquisa sintética `OMR sintético R06 limp
 
 - A meta de liberar em até 1 s foi atingida nas três jornadas neste volume. A imagem da próxima folha chega depois dos controles.
 - A carga inicial não mudou: cerca de 10 s em comentários e votos, cerca de 1 s na recuperação. **Atualizar fila** custa o mesmo que a carga (11,6 s em comentários).
-- Sem medição na C30 ou com centenas de fichas reais. O custo após salvar deixa de crescer com o total de fichas; isso decorre do código e dos testes, não de medição em volume.
+- Sem medição na C30 ou com centenas de fichas reais. A redução demonstrada é de consultas remotas: depois de salvar, a quantidade delas não cresce com o total de fichas, o que decorre do código e dos testes. O processamento no navegador ainda percorre fichas e respostas; tempo e memória em pesquisas maiores não foram avaliados.
 - [Testes das telas operacionais](../../../tests/satisfaction-main-queues.test.tsx): telas e adaptador reais, cliente Supabase sintético. Contra as telas da `main`, 8 dos 12 falham.
 - Dados sintéticos alterados no DEV pela medição e pelo preparo: comentários transcritos (restam 30 pendentes), votos regravados com o mesmo valor, nove votos marcados como pendentes e decisões "Manter pendente" nas páginas em recuperação.
 - Homologação humana: **NÃO EXECUTADA**. **PROD NO-GO.**
 
+### Correções após a revisão independente · 29/12/2026
+
+A revisão estática do Codex sobre `9ee91d25a0ad3021c4f3c7d13169bd4cea6fe3e0` deu **NO-GO** com os achados A01 a A09. Todos os defeitos funcionais (A01 a A06) foram reproduzidos em teste antes da correção, assim como a fila que ficava vazia ao esvaziar a última página, anterior a esta PR. Os [testes de consistência](../../../tests/satisfaction-main-consistency.test.tsx) usam telas e adaptador reais sobre um [servidor sintético](../../../tests/satisfaction-main-server.ts) que cria fichas, versiona respostas e comentário e aplica lote, desfazimento e descarte. PDF e recortes privados são substituídos: **as evidências não são validadas por esses testes**.
+
+Filtros de comentários e votos valem para a pesquisa inteira. O limite de 100 é o tamanho de cada consulta intermediária, verificado com 130 formulários.
+
+Medição repetida com o mesmo método, na mesma pesquisa, com três salvamentos por jornada:
+
+| Jornada | Controles liberados | Gravação confirmada | Próximo item | Evidência exibida | Requisições até liberar |
+| --- | --- | --- | --- | --- | --- |
+| Comentários | 0,58–0,60 s | 0,23–0,26 s | 0,25–0,28 s | 1,6–1,8 s | 7 |
+| Votos | 0,78–0,85 s | 0,41–0,43 s | 0,45–0,48 s | 1,4–1,5 s | 5–6 |
+| Recuperação | 0,25–0,30 s | 0,08–0,12 s | 0,25–0,30 s | 0,75–0,80 s | 6–8 |
+
+- Contadores atualizados junto com os controles e iguais aos de uma carga nova. Carga inicial inalterada: 9,5 s, 10,0 s e 0,8 s.
+- No DEV, com o filtro de lote, uma página foi recuperada (criando a ficha), saiu da fila e a recuperação foi desfeita em seguida. Console sem erros.
+- Dados sintéticos alterados: três comentários transcritos (restam 27 pendentes), três votos decididos (restam 6 pendentes), decisões "Manter pendente" e uma ficha criada e desfeita em uma página.
+- Homologação humana: **NÃO EXECUTADA**. **PROD NO-GO.**

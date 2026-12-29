@@ -302,7 +302,8 @@ Vale para Revisão de votos, Comentários e Recuperação de páginas da [interf
 
 - O adaptador guarda as leituras da fila [enquanto a tela está aberta](../../../apps/web/src/modules/satisfaction/legacy/snapshot.ts). Após salvar, relê somente a ficha ou a página afetada. Filtrar descarta o que foi guardado.
 - Uma releitura de versão menor que a guardada é descartada.
-- **Atualizar fila** relê tudo e traz o trabalho de outros operadores. O item aberto e o rascunho permanecem. O salvamento continua baseado na versão sobre a qual o rascunho foi feito e é recusado se ela mudou; o operador então mantém o rascunho sobre a versão atual ou o descarta.
+- **Atualizar fila** descarta o que foi guardado, relê a fila, as opções de lote e o histórico aberto, e traz o trabalho de outros operadores. O item aberto e o que ainda não foi salvo permanecem, mesmo que o item já não caiba no filtro. O salvamento continua baseado na versão sobre a qual a edição foi feita e é recusado se ela mudou.
+- Se o item aberto mudou no servidor, a tela avisa e o operador escolhe entre manter a própria edição ou usar a versão atual. Em Comentários e Votos a escolha vale para o item inteiro. Na Recuperação vale o que foi editado: os demais campos recebem os valores atuais, e um campo alterado pelos dois é listado com os dois valores antes da escolha.
 - Até atualizar ou filtrar, decisões de outros operadores em outros itens não aparecem, inclusive o fim do processamento de uma releitura solicitada.
-- Se a releitura falhar, a decisão continua salva e a tela mostra o erro com **Tentar novamente**.
-- A carga inicial e a atualização manual continuam lendo a fila inteira.
+- A confirmação da gravação é separada da releitura. Se a releitura falhar, a decisão continua salva e a tela oferece **Tentar novamente**, que só lê. Na Recuperação, a página não aceita nova decisão até ser relida. Se a própria gravação ficar sem resposta, repetir sem alterar as respostas usa o mesmo identificador, e o banco não duplica a decisão.
+- A carga inicial e a atualização manual continuam lendo a fila inteira. Depois de salvar, a quantidade de consultas remotas não cresce com o total de fichas, mas o navegador ainda percorre a fila guardada para montar posições, filtros e contadores.

@@ -53,9 +53,12 @@ it("envia uma única decisão com todas as marcas e reabre a versão gravada", a
     .mockResolvedValueOnce({ id: "f", published: true, page_attempts: [], comment_state: "transcribed",
       comment_version: 1, body: "Teste", answers: [{ indicator: "sabor", version: 1, state: "valid", final_option: "satisfeito" }],
       answer_readings: [], answer_history: [], page_history: [{ action: "save", details: { marks, answer_versions: { sabor: 1 } } }] });
-  const result = await records("/campaigns/r/page-recovery/documents/doc/pages/2", new URLSearchParams(),
-    new AbortController().signal, [{ id: "r" } as Parameters<typeof records>[3][number]], [], "PUT",
+  const send = (method: string) => records("/campaigns/r/page-recovery/documents/doc/pages/2", new URLSearchParams(),
+    new AbortController().signal, [{ id: "r" } as Parameters<typeof records>[3][number]], [], method,
     { action: "save", version: 0, versions: null, request_id: "req", justification: "", marks, comment: "transcribe", text: "Teste" });
+  // A gravação confirma sem reler; a versão gravada é reaberta pela leitura seguinte.
+  expect(await send("PUT")).toEqual({ state: "recovered" });
+  const result = await send("GET");
   expect(mock.mock.calls.filter(([name]) => name === "sat05_decide_page")).toEqual([["sat05_decide_page",
     expect.objectContaining({ p_request: "req", p_answers: { marks, comment: "transcribe", text: "Teste", comment_version: 0 } })]]);
   expect(result).toMatchObject({ marks, version: 1, comment: { text: "Teste" } });
