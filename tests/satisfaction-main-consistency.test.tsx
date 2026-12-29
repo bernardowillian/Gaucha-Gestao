@@ -154,7 +154,8 @@ describe("desfazer recuperação não preenche respostas (R01)", { timeout: 4000
     await openRecovery("arquivo=doc&pagina=1");
     await undo();
     expect(checked().slice(0, 2)).toEqual(["Em branco", "Satisfeito"]);
-    expect(select(/^Situação do comentário/).value).toBe("");
+    // R02: a primeira recuperação registrou "Não existe comentário"; a situação dela é restaurada.
+    expect(select(/^Situação do comentário/).value).toBe("none");
   });
 });
 
@@ -622,5 +623,145 @@ describe("cache das filas", () => {
     expect(load).toHaveBeenCalledOnce();
     await snapshot.renew(rows, () => "a", signal, load, older);
     expect(load).toHaveBeenCalledOnce();
+  });
+});
+
+describe("desfazer restaura a recuperação anterior (R02)", { timeout: 60000 }, () => {
+  const comment = () => select(/^Situação do comentário/).value;
+  const text = () => (screen.getByLabelText("Transcrição") as HTMLTextAreaElement).value;
+  const all = (first: string) => [first, ...codes.slice(1).map(() => "Satisfeito")];
+  const openPage = () => openRecovery("arquivo=doc&pagina=1");
+  async function reopen() {
+    cleanup();
+    await openPage();
+  }
+  /** Marca o primeiro indicador exatamente com estas alternativas. */
+  function mark(...names: string[]) {
+    for (const name of ["Muito satisfeito", "Satisfeito", "Razoável", "Insatisfeito", "Muito insatisfeito", "Em branco"]) {
+      if (option(codes[0], name).checked !== names.includes(name)) fireEvent.click(option(codes[0], name));
+    }
+  }
+  function situation(value: string, content?: string) {
+    fireEvent.change(select(/^Situação do comentário/), { target: { value } });
+    if (content) fireEvent.change(screen.getByLabelText("Transcrição"), { target: { value: content } });
+  }
+  async function save(s: ReturnType<typeof server>) {
+    const next = s.pages[0].recovery_version + 1;
+    click("Salvar recuperação");
+    await waitFor(() => expect(s.pages[0].recovery_version).toBe(next));
+    await idle();
+  }
+  async function first(names: string[], value = "none", content?: string) {
+    const s = server(net, { forms: 0, pages: 1 });
+    await openPage();
+    fill();
+    mark(...names);
+    situation(value, content);
+    await save(s);
+    return s;
+  }
+  const lastSaved = (s: ReturnType<typeof server>) =>
+    (s.args("sat05_decide_page").at(-1)!.p_answers as { marks: Record<string, string[]>; comment: string; text: string | null });
+
+  it.each([
+    ["A · mesma alternativa consolidada", ["Satisfeito", "Insatisfeito"]],
+    ["B · alternativa consolidada diferente", ["Insatisfeito"]],
+  ])("%s: volta às marcas anteriores, persiste e salva o que mostra", async (_, second) => {
+    const s = await first(["Satisfeito", "Razoável"]);
+    mark(...second);
+    await save(s);
+    await undo();
+    const expected = all("Satisfeito+Razoável");
+    expect(checked()).toEqual(expected);
+    expect(comment()).toBe("none");
+    await refresh();
+    expect(checked()).toEqual(expected);
+    await reopen();
+    expect(checked()).toEqual(expected);
+    expect(comment()).toBe("none");
+    await save(s);
+    expect(lastSaved(s).marks[codes[0]]).toEqual(["satisfeito", "razoavel"]);
+    expect(lastSaved(s).comment).toBe("none");
+    expect(s.forms[0].page_history.map(e => e.action)).toEqual(["save", "save", "undo", "save"]);
+    expect((s.forms[0].page_history[1].details.marks as Record<string, string[]>)[codes[0]])
+      .toEqual(second.length > 1 ? ["satisfeito", "insatisfeito"] : ["insatisfeito"]);
+  });
+
+  it("recuperação, desfazimento e nova recuperação em sequência mantêm a cadeia", async () => {
+    const s = await first(["Satisfeito", "Razoável"]);
+    mark("Insatisfeito");
+    await save(s);
+    await undo();
+    mark("Muito insatisfeito", "Razoável");
+    await save(s);
+    await undo();
+    expect(checked()).toEqual(all("Satisfeito+Razoável"));
+    await save(s);
+    mark("Em branco");
+    await save(s);
+    await undo();
+    expect(checked()).toEqual(all("Satisfeito+Razoável"));
+  });
+
+  it("depois de desfazer a primeira, a segunda desfeita volta a ficar sem decisões", async () => {
+    const s = await first(["Satisfeito", "Razoável"]);
+    await undo();
+    fill();
+    situation("none");
+    await save(s);
+    await undo();
+    assertUndecided();
+  });
+
+  it("Em branco explícito anterior é restaurado como Em branco", async () => {
+    const s = await first(["Em branco"]);
+    mark("Satisfeito", "Razoável");
+    await save(s);
+    await undo();
+    expect(checked()).toEqual(all("Em branco"));
+  });
+
+  it("revisão individual entre as recuperações prevalece sobre as marcas antigas", async () => {
+    const s = await first(["Satisfeito", "Razoável"]);
+    const form = s.forms[0];
+    await net.rpc("sat04_review_answer", { p_form: form.id, p_indicator: codes[0], p_version: 1,
+      p_state: "valid", p_option: "satisfeito" });
+    await refresh();
+    mark("Insatisfeito");
+    await save(s);
+    await undo();
+    expect(checked()).toEqual(all("Satisfeito"));
+  });
+
+  it.each([
+    ["transcrito", "transcribe", "texto anterior"],
+    ["pendente", "later", undefined],
+    ["inexistente", "none", undefined],
+  ])("restaura o comentário anterior %s", async (_, value, content) => {
+    const s = await first(["Satisfeito"], value, content);
+    situation("transcribe", "texto da segunda");
+    await save(s);
+    await undo();
+    for (const check of [refresh, reopen]) {
+      await check();
+      expect(comment()).toBe(value);
+      if (content) expect(text()).toBe(content);
+    }
+    await save(s);
+    expect(lastSaved(s)).toMatchObject({ comment: value, text: content ?? null });
+  });
+
+  it("não desfaz por cima de um comentário revisado por outro operador", async () => {
+    const s = await first(["Satisfeito"]);
+    situation("later");
+    await save(s);
+    click("Desfazer recuperação");
+    await net.rpc("sat04_review_comment", { p_form: s.forms[0].id, p_version: s.forms[0].comment_version,
+      p_state: "transcribed", p_text: "revisão concorrente" });
+    fireEvent.change(screen.getByLabelText("Justificativa"), { target: { value: "sintética" } });
+    click("Confirmar decisão");
+    await screen.findByRole("alert");
+    expect(s.forms[0].body).toBe("revisão concorrente");
+    expect(s.pages[0]).toMatchObject({ recovery_state: "recovered", recovery_version: 2 });
   });
 });

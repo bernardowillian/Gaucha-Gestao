@@ -755,6 +755,26 @@ begin
     public.sat04_form((f->>'id')::uuid)#>'{page_history,1,details,answer_versions}');
   if public.sat04_form((f->>'id')::uuid)->>'comment_state' is distinct from 'pending' then
     raise exception 'Pendência perdida'; end if;
+  -- R02: o adaptador reconstrói a recuperação anterior por estes campos do histórico. Troca marcas
+  -- sem trocar a alternativa consolidada, desfaz e confere o que a RPC preserva.
+  f := public.sat04_form((f->>'id')::uuid);
+  perform public.sat05_decide_page(doc,2,3,gen_random_uuid(),'save',null,
+    payload||jsonb_build_object('text','Segunda','comment_version',3,
+      'marks',jsonb_set(payload->'marks','{sabor}','["razoavel","satisfeito"]')),
+    f#>'{page_history,2,details,answer_versions}');
+  perform public.sat05_decide_page(doc,2,4,gen_random_uuid(),'undo','Teste sintético');
+  f := public.sat04_form((f->>'id')::uuid);
+  if f#>'{page_history,2,details,marks,sabor}' is distinct from '["satisfeito","insatisfeito"]'::jsonb
+    or f#>'{page_history,3,details,marks,sabor}' is distinct from '["satisfeito","razoavel"]'::jsonb
+    or f#>'{page_history,3,details,answer_versions}' is distinct from f#>'{page_history,2,details,answer_versions}'
+    or f#>'{page_history,4,details,answer_versions}' is distinct from f#>'{page_history,3,details,answer_versions}'
+    or f#>>'{page_history,4,details,previous_answers,sabor,option}' is distinct from 'satisfeito'
+    or f#>>'{page_history,3,details,previous_answers,sabor,state}' is distinct from 'valid'
+    or f#>>'{page_history,2,details,comment}' is distinct from 'later'
+    or f#>>'{page_history,3,details,previous_comment_version}' is distinct from '3'
+    or f#>>'{page_history,4,details,comment_version}' is distinct from '5'
+    or f->>'comment_state' is distinct from 'pending' then
+    raise exception 'Histórico insuficiente para restaurar a recuperação anterior'; end if;
 end $$;
 reset role;
 rollback to before_recovery;

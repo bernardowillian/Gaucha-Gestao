@@ -44,6 +44,7 @@ export type RecoveryAttempt = { status: string; at: string; reason?: string | nu
 type Detail = Row & {
   versions: Record<string, number> | null; version: number; survey_id: string | null; marks: Record<string, string[]>; history: RecoveryEvent[]; attempts: RecoveryAttempt[]
   comment: { state: string; text: string | null; updated_at: string | null } | null
+  comment_none?: boolean
 }
 type Queue = {
   items: Row[]; counts: Partial<Record<State, number>>; documents: { id: string; name: string }[]
@@ -53,8 +54,9 @@ type Draft = { marks: Record<string, string[]>; comment: Comment | ''; content: 
 const draftOf = (detail?: Detail): Draft => ({
   marks: detail?.marks ?? {},
   comment: detail?.comment?.state === 'transcribed' ? 'transcribe'
-    // Sem comentário só é decisão do operador enquanto a recuperação vale: desfeita, volta a não informado.
-    : detail?.comment?.state === 'pending' ? 'later' : detail?.recovery_state === 'recovered' ? 'none' : '',
+    // Sem comentário só é decisão do operador com a recuperação vigente ou restaurada pelo desfazimento.
+    : detail?.comment?.state === 'pending' ? 'later'
+    : detail?.recovery_state === 'recovered' || detail?.comment_none ? 'none' : '',
   content: detail?.comment?.text ?? '',
 })
 const commentLabels: Record<Comment | '', string> = {

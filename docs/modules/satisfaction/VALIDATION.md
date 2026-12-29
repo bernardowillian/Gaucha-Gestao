@@ -926,3 +926,20 @@ Este registro prevalece sobre os "NÃO EXECUTADA" das subseções anteriores, es
 - **Limites:** nesse último caso as marcas múltiplas da recuperação anterior não são restauradas, e um campo cuja alternativa final não mudou ainda pode mostrar as marcas da recuperação desfeita. A interface nativa não foi alterada. Respostas já salvas não foram corrigidas automaticamente.
 - [Testes de regressão](../../../tests/satisfaction-main-consistency.test.tsx): telas e adaptador reais, servidor sintético. Três dos cinco casos falham sem a correção; cancelamento e novo salvamento são controles.
 - Homologação humana: **NÃO EXECUTADA**. **PROD NO-GO.**
+
+### Aceite da PR #176 · 29/12/2026
+
+Este registro prevalece sobre o "NÃO EXECUTADA" acima. O mantenedor homologou o SHA `1018963282a32ecabfee6c7abcd76401eb3b03ce`: primeiro desfazimento com 8 de 8 critérios aprovados e restauração de comentários com 5 de 5, sem ressalvas. Autorizou explicitamente o merge da [PR #176](https://github.com/bernardowillian/Gaucha-Gestao/pull/176). Aceite verbal, sem review formal `APPROVED`. **PROD NO-GO.**
+
+## R02 · Restauração integral da recuperação anterior · 29/12/2026
+
+- **Regra:** [desfazer restaura a recuperação anterior](SAT06_NATIVE_FRONTEND.md#desfazer-restaura-a-recuperação-anterior).
+- **Defeito:** ao desfazer uma segunda recuperação, a tela usava as marcas do último `save`, justamente o desfeito. Com a mesma alternativa consolidada voltavam as marcas desfeitas; com alternativa diferente sumiam as marcas anteriores. **Não existe comentário** voltava como não informado.
+- **Causa:** o adaptador identificava as marcas apenas pela versão da resposta, que só muda com o estado ou a alternativa final, e ignorava os desfazimentos do histórico.
+- **Correção:** somente no frontend. Sem migration, sem mudança de RPC, schema ou autorização e sem alterar dados. O `page_history` já devolvido por `sat04_form` é suficiente para decisões gravadas com marcas.
+- **Antes, no DEV:** pesquisa sintética `OMR sintético R06 fluxo`, tela operacional com hash e RPCs reais. Com Satisfeito + Razoável seguido de Satisfeito + Insatisfeito, desfazer mostrou Satisfeito + Insatisfeito. Com Satisfeito + Razoável seguido de Insatisfeito, mostrou só Satisfeito e comentário não informado.
+- **Depois, no DEV:** as mesmas páginas mostraram Satisfeito + Razoável e a situação anterior do comentário. Salvar sem editar persistiu as duas marcas e "none". Salvamento, desfazimento e novo salvamento em outra página restauraram a primeira recuperação nas duas vezes, com todas as decisões no histórico.
+- [Regressões](../../../tests/satisfaction-main-consistency.test.tsx): quatro dos dez casos novos falham sem a correção. O servidor sintético passou a ordenar marcas pelo enum, devolver os campos do histórico, restaurar o comentário e recusar desfazimento após revisão, como a RPC. A [prova do ledger](../../../tests/integration/sat05-ledger.sql) confere em PostgreSQL os campos do histórico usados na reconstrução.
+- **Expectativa alterada:** o caso do R01 que desfaz uma segunda recuperação passou a esperar **Não existe comentário**, registrado na anterior, em vez de não informado.
+- **Limites:** salvamentos sem marcas registradas (formato SAT-05 anterior e histórico importado) não permitem reconstruir múltiplas, e a tela mostra a alternativa gravada. A interface nativa não foi alterada.
+- Homologação humana: **NÃO EXECUTADA**. **PROD NO-GO.**
