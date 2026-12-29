@@ -28,6 +28,8 @@ APP = Path("/opt/gaucha-gestao/c30")
 ROOT = c30.ROOT
 LAST = "c30-update-last.json"
 LOG = "c30-updates.log"
+# SHA do frontend publicado em diretório sem SHA no nome, como o da instalação inicial.
+WEB = "c30-web.json"
 MINIMUM_FREE = 5 * 1024 ** 3
 SERVICES = (*c30.BASE, *c30.SATISFACTION)
 # Imagens próprias, identificadas por C30_RELEASE, e o serviço que constrói cada uma.
@@ -42,8 +44,9 @@ INPUTS = {
                      "apps/satisfaction/sat05_worker.py", "apps/satisfaction/satisfaction_domain/"),
     "kong": ("infra/local/docker/kong.Dockerfile", "infra/local/config/kong"),
 }
-FRONTEND = ("apps/web/", "package.json", "package-lock.json", "scripts/verify-build.mjs",
-            "infra/c30/web.Dockerfile")
+# Receita da compilação em contêiner. O frontend instalado antes dela não foi compilado por ela.
+WEB_RECIPE = ("infra/c30/web.Dockerfile", "infra/c30/web.Dockerfile.dockerignore")
+FRONTEND = ("apps/web/", "package.json", "package-lock.json", "scripts/verify-build.mjs", *WEB_RECIPE)
 # Operação no host: não recriam contêiner, mas passam a valer com o novo `current`.
 TOOLING = ("infra/c30/c30.py", "infra/c30/update.py", "infra/c30/migration_guard.py", "infra/c30/compose.yaml",
            "infra/local/local-dev.py", "infra/local/sat05_notebook.py", "infra/local/sat05_runtime_proof.py")
@@ -112,6 +115,19 @@ def changed(older, newer):
 
 def under(paths, prefixes):
     return [path for path in paths if path.startswith(tuple(prefixes))]
+
+
+def frontend_changed(published, sha):
+    """Há mudança a publicar? A receita introduzida depois do frontend publicado vale desde a introdução."""
+    paths = under(changed(published, sha), FRONTEND)
+    for path in under(paths, WEB_RECIPE):
+        if path not in WEB_RECIPE or git("ls-tree", published, "--", path):
+            continue
+        introduced = git("log", "--first-parent", "--diff-filter=A", "--format=%H", f"{published}..{sha}",
+                         "--", path).split()[-1]
+        if git("ls-tree", introduced, "--", path) == git("ls-tree", sha, "--", path):
+            paths.remove(path)
+    return bool(paths)
 
 
 def definitions(values, root, tag):
@@ -274,14 +290,18 @@ def make_plan(values, sha, app):
         if git("rev-parse", "HEAD", root=old_root) != deployed:
             c30.refuse("o link current e o C30_RELEASE apontam para versões diferentes.")
         web_from = os.readlink(web) if web.is_symlink() else None
-    # Diretório de instalação sem SHA no nome corresponde ao backend: nenhum frontend posterior foi publicado.
+    # Diretório sem SHA no nome: vale o SHA registrado para ele. Sem registro, nenhum frontend posterior
+    # à instalação foi publicado, e ele corresponde ao backend.
     web_name = Path(web_from).name if web_from else ""
-    web_deployed = web_name if re.fullmatch(r"[a-f0-9]{40}", web_name) else deployed
+    if re.fullmatch(r"[a-f0-9]{40}", web_name):
+        web_deployed = web_name
+    else:
+        web_deployed = (read_json(c30.STATE / WEB) or {}).get(web_from, deployed)
 
     paths = changed(deployed, sha)
     services, build, blockers = backend_changes(values, paths, old_root, sha)
     blockers += c30.unreadable()
-    frontend = bool(under(changed(web_deployed, sha), FRONTEND))
+    frontend = frontend_changed(web_deployed, sha)
     files = pending_files(values)
     kinds = migration_guard.classify(files)
     backend = bool(services or files or under(paths, TOOLING))
@@ -551,6 +571,9 @@ def apply(values, sha, authorized, app=APP, no_return=(), destructive=(), no_bac
         journal["backend"] = plan["backend"] or previous.get("backend", False)
         journal["touched"] = previous.get("touched", False)
         journal["phase"] = "início"
+        # Antes de o C30_RELEASE mudar: depois disso ele já não diz qual frontend está publicado.
+        if plan["web_from"] and Path(plan["web_from"]).name != plan["web_deployed"]:
+            c30.atomic_private(c30.STATE / WEB, json.dumps({plan["web_from"]: plan["web_deployed"]}))
         save(journal)
         if risky:
             record("alto risco aceito sem backup restaurável", target=sha, migrations=sorted(risky))

@@ -797,6 +797,143 @@ class FirstUp(unittest.TestCase):
                         self.assertFalse((self.state / c30.UPDATE_JOURNAL).exists())
 
 
+# Conjunto real de `git diff --name-status ebcc005e679d6d5560b62f9288e535897ee6de6b..HEAD` na PR #173.
+# Fixado aqui porque a CI faz checkout raso, sem o histórico.
+MODIFIED = (".github/workflows/infra-validate.yml", "docs/README.md", "docs/architecture/BACKUP_RECOVERY.md",
+            "docs/architecture/DATA_MODEL.md", "docs/operations/C30_BACKUP_OPERATIONAL_PLAN.md",
+            "docs/operations/C30_INSTALLATION.md", "infra/c30/c30.py", "infra/c30/rehearse.py",
+            "tests/infra/test_c30.py")
+ADDED = ("infra/c30/migration_guard.py", "infra/c30/update.py", "infra/c30/web.Dockerfile",
+         "infra/c30/web.Dockerfile.dockerignore")
+
+
+class Adoption(unittest.TestCase):
+    """B1: a receita de compilação introduzida pela ferramenta não é mudança do frontend publicado."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.repository, self.state, self.app = self.root / "repo", self.root / "state", self.root / "app"
+        self.repository.mkdir()
+        self.state.mkdir()
+        (self.app / "releases").mkdir(parents=True)
+        self.git("init", "-q")
+        self.base = self.commit(*MODIFIED, "apps/web/index.html")
+        self.adopted = self.commit(*MODIFIED, *ADDED)
+        self.config = self.root / "config"
+        with contextlib.redirect_stdout(io.StringIO()):
+            c30.init(self.config, "https://c30.example.test", self.root / "data", mount="")
+        values = c30.settings(self.config)
+        values["C30_RELEASE"] = self.base
+        c30.write_env(self.config, values)
+        (self.app / "current").symlink_to(self.checkout(self.base))
+        self.built = []
+        usage = type("Usage", (), {"free": update.MINIMUM_FREE})
+        compose = {"services": {name: {} for name in update.SERVICES}}
+        for target, name, value in (
+                (c30, "STATE", self.state), (update, "check_target", lambda sha: None),
+                (update, "start_database", lambda values: None), (update, "definitions", lambda *args: compose),
+                (update, "pending_files", lambda values: []), (update, "unhealthy", lambda values: []),
+                (update, "provisioned", lambda values: False), (update, "docker_root", lambda: str(self.root)),
+                (update.shutil, "disk_usage", lambda path: usage), (update, "check_health", lambda *args: None),
+                (update, "build_web", self.build), (c30, "unreadable", lambda: []),
+                (c30, "check_mount", lambda values: None), (c30, "check_marker", lambda values: None),
+                (c30, "sql", lambda values, query, **options: "0"), (c30, "docker", lambda *args, **options: ""),
+                (c30, "resume", lambda values, here=None: None), (c30, "up", lambda *args, **options: None)):
+            patcher = patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def git(self, *args):
+        return c30.run(["git", "-c", "user.name=ensaio", "-c", "user.email=ensaio@example.test",
+                        "-C", str(self.repository), *args])
+
+    def commit(self, *paths):
+        for path in paths:
+            file = self.repository / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            with file.open("a") as stream:
+                stream.write("# sintético\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "sintético")
+        return self.git("rev-parse", "HEAD")
+
+    def checkout(self, sha):
+        path = self.app / "releases" / sha
+        if not path.exists():
+            c30.run(["git", "clone", "-q", str(self.repository), str(path)])
+            c30.run(["git", "-C", str(path), "checkout", "-q", sha])
+        return path
+
+    def publish(self, name):
+        (self.app / "web/releases" / name).mkdir(parents=True)
+        update.point(self.app / "web/current", self.app / "web/releases" / name)
+
+    def build(self, values, sha, app):
+        self.built.append(sha)
+        (app / "web/releases" / sha).mkdir(parents=True, exist_ok=True)
+        return app / "web/releases" / sha
+
+    def plan(self, sha):
+        with patch.object(update, "ROOT", self.checkout(sha)):
+            return update.make_plan(c30.settings(self.config), sha, self.app)
+
+    def apply(self, sha):
+        with patch.object(update, "ROOT", self.checkout(sha)), contextlib.redirect_stdout(io.StringIO()):
+            update.apply(c30.settings(self.config), sha, [], self.app)
+
+    def test_first_adoption_changes_only_the_tool(self):
+        # Diretório publicado pela instalação, sem SHA no nome, ou nomeado pelo SHA instalado.
+        for name in ("inicial", self.base):
+            with self.subTest(published=name):
+                self.publish(name)
+                (self.state / "c30-web.json").unlink(missing_ok=True)
+                values = c30.settings(self.config)
+                values["C30_RELEASE"] = self.base
+                c30.write_env(self.config, values)
+                update.point(self.app / "current", self.checkout(self.base))
+                plan = self.plan(self.adopted)
+                self.assertEqual((plan["services"], plan["build"], plan["frontend"], plan["migrations"],
+                                  plan["backend"], plan["blockers"]), ([], [], False, {}, True, []))
+                self.apply(self.adopted)
+                self.assertEqual(self.built, [])
+                self.assertEqual((self.app / "web/current").resolve().name, name)
+                self.assertEqual((self.app / "current").resolve().name, self.adopted)
+                # Depois da adoção, o frontend continua sendo o da versão instalada, sem recompilar.
+                for paths in (["docs/README.md"], ["infra/c30/update.py"]):
+                    later = self.commit(*paths)
+                    plan = self.plan(later)
+                    self.assertEqual((plan["web_deployed"], plan["frontend"]), (self.base, False), paths)
+                self.apply(later)
+                self.assertEqual((self.plan(later)["web_deployed"], self.built), (self.base, []))
+
+    def test_later_frontend_and_recipe_changes_are_still_detected(self):
+        self.publish("inicial")
+        self.apply(self.adopted)
+        for path in ("apps/web/index.html", "infra/c30/web.Dockerfile",
+                     "infra/c30/web.Dockerfile.dockerignore"):
+            with self.subTest(path=path):
+                self.git("checkout", "-q", self.adopted)
+                changed = self.commit(path)
+                self.assertTrue(self.plan(changed)["frontend"])
+                later = self.commit("docs/README.md")  # Não publicada: continua pendente.
+                self.assertTrue(self.plan(later)["frontend"])
+        self.apply(later)
+        self.assertEqual(self.built, [later])
+        self.assertEqual((self.app / "web/current").resolve().name, later)
+        self.assertEqual(self.plan(later)["web_deployed"], later)
+        with patch.object(update, "ROOT", self.checkout(later)), contextlib.redirect_stdout(io.StringIO()):
+            update.rollback(c30.settings(self.config), self.app)
+        self.assertEqual((self.app / "web/current").resolve().name, "inicial")
+        self.assertEqual(self.plan(later)["web_deployed"], self.base)
+
+    def test_recipe_changed_between_introduction_and_adoption_is_detected(self):
+        self.publish("inicial")
+        changed = self.commit("infra/c30/web.Dockerfile")
+        self.assertTrue(self.plan(changed)["frontend"])
+
+
 class Ledger(unittest.TestCase):
     def test_interrupted_registration_is_completed_only_for_identical_authorized_bytes(self):
         name = sorted(path.name for path in (ROOT / "supabase/migrations").glob("*.sql"))[0]

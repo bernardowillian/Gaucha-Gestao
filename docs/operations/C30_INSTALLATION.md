@@ -208,6 +208,8 @@ A versão instalada (`ebcc005`) tem uma retomada que ignora o registro de atuali
 2. `apply`. Somente o link `current` e o `C30_RELEASE` mudam, e as imagens existentes ganham o nome da nova versão.
 3. Conferir que os IDs dos contêineres são os mesmos, fazer login e ler um registro real existente.
 
+A adoção não publica frontend: o plano continua mostrando em `Frontend implantado` o SHA instalado, registrado em `/var/lib/gaucha-backup/c30-web.json` quando o diretório publicado não tem o SHA no nome. A receita de compilação (`web.Dockerfile` e `dockerignore`), que o frontend instalado não usou, só conta como mudança quando alterada depois de introduzida.
+
 A partir daí, a versão implantada respeita o registro pendente. O checkout `ebcc005` continua no host: não executar o `c30.py migrate` dele, que contorna a ferramenta.
 
 ### Cuidados permanentes
