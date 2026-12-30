@@ -55,6 +55,8 @@ export class QueueSnapshot {
   private renewed = new WeakMap<object, Map<string, number>>()
   private marks = 0
   private collections = new Map<string, Collection<unknown>>()
+  /** Item aberto que Atualizar fila mantém na tela, sem esperar a carga em ordem alcançá-lo. */
+  open?: string
 
   /** Descarta tudo: troca de filtro ou Atualizar fila. Leituras em voo ficam no mapa antigo. */
   clear() {
@@ -62,6 +64,12 @@ export class QueueSnapshot {
     this.stale = new Map()
     for (const collection of this.collections.values()) collection.cancel()
     this.collections = new Map()
+    this.open = undefined
+  }
+
+  /** Leitura já guardada, sem pedir outra. */
+  peek<T>(key: string) {
+    return this.reads.get(key) as T | undefined
   }
 
   collection<T>(key: string, step: () => ConstructorParameters<typeof Collection<T>>[0]): Collection<T> {

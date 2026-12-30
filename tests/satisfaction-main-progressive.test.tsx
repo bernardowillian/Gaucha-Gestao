@@ -139,7 +139,8 @@ describe("comentários em partes", { timeout: 60000 }, () => {
     fireEvent.click(button("Atualizar fila"));
     await waitFor(() => expect(counter("Aguardando transcrição")).toBe("80"));
     await ready();
-    expect(selectedRow()).toContain(id(31));
+    // O editor libera antes; a linha aparece quando a carga alcança o item.
+    await waitFor(() => expect(document.querySelector('[aria-pressed="true"]')?.textContent).toContain(id(31)));
     expect(field().value).toBe("rascunho");
   });
 

@@ -42,11 +42,22 @@ async function render(id: string, page: number, signal: AbortSignal) {
   }
 }
 
-async function evidence(form: string, indicator: string, signal: AbortSignal) {
-  const f = await rpc('sat04_form', { p_form: form }, signal)
-  if (!f?.document_id || !f.page_number) return
+/** Página de origem da própria ficha, vinda da leitura autorizada que a tela já fez. */
+export type CropSource = { research: string; document: string | null; page: number | null }
+
+async function evidence(form: string, indicator: string, signal: AbortSignal, source?: CropSource) {
+  let research = source?.research
+  let document = source?.document
+  let page = source?.page
+  if (!research || !document || !page) {
+    const f = await rpc('sat04_form', { p_form: form }, signal)
+    research = f?.research_id
+    document = f?.document_id
+    page = f?.page_number
+    if (!research || !document || !page) return
+  }
   const [match] = await focusedEvidence(
-    { p_research: f.research_id, p_document: f.document_id, p_page: f.page_number }, indicator, signal,
+    { p_research: research, p_document: document, p_page: page }, indicator, signal,
   )
   if (!match || match.kind === 'page') return
   const response = await fetchPrivateObject(match.object_key.endsWith('.jpg') ? 'satisfaction-history' : 'satisfaction-evidence', match.object_key, signal)
@@ -54,15 +65,16 @@ async function evidence(form: string, indicator: string, signal: AbortSignal) {
   return response.blob()
 }
 
-export function useMedia(id: string, selector: number | string) {
+export function useMedia(id: string, selector: number | string, source?: CropSource) {
   const [revision, setRevision] = useState(0)
-  const key = id + '/' + selector + '/' + revision
+  const origin = source ? [source.research, source.document, source.page].join('/') : ''
+  const key = [id, selector, origin, revision].join('/')
   const [result, setResult] = useState<{ key: string; url?: string; failed?: boolean; incomplete?: boolean }>()
   useEffect(() => {
     const controller = new AbortController()
     const signal = controller.signal
     let url: string | undefined
-    const load = typeof selector === 'number' ? render(id, selector, signal) : evidence(id, selector, signal)
+    const load = typeof selector === 'number' ? render(id, selector, signal) : evidence(id, selector, signal, source)
     void load
       .then((blob) => {
         if (signal.aborted) return
@@ -76,13 +88,16 @@ export function useMedia(id: string, selector: number | string) {
       controller.abort()
       if (url) URL.revokeObjectURL(url)
     }
-  }, [id, selector, key])
+    // `key` resume id, seletor e origem: o objeto `source` muda a cada desenho sem mudar o recorte.
+  }, [key])
   const retry = () => setRevision((n) => n + 1)
   return result?.key === key ? { ...result, retry } : undefined
 }
 
-export function PrivateCrop({ id, selector, alt }: { id: string; selector: string | number; alt: string }) {
-  const media = useMedia(id, selector)
+export function PrivateCrop({ id, selector, alt, source }: {
+  id: string; selector: string | number; alt: string; source?: CropSource
+}) {
+  const media = useMedia(id, selector, source)
   if (media?.failed) return <div role="alert">
     <p>{media.incomplete
       ? 'Busca do recorte incompleta. Tente novamente ou consulte a imagem original da página.'
