@@ -971,3 +971,21 @@ Este registro atualiza a linha "Homologação humana: NÃO EXECUTADA" da seção
 
 - **Autorização:** a [matriz](../../../tests/satisfaction-rls-database.test.ts) compara, no mesmo banco antes e depois da migration, linhas visíveis, `in_scope` das seis permissões e o resultado de leituras e escritas pelas RPCs para 18 contextos, inclusive outra unidade, setor, perfil e atribuição inativos, sessão ausente, expirada, revogada, alheia ou anônima, credencial temporária e identidade técnica. Sem divergência.
 - **Limites:** o ganho não se aplica a `sat05_decide_page`, que não passava por essa política. O carregamento das filas segue com um `sat04_form` por ficha. Sem medição na C30. Homologação operacional de desempenho a coordenar com a próxima otimização. **PROD NO-GO.**
+
+## Filas operacionais · carga inicial · 30/12/2026
+
+- **Causa medida:** Comentários e Revisão de votos pediam um `sat04_form` por ficha antes de mostrar qualquer item. As RPCs de resumo não devolvem respostas nem situação do comentário.
+- **Correção:** somente na [interface operacional](SAT06_NATIVE_FRONTEND.md#filas-operacionais-após-salvar--29122026), sem RPC, RLS, migration ou dependência nova.
+- **Método:** DEV pessoal, `main` em `5e11a23` antes, mesma pesquisa sintética (240 páginas, 220 fichas, 20 páginas rejeitadas, 80 comentários, 59 votos pendentes), usuário gestor sintético, Chromium em 1366×900, sem rede entre cliente e servidor. Tempo da navegação até os controles do primeiro item aceitarem ação, sem contar a renderização do PDF. Requisições a `/rest/v1/`.
+
+| Fila | Primeiro item, antes → depois | Requisições até operar | Atualizar fila | Filtro | Fila completa depois |
+| --- | --- | --- | --- | --- | --- |
+| Comentários | 7,9–8,1 s → 1,1–1,2 s | 248 → 42 | 7,8 → 0,9 s | 8,3 → 1,1 s | 9,2–10,0 s |
+| Votos | 8,4–8,7 s → 0,9 s | 247 → 37 | 9,7 → 0,8 s | não medido → 0,7 s | 7,0–8,7 s |
+| Recuperação | 0,5 s → 0,4 s | 22 → 22 | 0,5 → 0,4 s | 0,3 → 0,3 s | 0,4 s |
+
+- O total de consultas não mudou: cerca de 250 por carga completa. A fila completa leva até cerca de 1,5 s a mais que antes, pelo intervalo entre atualizações da tela.
+- Com a fila ainda chegando: salvar e avançar em 0,8–0,9 s e pular em 0,1–0,3 s. Com ela completa: 0,5–0,6 s e 0,1–0,2 s.
+- [Testes](../../../tests/satisfaction-main-progressive.test.tsx): telas e adaptador reais, servidor sintético, até 240 formulários.
+- **Limites:** contadores, navegação além do que já chegou e filtros sem item no início da fila esperam a leitura correspondente, até o tempo da carga completa. O custo total cresce com o número de fichas. Sem medição na C30. **PROD NO-GO.**
+- **Dados criados no DEV:** pesquisa `Perf filas 240 sintética` e um usuário `sat-perf-…@example.test`, gestor da unidade sintética A, mantidos para a homologação.

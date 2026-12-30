@@ -29,7 +29,8 @@ type Details = Decision & { version: number;
   history: (Decision & { at: string })[]
 }
 type Page<T> = { items: T[]; more: boolean }
-type Queue = Page<Item> & { totals: Record<State | 'detected', number> }
+// Enquanto a fila completa chega não há totais, e `loaded` informa quantos formulários já vieram.
+type Queue = Page<Item> & { loaded?: number; totals?: Record<State | 'detected', number> }
 
 function OriginLabel({ item }: { item: Origin }) {
   return <div className="comment-origin">
@@ -167,6 +168,8 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
   // O item aberto durante Atualizar fila permanece na tela, mesmo que saia do filtro.
   const [held, setHeld] = useState<Item | Origin>()
   const [refreshAsked, setRefreshAsked] = useState(false)
+  // Item que a releitura precisa alcançar antes de liberar a tela.
+  const [keep, setKeep] = useState('')
   const loadScopedBatches = useCallback((signal: AbortSignal) => fixedCampaign
     ? request<Awaited<ReturnType<typeof loadBatches>>>(`/imports?campaign_id=${fixedCampaign}`, { signal })
     : loadBatches(signal), [fixedCampaign])
@@ -187,19 +190,24 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
   const endpoint = lookup ? '/surveys' : '/imports/comments'
   const scope = `${endpoint}?${query}`
   query.set('offset', String(offset))
+  if (keep) query.set('keep', keep)
   const path = `${endpoint}?${query}`
   const load = useCallback((signal: AbortSignal) => request<Queue | Page<Origin>>(path, { signal, snapshot }), [path, snapshot])
   const results = useResource(path, load, scope)
   const visibleOffset = Number(new URLSearchParams(results.dataKey?.split('?')[1]).get('offset'))
   const items = results.data?.items ?? []
+  const loaded = results.data && 'loaded' in results.data ? results.data.loaded : undefined
+  const loading = loaded !== undefined
   const totals = results.data && 'totals' in results.data ? results.data.totals : undefined
   const heldAt = held ? items.findIndex(item => item.survey_id === held.survey_id) : -1
   const current = heldAt >= 0 ? heldAt : Math.max(0, Math.min(position - visibleOffset, items.length - 1))
   // Fora do filtro, o sucessor já ocupa a posição do item retido.
   const missing = !!held && heldAt < 0
-  const selected = held ? items[heldAt] ?? held : !lookup || chosen ? items[current] : undefined
+  // A posição pedida ainda não chegou: não mostrar outro formulário no lugar dele.
+  const awaiting = loading && position - visibleOffset >= items.length
+  const selected = held ? items[heldAt] ?? held : !awaiting && (!lookup || chosen) ? items[current] : undefined
   const following = missing ? current : current + 1
-  const hasNext = following < items.length || !!results.data?.more
+  const hasNext = following < items.length || !!results.data?.more || loading
   const hasPrevious = current > 0 || offset > 0
   const detailPath = selected ? `/comments/${selected.survey_id}` : ''
   const loadDetail = useCallback((signal: AbortSignal) =>
@@ -209,8 +217,11 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
     results.refreshing || (!!selected && details.refreshing))
 
   useEffect(() => {
-    if (!results.refreshing && results.data && !items.length && offset) setPosition(offset - 1)
+    if (!results.refreshing && results.data && !loading && !items.length && offset) setPosition(offset - 1)
   }, [results.data, results.refreshing, items.length, offset])
+
+  // Declarado após as leituras: ao sair, elas são canceladas antes do descarte.
+  useEffect(() => () => snapshot.clear(), [snapshot])
 
   useLayoutEffect(() => {
     if (!busy && !results.refreshing && details.data && selected &&
@@ -219,12 +230,13 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
       input.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
       focusNext.current = undefined
     }
-    if (!results.refreshing && !selected) focusNext.current = undefined
+    if (!results.refreshing && !loading && !selected) focusNext.current = undefined
   }, [selected, busy, results.refreshing, details.data])
 
   function refresh() {
     viewport.preserve()
     setHeld(selected)
+    setKeep(selected?.survey_id ?? '')
     setRefreshAsked(true)
     setMessage('')
     snapshot.clear()
@@ -236,7 +248,7 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
   function resetList() {
     viewport.reset()
     snapshot.clear()
-    setHeld(undefined); setRefreshAsked(false)
+    setHeld(undefined); setRefreshAsked(false); setKeep('')
     setPosition(0); setChosen(false); setMessage('')
     focusNext.current = undefined
   }
@@ -299,21 +311,23 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
         </select></label>
       </>}
     </fieldset>
-    {totals && <dl className="panel import-counts comment-totals" aria-label="Resumo dos comentários">
-      {Object.entries({ 'Possíveis detectados': totals.detected, 'Aguardando transcrição': totals.pending,
-        'Transcritos': totals.transcribed, 'Falsos positivos': totals.dismissed }).map(([label, value]) =>
-        <div key={label}><dt>{label}</dt><dd>{formatNumber(value)}</dd></div>)}
+    {(totals || loading) && <dl className="panel import-counts comment-totals" aria-label="Resumo dos comentários">
+      {Object.entries({ 'Possíveis detectados': totals?.detected, 'Aguardando transcrição': totals?.pending,
+        'Transcritos': totals?.transcribed, 'Falsos positivos': totals?.dismissed }).map(([label, value]) =>
+        <div key={label}><dt>{label}</dt><dd>{value === undefined ? '…' : formatNumber(value)}</dd></div>)}
     </dl>}
     <div className="queue-toolbar">
-      <p className="registry-hint queue-feedback" role="status">{message}</p>
+      <p className="registry-hint queue-feedback" role="status">{message}{loading && !results.error &&
+        ` Carregando a fila completa: ${formatNumber(loaded)} formulários lidos.`}</p>
       <button type="button" className="button button-secondary" disabled={working || details.refreshing && !!selected} onClick={refresh}>
         {refreshAsked && results.refreshing ? 'Atualizando…' : 'Atualizar fila'}</button>
     </div>
     {batches.error && <ErrorState message={batches.error} retry={batches.reload} />}
     {results.error && <ErrorState message={results.error} retry={results.reload} />}
-    {!results.error && !results.data && <p className="loading" role="status">Carregando…</p>}
+    {!results.error && (!results.data || loading && !selected && (!lookup || chosen || !items.length)) &&
+      <p className="loading" role="status">Carregando…</p>}
     <div ref={viewport.workspace} className="queue-workspace">
-      {results.data && !items.length && !selected && <section className="panel">
+      {results.data && !loading && !items.length && !selected && <section className="panel">
         <EmptyState icon={MessageSquareText} title={lookup ? 'Nenhum formulário encontrado' : 'Nenhum comentário encontrado'} />
       </section>}
       {(!!items.length || selected) && <div className="comment-grid">

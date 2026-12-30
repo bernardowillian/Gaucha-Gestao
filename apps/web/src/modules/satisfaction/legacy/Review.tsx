@@ -17,7 +17,8 @@ type Item = {
   page: number; detected: string[] | null; confirmed: string[] | null; reason: string; reason_code: string | null
   suggestion: string | null; version: string; rule: string | null; has_evidence: boolean
 }
-type ReviewPage = { kept?: Item | null; items: Item[]; more: boolean; totals: Record<'pending' | 'reviewed' | 'multiple', number> }
+// Enquanto a fila completa chega não há totais, e `loaded` informa quantos formulários já vieram.
+type ReviewPage = { kept?: Item | null; items: Item[]; more: boolean; loaded?: number; totals?: Record<'pending' | 'reviewed' | 'multiple', number> }
 const pageSize = 30
 const voteKey = (item: Item) => `${item.survey_id}/${item.indicator}`
 export const voteStates: Record<string, string> = {
@@ -205,16 +206,22 @@ export function Review({ campaign, params }: { campaign: string; params: URLSear
   // Fora do filtro, o sucessor já ocupa a posição do voto retido.
   const missing = !!held && heldAt < 0
   const kept = held && keep === voteKey(held) ? data?.kept : undefined
-  const selected = held ? items[heldAt] ?? kept ?? held : items[index]
+  const loading = data?.loaded !== undefined
+  // A posição pedida ainda não chegou: não mostrar outro voto no lugar dela.
+  const awaiting = loading && position - visibleOffset >= items.length
+  const selected = held ? items[heldAt] ?? kept ?? held : awaiting ? undefined : items[index]
   const gone = missing && kept === null && !refreshing
   const following = missing ? index : index + 1
-  const hasNext = Boolean(data?.more || following < items.length)
+  const hasNext = Boolean(data?.more || following < items.length || loading)
 
   const viewport = useQueueViewport(selected && voteKey(selected), refreshing)
 
   useEffect(() => {
-    if (!refreshing && data && !data.items.length && offset) setPosition(offset - 1)
+    if (!refreshing && data && !loading && !data.items.length && offset) setPosition(offset - 1)
   }, [data, offset, refreshing])
+
+  // Declarado após as leituras: ao sair, elas são canceladas antes do descarte.
+  useEffect(() => () => snapshot.clear(), [snapshot])
 
   function refresh() {
     viewport.preserve()
@@ -286,20 +293,21 @@ export function Review({ campaign, params }: { campaign: string; params: URLSear
       </p>}
     </fieldset>
     {data && <dl className="panel import-counts comment-totals" aria-label="Resumo da revisão">
-      {Object.entries({ 'Votos pendentes': data.totals.pending, 'Revisados por uma pessoa': data.totals.reviewed,
-        'Múltiplos resolvidos automaticamente': data.totals.multiple }).map(([label, value]) =>
-        <div key={label}><dt>{label}</dt><dd>{formatNumber(value)}</dd></div>)}
+      {Object.entries({ 'Votos pendentes': data.totals?.pending, 'Revisados por uma pessoa': data.totals?.reviewed,
+        'Múltiplos resolvidos automaticamente': data.totals?.multiple }).map(([label, value]) =>
+        <div key={label}><dt>{label}</dt><dd>{value === undefined ? '…' : formatNumber(value)}</dd></div>)}
     </dl>}
     <div className="queue-toolbar">
-      <p className="registry-hint queue-feedback" role="status">{message}</p>
+      <p className="registry-hint queue-feedback" role="status">{message}{loading && !error &&
+        ` Carregando a fila completa: ${formatNumber(data!.loaded!)} formulários lidos.`}</p>
       <button type="button" className="button button-secondary" disabled={busy || refreshing} onClick={refresh}>
         {refreshAsked && refreshing ? 'Atualizando…' : 'Atualizar fila'}</button>
     </div>
     {lots.error && <ErrorState message={lots.error} retry={lots.reload} />}
     {error && <ErrorState message={error} retry={reload} />}
-    {!error && !data && <p className="panel loading" role="status">Carregando ocorrências…</p>}
+    {!error && (!data || loading && !selected) && <p className="panel loading" role="status">Carregando ocorrências…</p>}
     <div ref={viewport.workspace} className="queue-workspace">
-      {data && !items.length && !offset && !selected && <section className="panel import-panel"><EmptyState icon={ClipboardCheck}
+      {data && !loading && !items.length && !offset && !selected && <section className="panel import-panel"><EmptyState icon={ClipboardCheck}
         title={state === 'pending' ? 'Nenhum voto aguardando revisão' : 'Nenhuma ocorrência'}>
         Altere os filtros para consultar outras leituras.
       </EmptyState></section>}

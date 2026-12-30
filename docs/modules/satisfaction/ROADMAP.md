@@ -208,8 +208,8 @@ Os registros acima são históricos. Prevalecem o aceite integral e os [adiament
 
 **Desempenho das filas (29/12/2026).** O mantenedor observou lentidão na C30. A correção dos salvamentos na interface operacional está [em homologação](VALIDATION.md#filas-operacionais--salvamentos--29122026). A primeira tentativa (PR #174) atingiu apenas a interface alternativa. Seguem pendentes, cada uma com autorização própria:
 
-- carga inicial e atualização manual das filas, que ainda leem uma ficha por vez: exigem projeção agregada ou mudança de permissão no banco, com migration e revisão de segurança;
-- hipótese do diagnóstico, ainda não verificada: a permissão de leitura é reavaliada para todas as pesquisas em cada consulta.
+- a [carga em partes](VALIDATION.md#filas-operacionais--carga-inicial--30122026) libera o primeiro item de Comentários e Votos antes do fim, em homologação junto com a [otimização da RLS](VALIDATION.md#desempenho-da-rls--escopo-de-leitura-por-unidade--29122026);
+- a fila completa ainda é lida uma ficha por vez: reduzir o total de consultas exige projeção agregada no banco, com migration e revisão de segurança.
 
 ### Consolidação das interfaces
 
