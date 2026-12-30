@@ -1,3 +1,51 @@
+/** Coleção lida em segundo plano, em ordem: as linhas já recebidas são sempre um prefixo da fila. */
+export class Collection<T> {
+  readonly rows: T[] = []
+  done = false
+  private failure?: { reason: unknown }
+  private waiting: (() => void)[] = []
+  private readonly controller = new AbortController()
+
+  /** `step` acrescenta o próximo trecho e informa se terminou. Se falhar, é repetido do mesmo ponto. */
+  constructor(private readonly step: (rows: T[], signal: AbortSignal) => Promise<boolean>) { void this.run() }
+
+  get cancelled() { return this.controller.signal.aborted }
+
+  cancel() {
+    this.controller.abort()
+    this.wake()
+  }
+
+  resume() {
+    if (!this.failure) return
+    this.failure = undefined
+    void this.run()
+  }
+
+  /** Espera haver mais do que `seen` linhas, o fim ou o descarte; a falha da leitura é sempre repassada. */
+  async progress(seen: number) {
+    while (this.rows.length <= seen && !this.done && !this.failure && !this.cancelled)
+      await new Promise<void>(resolve => this.waiting.push(resolve))
+    if (this.failure) throw this.failure.reason
+  }
+
+  private wake() {
+    for (const resolve of this.waiting.splice(0)) resolve()
+  }
+
+  private async run() {
+    try {
+      while (!this.done && !this.cancelled) {
+        this.done = await this.step(this.rows, this.controller.signal)
+        this.wake()
+      }
+    } catch (reason) {
+      if (!this.cancelled) this.failure = { reason }
+      this.wake()
+    }
+  }
+}
+
 // Leituras da fila aberta, mantidas só enquanto a tela existe. Após salvar, apenas o item afetado é relido.
 export class QueueSnapshot {
   private reads = new Map<string, unknown>()
@@ -6,11 +54,25 @@ export class QueueSnapshot {
   private since = new WeakMap<object, number>()
   private renewed = new WeakMap<object, Map<string, number>>()
   private marks = 0
+  private collections = new Map<string, Collection<unknown>>()
 
   /** Descarta tudo: troca de filtro ou Atualizar fila. Leituras em voo ficam no mapa antigo. */
   clear() {
     this.reads = new Map()
     this.stale = new Map()
+    for (const collection of this.collections.values()) collection.cancel()
+    this.collections = new Map()
+  }
+
+  collection<T>(key: string, step: () => ConstructorParameters<typeof Collection<T>>[0]): Collection<T> {
+    let found = this.collections.get(key) as Collection<T> | undefined
+    if (found) found.resume()
+    else {
+      found = new Collection<T>(step())
+      this.collections.set(key, found as Collection<unknown>)
+      this.since.set(found.rows, this.marks)
+    }
+    return found
   }
 
   invalidate(key: string) {

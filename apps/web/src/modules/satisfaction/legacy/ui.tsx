@@ -41,19 +41,22 @@ export function useResource<T>(key: string, load: (signal: AbortSignal) => Promi
 
   useEffect(() => {
     const controller = new AbortController()
-    load(controller.signal).then(
-      data => {
-        if (!controller.signal.aborted) setResult({ key, scope: retainFor, attempt, data })
-      },
-      failure => {
-        if (controller.signal.aborted) return
-        const error = errorMessage(failure)
-        setResult(previous => ({
-          key, scope: retainFor, attempt, error,
-          data: retainFor !== undefined && previous?.key === key ? previous.data : undefined,
-        }))
-      },
-    )
+    const apply = (data: T) => {
+      if (controller.signal.aborted) return
+      setResult({ key, scope: retainFor, attempt, data })
+      // Leitura em partes: o restante atualiza os dados sem voltar ao estado de releitura.
+      const { continueLoading } = (data ?? {}) as { continueLoading?: (signal: AbortSignal) => Promise<T> }
+      if (continueLoading) continueLoading(controller.signal).then(apply, fail)
+    }
+    const fail = (failure: unknown) => {
+      if (controller.signal.aborted) return
+      const error = errorMessage(failure)
+      setResult(previous => ({
+        key, scope: retainFor, attempt, error,
+        data: retainFor !== undefined && previous?.key === key ? previous.data : undefined,
+      }))
+    }
+    load(controller.signal).then(apply, fail)
     return () => controller.abort()
   }, [key, load, attempt, retainFor])
 

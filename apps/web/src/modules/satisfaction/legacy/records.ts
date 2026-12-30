@@ -39,24 +39,36 @@ async function unpaged(research: string, signal: AbortSignal, batch?: string) {
   }
 }
 
-async function forms(research: string, signal: AbortSignal, batch: string | null, origin: string | null) {
-  const result: FormDetail[] = []
+// Lê as fichas na ordem da RPC, quatro detalhes por vez. Uma falha é repetida do mesmo ponto.
+function formReader(research: string, batch: string | null, origin: string | null) {
+  let part: import('../api').FormRow[] | undefined
+  let next = 0
   let after: string | null = null
-  while (true) {
-    const part: import('../api').FormRow[] = await rpc(
+  return async (rows: FormDetail[], signal: AbortSignal) => {
+    part ??= await rpc(
       'sat04_forms',
       { p_research: research, p_batch: batch, p_origin: origin, p_after: after },
       signal,
     )
-    for (let i = 0; i < part.length; i += 4) {
-      const chunk = await Promise.all(
-        part.slice(i, i + 4).map((row) => rpc('sat04_form', { p_form: row.id }, signal)),
-      )
-      for (const f of chunk) if (f?.research_id === research) result.push(f)
-    }
-    if (part.length < 100) return result
-    after = part[99].id
+    const chunk = await Promise.all(
+      part!.slice(next, next + 4).map((row) => rpc('sat04_form', { p_form: row.id }, signal)),
+    )
+    for (const f of chunk) if (f?.research_id === research) rows.push(f)
+    next += 4
+    if (next < part!.length) return false
+    if (part!.length < 100) return true
+    after = part![99].id
+    part = undefined
+    next = 0
+    return false
   }
+}
+
+async function forms(research: string, signal: AbortSignal, batch: string | null, origin: string | null) {
+  const step = formReader(research, batch, origin)
+  const rows: FormDetail[] = []
+  while (!(await step(rows, signal)));
+  return rows
 }
 
 const pageKey = (p: Page) => p.document_id + '/' + p.page_number
@@ -110,6 +122,9 @@ type Decision = {
   comment_version?: string | null
   text: string | null
 }
+/** Intervalo mínimo entre as atualizações da tela enquanto a fila completa chega. */
+const PROGRESS_INTERVAL = 400
+
 export async function records(
   path: string,
   q: URLSearchParams,
@@ -289,7 +304,35 @@ export async function records(
     )
   if (!manual && !['reviews', 'imports', 'surveys'].includes(area)) unavailable()
   const origin = manual || q.has('manual_only') ? 'manual' : area === 'reviews' ? 'imported' : null
-  const list = await read(`forms:${scope}:${origin}`, () => forms(c.id, signal, batchId, origin))
+  // Votos e comentários das telas operacionais operam com o início da fila; as demais leituras esperam tudo.
+  const progressive = !manual && (area === 'reviews' || area === 'surveys' || id === 'comments') ? snapshot : undefined
+  const collection = progressive?.collection(`forms:${scope}:${origin}`, () => formReader(c.id, batchId, origin))
+  if (collection && !collection.rows.length) await collection.progress(0)
+  signal.throwIfAborted()
+  const complete = !collection || collection.done
+  const loaded = collection?.rows.length ?? 0
+  const list = collection?.rows ?? await read(`forms:${scope}:${origin}`, () => forms(c.id, signal, batchId, origin))
+  // Fila descartada (filtro ou Atualizar fila) recomeça; incompleta, segue chegando sem travar a tela.
+  const again = () => records(path, q, signal, campaigns, headers, method, body, snapshot)
+  const follow = async (ready: boolean, result: object) => {
+    if (complete) return result
+    if (!ready) {
+      await collection!.progress(loaded)
+      signal.throwIfAborted()
+      return again()
+    }
+    return {
+      ...result,
+      totals: undefined,
+      loaded,
+      continueLoading: async (next: AbortSignal) => {
+        await new Promise(resolve => setTimeout(resolve, PROGRESS_INTERVAL))
+        await collection!.progress(loaded)
+        next.throwIfAborted()
+        return records(path, q, next, campaigns, headers, method, body, snapshot)
+      },
+    }
+  }
   await snapshot?.renew(list, f => f.id, signal, async f => {
     const next = await rpc('sat04_form', { p_form: f.id }, signal)
     return next?.research_id === c.id ? next : undefined
@@ -454,8 +497,9 @@ export async function records(
     const view = q.get('view')
     // O voto aberto é devolvido mesmo quando o filtro já não o alcança.
     const keep = q.get('keep')
-    return {
-      kept: keep ? all.find(v => `${v.survey_id}/${v.indicator}` === keep) ?? null : undefined,
+    const kept = keep ? all.find(v => `${v.survey_id}/${v.indicator}` === keep) ?? null : undefined
+    const result = {
+      kept,
       ...slice(
         all.filter(
           (v) =>
@@ -475,8 +519,11 @@ export async function records(
         multiple: all.filter((v) => v.multiple).length,
       },
     }
+    // Sem o primeiro item da página, ou sem o voto aberto, ainda não há o que mostrar.
+    return follow(result.items.length > 0 && kept !== null, result)
   }
-  return {
+  const keep = q.get('keep')
+  const result = {
     ...slice(
       filtered.filter(
         (f) =>
@@ -492,4 +539,5 @@ export async function records(
       ]),
     ),
   }
+  return follow(result.items.length > 0 && (!keep || items.some(f => f.survey_id === keep)), result)
 }
