@@ -318,3 +318,34 @@ Vale para Revisão de votos, Comentários e Recuperação de páginas da [interf
 - O recorte usa a pesquisa, o documento e a página da [ficha já lida](../../../apps/web/src/modules/satisfaction/legacy/PrivateMedia.tsx), sem outro `sat04_form`. Consumidores sem esse contexto, como a lista de páginas em **Importar PDFs**, continuam consultando a ficha. A autorização segue em `sat06_evidence` e no download autenticado.
 - A Recuperação lê somente a lista de páginas e não mudou.
 - A carga inicial e a atualização manual continuam lendo a fila inteira, uma ficha por consulta. Depois de salvar, a quantidade de consultas remotas não cresce com o total de fichas, mas o navegador ainda percorre a fila guardada para montar posições, filtros e contadores.
+
+## C1 · consultas paginadas das filas
+
+A [migration incremental](../../../supabase/migrations/20261231160000_sat06_queues.sql) acrescenta duas leituras. O menu continua abrindo `legacy/Review.tsx` e `legacy/Comments.tsx` pelo hash. O consumo dessas leituras pertence à C2.
+
+| RPC pública | Parâmetros em ordem |
+| --- | --- |
+| `sat06_vote_queue` | `p_research uuid, p_batch uuid, p_document uuid, p_page integer, p_form uuid, p_view text, p_state text, p_reason text, p_offset integer, p_selected uuid, p_indicator text` |
+| `sat06_comment_queue` | `p_research uuid, p_batch uuid, p_origin text, p_document uuid, p_file text, p_page integer, p_form uuid, p_lookup boolean, p_state text, p_offset integer, p_selected uuid` |
+
+Somente a pesquisa é obrigatória. Passe filtros ausentes como `null` ou omita-os. Os padrões são `p_offset=0`, `p_view='occurrences'`, `p_lookup=false` e os demais opcionais nulos. A pesquisa determina unidade e competência. O lote, documento, número de página física e UUID da ficha restringem esse universo por igualdade. A origem de Votos é sempre importada. Comentários aceita `manual`, `imported` ou ambas e busca trecho literal do nome do PDF com distinção de caixa, inclusive em documentos históricos sem página.
+
+Cada resposta JSONB inclui `items` (até 30), `offset` (negativos viram zero), `more`, `total` após todos os filtros, `totals` para os cartões e `selected`. Um deslocamento além do fim produz lista vazia e conserva os totais. A posição `position` começa em zero. Já `form_number` começa em um e `form_count` inclui todas as fichas visíveis da pesquisa antes dos filtros, inclusive manuais e não publicadas. A ordem é UUID da ficha e, para votos, ordinal do indicador e código como desempate.
+
+- **Votos.** Uma linha por resposta publicada. A visão `occurrences` inclui pendência automática ou atual, inclusive uma pendência automática já revisada. Valores desconhecidos seguem essa mesma regra de `records.ts`. As outras visões são `all`, `reviewed` (há revisão) e `multiple` (regra na última tentativa). Estado atual e motivo da última leitura restringem a visão. Os cartões contam pendências atuais, revisões por indicador e múltiplos antes de visão, estado e motivo. A linha traz indicador, ordinal, estado, opção final, versão, tentativa, estado e opção automáticos, sugestão, regra, motivo e flags de revisão e múltipla.
+- **Comentários.** A fila exige publicação e estado presente diferente de `removed`, com filtro opcional por estado. A busca de fichas (`p_lookup=true`, equivalente a `/surveys`) inclui toda ficha publicada, mesmo sem comentário ou com remoção, ignorando o estado. Os cartões `pending`, `transcribed`, `dismissed` e `detected` precedem os filtros de publicação e estado, como na interface. A linha traz origem, estado, corpo, versão, detecção, atualização e primeira transcrição.
+- **Seleção.** Passe `p_selected` com o UUID da ficha e, em Votos, também `p_indicator`. Se corresponder, a página que contém a seleção substitui o deslocamento pedido. Se só deixou a visão, estado ou motivo, a linha publicada permanece em `selected` com posição nula e vale o deslocamento pedido. Fora do escopo de origem, sem publicação, sem acesso ou inexistente, a seleção é nula. Sem linhas autorizadas, todos os contadores são zero.
+- **Origem.** Cada linha inclui `research_id`, `unit_id`, `competence`, `form_id`, `created_at`, `batch_id`, `batch_number`, `batch_name`, `document_id`, `original_name`, `page_number` e `published`. Os rótulos da pesquisa e unidade vêm dos cabeçalhos existentes. Não há binário, caminho privado ou autorização implícita de recorte.
+
+### Autorização e consistência
+
+Cada RPC usa `SECURITY DEFINER` com `search_path` vazio, nomes qualificados e o executor SAT-04 sem login nem bypass de RLS. Votos precisa ler respostas, revisões e leituras privadas. Comentários precisa ler a projeção corrente da ficha e os metadados privados do documento. Só `authenticated` recebe execução como cliente. Ambas exigem admissão humana SAT-06 e passam pela RLS de `satisfaction.research.read`. A leitura histórica de unidade inativa permanece disponível no escopo. O GET de evidência segue independente.
+
+A política de SELECT do executor em documentos e revisões de respostas passa a verificar a presença da pesquisa no conjunto visível, como em respostas. A política `sat04_read` de pesquisas já exige a mesma permissão na mesma unidade que `in_scope('satisfaction.research.read', research_id)` avaliava duas vezes. Essa equivalência depende da política de pesquisas. Revalidá-la se houver mudança de escopo. Sem índice, capacidade ou grant de tabela novo. Em caso de regressão, manter o consumidor anterior e corrigir adiante, restaurando os dois predicados anteriores em migration incremental se preciso.
+
+### Integração futura na C2
+
+1. Adaptar somente as filas operacionais de `records.ts`. Mapear `form_id` para `survey_id`, número e quantidade para `numbering`, nomes e campos de apresentação pelo modelo atual. Continuar usando as RPCs de decisão com versão e de evidência com pesquisa, documento e página. Buscar histórico só do editor solicitado.
+2. Uma chamada SQL `STABLE` usa um único snapshot para lista, contadores, seleção e numeração. Entre chamadas, importação, publicação, revisão ou remoção podem deslocar posições. Não concatenar páginas como se fossem imutáveis. Invalidar leituras antigas ao trocar escopo, atualizar ou salvar. Ignorar retornos atrasados, preservar versões mais novas, rascunho e confirmação de gravação.
+3. Enviar a seleção no refresh. Na paginação explícita omiti-la para não voltar à página anterior. Se sair do filtro, reter o editor e procurar o sucessor na antiga posição. Recuar se a última página esvaziar. Quando indisponível, descartar os dados sem reutilizar a autorização antiga. Reconsultar após conflito ou erro de releitura sem repetir a gravação.
+4. Homologar pelo menu, incluindo filtros, atalhos da conferência, navegação, recortes, falhas e concorrência. Medir abertura e atualização até editor e navegação separadamente. A meta de três segundos continua pendente da C2 e da futura validação operacional.
