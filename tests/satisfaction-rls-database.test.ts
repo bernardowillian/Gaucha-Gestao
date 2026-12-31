@@ -298,3 +298,72 @@ describe("Satisfação: escopo de leitura por unidade", { concurrent: false }, (
     expect(Math.min(...few)).toBeGreaterThan(0);
   }, 60000);
 });
+
+it("preserva a autorização e a chave canônica dos recortes ao localizar por UUID", async () => {
+  const key = "abcdefab-1234-4000-8000-0123456789ab";
+  const png = key + ".png";
+  const other = uid(5100) + ".png";
+  const technical = ACTORS.technical.n;
+  // Reproduz o gate de infraestrutura somente nesta instância em memória.
+  await db.exec(`reset role;
+    revoke execute on function pg_catalog.lo_create(oid), pg_catalog.lo_creat(integer),
+      pg_catalog.lo_from_bytea(oid,bytea), pg_catalog.pg_logical_emit_message(boolean,text,text,boolean),
+      pg_catalog.pg_logical_emit_message(boolean,text,bytea,boolean) from public;
+    update satisfaction_control.settings set enabled=true;
+    insert into satisfaction_control.consumers(user_id,sql_role,role_oid,unit_id)
+      values ('${uid(technical)}','satisfaction_consumer_test',12345,'${A}')`);
+  // As duas primeiras pesquisas têm documentos sintéticos nas unidades A e B.
+  for (const i of [0, 1]) {
+    await db.exec(`insert into satisfaction_control.jobs(id,research_id,batch_id,document_id,accepted_by,permission_key,state)
+      values ('${uid(3100 + i)}','${researches[i].id}','${uid(3001 + i)}','${uid(4001 + i)}','${uid(ACTORS.admin.n)}','satisfaction.document.ingest','complete');
+      insert into satisfaction_control.attempts(id,job_id,ordinal,consumer_id,role_oid,session_id,generation,job_version,fence,expires_at,state)
+      values ('${uid(3200 + i)}','${uid(3100 + i)}',1,'${uid(technical)}',12345,'${sid(technical)}',1,1,1,now(),'complete');
+      insert into satisfaction_control.evidence(id,attempt_id,document_id,page_number,algorithm,kind,bytes,sha256,object_id,object_version,verified_at)
+      values ('${i ? uid(5100) : key}','${uid(3200 + i)}','${uid(4001 + i)}',1,'test','comment',1,decode(repeat('00',32),'hex'),gen_random_uuid(),'1',now())`);
+  }
+  await db.exec(`insert into storage.objects(bucket_id,name) values ('satisfaction-evidence','${png}');
+    set storage.operation='storage.object.get_authenticated'`);
+  const read = async (actor: string, name: string | null = png, bucket: string | null = "satisfaction-evidence") => {
+    await login(actor);
+    await db.exec("reset role; set role satisfaction_storage_executor");
+    return (await db.query<{ ok: boolean | null }>(
+      "select satisfaction_control.published_object_read($1,$2) ok", [bucket, name])).rows[0].ok;
+  };
+  const check = async () => {
+    for (const actor of Object.keys(ACTORS)) {
+      expect(await read(actor), actor).toBe(["admin", "managerA", "viewerA", "globalViewer"].includes(actor));
+    }
+    expect(await read("managerB", other)).toBe(true);
+    expect(await read("managerA", png, null)).toBeNull();
+    for (const invalid of [other, uid(9999) + ".png", key.toUpperCase() + ".png", png.replaceAll("-", ""),
+      key + ".jpg", key + ".PNG", "/" + png, png + "/a", " " + png, png + " ", png + "x", png + "\n",
+      "", null, "x.png", "g" + png.slice(1), "z".repeat(36) + ".png"]) {
+      expect(await read("managerA", invalid), String(invalid)).toBe(false);
+    }
+    for (const change of [
+      `update core.units set active=false where id='${A}'`,
+      `update private.identity_credentials set generation=2 where user_id='${uid(ACTORS.managerA.n)}'`,
+      `update satisfaction_control.evidence set verified_at=null,object_version=null,object_id=null where id='${key}'`,
+      `update satisfaction_control.attempts set state='failed' where id='${uid(3200)}'`,
+    ]) await discarded(async () => {
+      await db.exec(change);
+      expect(await read("managerA"), change).toBe(false);
+    });
+    await discarded(async () => {
+      await login("managerA");
+      const rpc = `select object_key from public.sat06_evidence('${researches[0].id}','${uid(4001)}',1)`;
+      const get = `select name from storage.objects where bucket_id='satisfaction-evidence' and name='${png}'`;
+      expect(await rows(rpc)).toEqual([{ object_key: png }]);
+      expect(await rows(get)).toEqual([{ name: png }]);
+      await db.exec(`reset role; update core.user_role_assignments set active=false where user_id='${uid(ACTORS.managerA.n)}'`);
+      await login("managerA");
+      expect(await rows(get)).toEqual([]);
+      expect(await rows(rpc)).toEqual([]);
+    });
+    await db.exec("reset role");
+    return rows("select to_jsonb(p)-'prosrc' metadata from pg_proc p where oid='satisfaction_control.published_object_read(text,text)'::regprocedure");
+  };
+  const original = await check();
+  await db.exec(readFileSync("supabase/migrations/20261231124500_sat_evidence_uuid_lookup.sql", "utf8"));
+  expect(await check()).toEqual(original);
+}, 60000);

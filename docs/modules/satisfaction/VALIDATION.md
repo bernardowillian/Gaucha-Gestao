@@ -1009,3 +1009,79 @@ Este registro atualiza a linha "Homologação humana: NÃO EXECUTADA" da seção
 - **Abertura e carga completa:** sem mudança de caminho além de uma consulta a menos. Quatro aberturas alternadas por versão, com pendente tardio, ficaram entre 11,3 e 14,4 s na candidata e 13,0 e 14,7 s na base. A carga completa variou de 13 a 19 s nas duas, sem lado consistente.
 - [Testes de atualização](../../../tests/satisfaction-main-refresh.test.tsx) e [de recortes](../../../tests/satisfaction-main-crops.test.tsx): telas e adaptador reais, servidor sintético.
 - **Limites:** abrir Votos com o primeiro pendente no fim da ordem continua perto do tempo da carga completa. A navegação após **Atualizar fila** em item tardio espera a carga. O custo de autorização de `sat06_evidence` não mudou. Sem medição na C30, onde a causa da demora de cerca de 6 s por recorte segue sem confirmação. **PROD NO-GO.**
+
+## B2 · Localização dos recortes PNG por UUID · 31/12/2026
+
+A [migration incremental](../../../supabase/migrations/20261231124500_sat_evidence_uuid_lookup.sql) acrescenta a igualdade por UUID ao ramo de PNG de `satisfaction_control.published_object_read(text,text)`. A conversão exige o formato canônico dentro do `CASE`. A igualdade textual e todas as condições de publicação e autorização continuam obrigatórias. Sem índice novo, mudança no frontend, worker ou contrato público.
+
+### Equivalência
+
+A [matriz em PGlite](../../../tests/satisfaction-rls-database.test.ts) executa as mesmas asserções antes e depois de instalar a migration. Para reproduzir, execute `npm test -- tests/satisfaction-rls-database.test.ts`. Os cenários de revogação e integridade usam transações revertidas na instância em memória.
+
+| Cenário | Função antes e depois |
+| --- | --- |
+| PNG verificado, tentativa completa, gestor ou viewer da unidade, viewer global ou administrador | `true` |
+| Outra pesquisa na unidade B | `false` para gestor A, `true` para gestor B |
+| Unidade indevida, inativa, atribuição de setor sem alcance, sem papel, outro módulo, perfil ou atribuição inativos | `false` |
+| Sessão ausente, expirada, revogada, de terceiro ou sem claim de sessão, anônimo, identidade técnica, credencial temporária ou geração divergente | `false` |
+| PNG sem verificação ou tentativa incompleta (falha) | `false` |
+| UUID inexistente, maiúsculo, sem hífens ou inválido, extensão errada ou maiúscula, caminho, espaços, sufixo, quebra de linha, nome vazio ou nulo | `false`, sem exceção de conversão |
+| Bucket nulo e nome válido autorizado | `null` |
+| Atribuição revogada entre leitura e download | RPC e política de GET deixam de retornar a linha |
+
+No DEV pessoal, a comparação de `pg_proc` sem `prosrc` manteve OID, assinatura, retorno booleano, proprietário `postgres`, SQL `VOLATILE`, execução como invocador, `search_path` vazio e EXECUTE somente para `postgres` e `satisfaction_storage_executor`. Mesmas políticas, ACLs das relações e flags de RLS. Conferidos os resultados ordenados completos da RPC e as continuações a partir de cada UUID da página de nove PNGs e de uma página com três candidatos históricos. Os testes de evidência e recortes cobrem a prioridade de comentário, indicador e a troca de imagem.
+
+### Medição no DEV pessoal
+
+Base `27aba75` com 101 migrations até `20261229120000` e a mesma aplicação com 102 até `20261231124500`. PostgreSQL 17.6, gestor sintético, pesquisa com 431 fichas e 3.879 PNGs. As séries são sequenciais, com 20 amostras por cenário e versão. Cada célula mostra **mediana / P95 / máximo**, em ms salvo contagens. P95 é o 19º valor em ordem crescente. As medianas de etapas não são aditivas.
+
+| PostgreSQL, uma chamada de sat06_evidence | Antes | Depois |
+| --- | --- | --- |
+| Execução SQL | 179,0 / 214,6 / 279,7 | 39,9 / 41,0 / 42,8 |
+| Tempo acumulado em published_object_read | 167,3 / 200,9 / 260,7 | 28,5 / 29,6 / 31,4 |
+| Blocos compartilhados (hits + leituras) | 12.435 em todas | 2.481 em todas |
+| Chamadas de published_object_read | 9 em todas | 9 em todas |
+| Chamadas de has_unit_permission | 135 em todas | 27 em todas |
+
+Para reproduzir em cada versão, use a primeira ficha por `document_id, page_number` da pesquisa sintética, com claims da sessão de teste admitida. Em transação com `SET LOCAL track_functions = 'all'`, use `SET LOCAL ROLE authenticated` e `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT * FROM public.sat06_evidence(:'research', :'document', :page)`. Descarte um aquecimento. Após cada chamada, faça `RESET ROLE` e calcule as diferenças de `calls` e `total_time` em `pg_stat_xact_user_functions`. Retorne ao papel da chamada seguinte e finalize com `ROLLBACK`.
+
+Para inspecionar o plano interno, use o corpo SQL instalado com bucket literal `'satisfaction-evidence'` e `$1` no lugar de `p_name`, sob `satisfaction_storage_executor`, com as mesmas claims e `SET LOCAL plan_cache_mode = force_generic_plan`. Execute `PREPARE probe(text) AS ...` e `EXPLAIN (ANALYZE, BUFFERS) EXECUTE probe(:'key')` para a primeira chave em ordem de UUID. O nó de evidência passou de `Bitmap Heap Scan` (158 hits, 319 linhas removidas pelo filtro em média por execução do nó) para `Index Scan using evidence_pkey` (3 hits, uma linha, zero descartes), com `Index Cond` sobre o `CASE` parametrizado. A redução de verificações vem da localização direta do registro.
+
+### Navegador e Storage
+
+Chromium sem interface no Vite local. Abrir a pesquisa sintética em `/satisfaction#pesquisas/<id>/revisao?visao=all` e depois em `/satisfaction#pesquisas/<id>/comentarios`. Para cada série, reabrir a tela, esperar a primeira imagem, repouso da rede e mais 1,5 s. Acionar **Pular** 20 vezes, após a liberação do botão e 90 ms de intervalo. Medir com `performance.now()` do clique até o evento `load` da nova imagem de recorte no Shadow DOM. É uma aproximação da apresentação, sem medir a pintura física. Usar `PerformanceResourceTiming` para a RPC e o GET autenticado. A apresentação começa em `responseEnd` do GET. O total inclui também o tempo até a RPC e a seleção até o início do GET.
+
+A carga controlada repete leituras de fila em grupos de quatro `sat04_form` simultâneos sobre a primeira página de `sat04_forms`, até o fim da série. Isso mantém concorrência estável mesmo quando o carregamento progressivo termina. Sem carga adicional, o editor de Comentários ainda lê uma ficha por navegação. Não houve gravações de respostas.
+
+| PNG | Versão | Clique até RPC | sat06_evidence | Seleção | GET | Apresentação | Total |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Votos sem carga | Antes | 29,0/31,3/37,6 | 207,1/238,4/245,0 | 1,0/1,3/1,3 | 220,2/267,6/337,0 | 5,0/6,3/13,2 | 470,5/518,8/575,3 |
+| Votos sem carga | B2 | 27,1/28,8/32,0 | 51,0/56,4/56,7 | 0,9/1,0/1,1 | 64,0/71,1/71,6 | 4,8/6,9/7,4 | 148,2/159,5/163,1 |
+| Votos com carga | Antes | 46,2/64,0/65,4 | 345,3/386,1/414,3 | 1,6/3,2/5,2 | 195,6/235,1/241,7 | 8,6/20,8/48,3 | 585,7/711,7/731,8 |
+| Votos com carga | B2 | 36,0/61,6/62,6 | 82,9/106,4/165,6 | 1,4/6,7/7,5 | 97,8/151,9/155,8 | 7,4/14,8/41,1 | 233,6/295,2/372,7 |
+| Comentários sem carga | Antes | 152,5/199,4/203,2 | 252,5/309,5/315,7 | 1,0/2,9/12,4 | 255,6/308,4/327,7 | 5,7/9,9/22,0 | 672,6/749,6/750,0 |
+| Comentários sem carga | B2 | 154,9/174,0/174,8 | 68,6/81,7/92,0 | 1,2/2,0/2,0 | 86,6/106,2/109,1 | 5,3/9,0/14,9 | 314,5/355,4/362,5 |
+| Comentários com carga | Antes | 263,0/329,0/353,6 | 379,6/413,1/416,0 | 2,5/12,4/40,5 | 255,6/309,6/328,6 | 16,6/55,7/65,2 | 931,0/1024,2/1028,8 |
+| Comentários com carga | B2 | 213,5/265,5/272,9 | 79,4/100,6/103,7 | 1,5/3,2/4,7 | 128,1/177,9/187,4 | 10,1/20,7/35,6 | 425,9/525,2/540,1 |
+
+Os controles usam o mesmo cliente autenticado no navegador, com e sem a mesma carga. Para o PDF da primeira ficha, medir de `sat05_progress` até receber o blob, sem rasterização. Para o primeiro comentário histórico por UUID de asset, usar `focusedEvidence` com foco `comment`, `fetchPrivateObject` e `Image.decode()`. Esses totais excluem a navegação da interface.
+
+| Controle | Versão | Consulta | GET até blob | Decodificação | Total |
+| --- | --- | --- | --- | --- | --- |
+| PDF sem carga | Antes | 44,6/56,7/63,7 | 176,1/203,3/205,6 | — | 223,2/252,0/255,7 |
+| PDF sem carga | B2 | 34,6/40,6/42,2 | 155,8/169,2/174,7 | — | 193,0/204,1/209,4 |
+| PDF com carga | Antes | 62,2/84,6/90,7 | 266,9/332,5/336,2 | — | 342,5/401,1/404,6 |
+| PDF com carga | B2 | 61,0/74,3/75,8 | 252,0/289,4/312,5 | — | 316,8/358,6/365,2 |
+| JPEG sem carga | Antes | 12,9/15,1/18,5 | 59,8/71,3/83,4 | 1,4/2,4/2,6 | 73,8/86,4/103,1 |
+| JPEG sem carga | B2 | 12,4/14,8/15,9 | 58,4/60,6/71,7 | 1,4/1,9/2,1 | 72,5/74,9/89,4 |
+| JPEG com carga | Antes | 15,5/20,0/20,8 | 84,9/100,7/104,3 | 1,8/2,7/3,1 | 103,2/117,0/125,4 |
+| JPEG com carga | B2 | 19,8/26,7/45,1 | 95,6/136,8/146,0 | 2,6/4,1/5,2 | 118,1/163,7/172,8 |
+
+Em ambas as versões, o GET autenticado de PNG retornou HTTP 200. Após nova consulta autorizada e encerramento local da sessão sintética, o GET da mesma chave com a credencial anterior retornou HTTP 401. Mantidos os 10.820 registros de evidência, 13 objetos históricos (3 PDFs e 10 JPEGs) e 1.230 fichas, com comparação de conteúdo no banco e de identificadores, nomes e versões no Storage. `track_functions` permaneceu em `none` fora da transação.
+
+### Interpretação e limites
+
+- A mediana SQL caiu 77,7%. Do clique até a imagem, a queda foi de 68,5% e 60,1% em Votos, e de 53,2% e 54,3% em Comentários, respectivamente sem e com carga. Em Comentários, o tempo anterior à RPC continua sendo a maior parcela da mediana.
+- As séries são curtas e não intercaladas. O notebook não estava isolado de carga de CPU, inclusive de um teste PGlite durante parte da baseline. Os controles também variaram, com piora do JPEG sob carga. A primeira série experimental da B1 já mostrara maior dispersão. Os 82,35% pareados da segunda série da B1 se referiam a expressões SQL experimentais.
+- O maior P95 de PNG após a mudança foi 525,2 ms. O DEV não reproduziu os seis segundos da C30. A meta operacional de um segundo continua sem comprovação nesse ambiente. A abertura inicial e o fluxo de gravação não foram medidos aqui.
+- Manter B3 condicionada a uma medição autorizada que mostre custo relevante dos candidatos. Se predominar o GET, separar a autorização SQL do tempo do serviço Storage e da transferência. Sem acesso à C30, deploy ou liberação operacional. **PROD NO-GO**.
