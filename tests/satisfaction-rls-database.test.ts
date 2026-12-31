@@ -367,3 +367,133 @@ it("preserva a autorização e a chave canônica dos recortes ao localizar por U
   await db.exec(readFileSync("supabase/migrations/20261231124500_sat_evidence_uuid_lookup.sql", "utf8"));
   expect(await check()).toEqual(original);
 }, 60000);
+
+describe("C1 · filas operacionais", { concurrent: false }, () => {
+  const doc = uid(4001), batch = uid(3001), selected = uid(6032);
+  const research = () => researches[0].id;
+  type Item = { form_id: string; form_number: number; form_count: number; position: number | null;
+    indicator?: string; state: string | null; version: number; reason_code?: string; reviewed?: boolean };
+  type Queue = { items: Item[]; total: number; more: boolean; offset: number;
+    totals: Record<string, number>; selected: Item | null };
+  const queue = async (kind: "vote" | "comment", args = "", id = research()) =>
+    (await rows<{ q: Queue }>(`select public.sat06_${kind}_queue('${id}'${args ? ", " + args : ""}) q`))[0].q;
+  const focus = `p_selected=>'${selected}'`;
+  const voteFocus = focus + ",p_indicator=>'sabor'";
+
+  beforeAll(async () => {
+    await db.exec("reset role");
+    const previous = await visibility();
+    await db.exec(readFileSync("supabase/migrations/20261231160000_sat06_queues.sql", "utf8"));
+    expect(await visibility()).toEqual(previous);
+    await db.exec(`begin;
+      insert into satisfaction.pages(research_id,batch_id,document_id,page_number,status,comment_possible)
+        select '${research()}','${batch}','${doc}',n,'recognized',true from generate_series(2,34) n;
+      insert into satisfaction.forms(id,research_id,batch_id,document_id,page_number,created_by)
+        select ('00000000-0000-4000-8000-'||lpad((6000+n)::text,12,'0'))::uuid,
+          '${research()}','${batch}','${doc}',n,null from generate_series(2,34) n;
+      insert into satisfaction.answers(form_id,research_id,indicator,state)
+        select f.id,f.research_id,i.code,'pending' from satisfaction.forms f cross join satisfaction.indicators i
+        where f.document_id='${doc}' and i.model='modelo_01';
+      insert into satisfaction.page_attempts(document_id,page_number,attempt,status,algorithm_version)
+        select '${doc}',32,n,'recognized','teste' from generate_series(1,2) n;
+      insert into satisfaction.answer_readings(form_id,indicator,document_id,page_number,attempt,automatic_state,rule,reason_code)
+        values ('${selected}','sabor','${doc}',32,1,'blank',null,'anterior'),
+          ('${selected}','sabor','${doc}',32,2,'pending','best_marked_option_v1','atual');
+      commit;`);
+  }, 90000);
+
+  it("não distingue pesquisa alheia de inexistente por itens, posição, seleção ou totais", async () => {
+    await login("managerA");
+    const empty = async () => [await queue("vote", voteFocus), await queue("comment", focus)];
+    const unknown = [await queue("vote", voteFocus, uid(9999)), await queue("comment", focus, uid(9999))];
+    for (const actor of Object.keys(ACTORS)) {
+      await login(actor);
+      const pair = await empty();
+      if (["admin","managerA","viewerA","globalViewer"].includes(actor)) {
+        expect(pair.map(q => q.total), actor).toEqual([264,34]);
+        expect(pair.every(q => q.selected?.form_id === selected)).toBe(true);
+        expect(await queue("comment", focus, researches[2].id)).toMatchObject({ total: 1, selected: null });
+      } else expect(pair, actor).toEqual(unknown);
+    }
+    // SAT-06 mantém a leitura histórica. O acesso aos PNGs tem outra política, testada acima.
+    await discarded(async () => {
+      await db.exec(`update core.units set active=false where id='${A}'`);
+      await login("viewerA");
+      expect(await rows(`select id from public.sat04_forms(p_research=>'${research()}')`)).toHaveLength(34);
+      expect((await empty()).map(q => q.total)).toEqual([264,34]);
+      await login("managerB");
+      expect(await empty()).toEqual(unknown);
+    });
+    for (const change of [
+      `update private.identity_credentials set generation=2 where user_id='${uid(2)}'`,
+      `update core.permissions set active=false where key='satisfaction.research.read'`,
+      `delete from private.identity_admissions where user_id='${uid(2)}'`,
+    ]) await discarded(async () => {
+      await db.exec(change);
+      await login("managerA");
+      expect(await empty(), change).toEqual(unknown);
+    });
+    await db.exec("reset role");
+    expect(await rows(`select proname from pg_proc where proname in ('sat06_vote_queue','sat06_comment_queue')
+      and prosecdef and provolatile='s' and proowner='satisfaction_domain_executor'::regrole
+      and 'search_path=""'=any(proconfig) and has_function_privilege('authenticated',oid,'execute')
+      and not has_function_privilege('anon',oid,'execute') and not has_function_privilege('service_role',oid,'execute')`))
+      .toHaveLength(2);
+  }, 60000);
+
+  it("reproduz a ordem de sat04_forms e sat04_form, numeração, limites e totais", async () => {
+    await login("viewerA");
+    const forms = await rows<{ id: string; detail: { answers: { indicator: string }[]; origin: string } }>(
+      `select id, public.sat04_form(id) detail from public.sat04_forms(p_research=>'${research()}') order by id`);
+    const votes = forms.flatMap(({ id, detail }, index) => detail.origin === "manual" ? [] :
+      detail.answers.map(a => [id,a.indicator,index+1]));
+    for (const kind of ["vote","comment"] as const) {
+      const expected = kind === "vote" ? votes : forms.map(({ id }, index) => [id,undefined,index+1]);
+      for (const offset of [-1,30,Math.floor(expected.length/30)*30,2147483647]) {
+        const q = await queue(kind,`p_offset=>${offset}`);
+        const start = Math.max(0,offset);
+        expect(q.offset).toBe(start);
+        expect(q.total).toBe(expected.length);
+        expect(q.items.map(i => [i.form_id,i.indicator,i.form_number])).toEqual(expected.slice(start,start+30));
+        expect(q.items.every((i,j) => i.position === start+j && i.form_count === 34)).toBe(true);
+        expect(q.more).toBe(start+30 < expected.length);
+      }
+      for (const args of [`p_document=>'${uid(4002)}'`,`p_batch=>'${uid(3002)}'`, "p_page=>100"])
+        expect((await queue(kind,args)).total).toBe(0);
+    }
+    expect(await queue("vote",`p_view=>'multiple',p_reason=>'atual',p_document=>'${doc}',p_page=>32`))
+      .toMatchObject({ total: 1, totals: { pending: 8, reviewed: 0, multiple: 1 }, items: [{ indicator: "sabor", attempt: 2 }] });
+    expect((await queue("vote","p_reason=>'anterior'")).total).toBe(0);
+    expect(await queue("comment","p_state=>'transcribed'")).toMatchObject({ total: 1,
+      totals: { pending: 33, transcribed: 1, dismissed: 0, detected: 33 } });
+    expect((await queue("comment","p_origin=>'manual'")).total).toBe(1);
+    expect((await queue("comment","p_lookup=>true,p_file=>'tico.',p_page=>32")).total).toBe(1);
+    expect((await queue("comment","p_lookup=>true,p_file=>'TICO%'")).total).toBe(0);
+    expect((await queue("vote",`p_form=>'${selected}',p_view=>'all'`)).total).toBe(8);
+  }, 60000);
+
+  it("reposiciona após publicação e retém a seleção após revisão de outro operador", () => discarded(async () => {
+    await login("viewerA");
+    const pending = focus + ",p_state=>'pending'";
+    expect(await queue("comment",pending)).toMatchObject({ offset: 30, selected: { position: 30 } });
+    await db.exec(`reset role; update satisfaction.pages set disposition='reference'
+      where document_id='${doc}' and page_number=2`);
+    await login("viewerA");
+    expect(await queue("comment",pending)).toMatchObject({ total: 32, offset: 0, selected: { position: 29 } });
+    await db.exec(`reset role; update satisfaction.pages set disposition=null where document_id='${doc}' and page_number=2`);
+    await login("managerA");
+    await db.query(`select public.sat04_review_answer('${selected}','sabor',1,'blank',null,'revisão')`);
+    await db.query(`select public.sat04_review_comment('${selected}',0,'dismissed',null)`);
+    await login("viewerA");
+    expect(await queue("vote",voteFocus+",p_state=>'pending'")).toMatchObject({
+      total: 263, selected: { position: null, reviewed: true, state: "blank", version: 2 } });
+    expect((await queue("vote",voteFocus)).total).toBe(264);
+    expect((await queue("vote","p_view=>'reviewed'")).total).toBe(1);
+    expect(await queue("comment",pending)).toMatchObject({ total: 32, totals: { dismissed: 1 },
+      selected: { position: null, state: "dismissed", version: 1 } });
+    await db.exec(`reset role; update satisfaction.batches set status='processing' where id='${batch}'`);
+    await login("viewerA");
+    expect(await queue("vote",voteFocus)).toMatchObject({ total: 0, selected: null });
+    expect(await queue("comment",pending)).toMatchObject({ total: 0, selected: null, totals: { dismissed: 1 } });
+  }), 30000);
+});

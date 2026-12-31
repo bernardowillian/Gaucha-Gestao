@@ -1085,3 +1085,52 @@ Em ambas as versões, o GET autenticado de PNG retornou HTTP 200. Após nova con
 - As séries são curtas e não intercaladas. O notebook não estava isolado de carga de CPU, inclusive de um teste PGlite durante parte da baseline. Os controles também variaram, com piora do JPEG sob carga. A primeira série experimental da B1 já mostrara maior dispersão. Os 82,35% pareados da segunda série da B1 se referiam a expressões SQL experimentais.
 - O maior P95 de PNG após a mudança foi 525,2 ms. O DEV não reproduziu os seis segundos da C30. A meta operacional de um segundo continua sem comprovação nesse ambiente. A abertura inicial e o fluxo de gravação não foram medidos aqui.
 - Manter B3 condicionada a uma medição autorizada que mostre custo relevante dos candidatos. Se predominar o GET, separar a autorização SQL do tempo do serviço Storage e da transferência. Sem acesso à C30, deploy ou liberação operacional. **PROD NO-GO**.
+
+## C1 · consultas de Votos e Comentários
+
+A [migration](../../../supabase/migrations/20261231160000_sat06_queues.sql) e o [contrato SAT-06](SAT06_NATIVE_FRONTEND.md#c1--consultas-paginadas-das-filas) mantêm as RPCs anteriores. A [matriz em memória](../../../tests/satisfaction-rls-database.test.ts) compara as linhas antes e depois das duas alterações de SELECT. Compara também ordem e numeração com `sat04_forms` e `sat04_form`, última tentativa, filtros, publicação, retenção, mudança de posição e revogação. A [integração HTTP](../../../tests/integration/sat04.mjs) cobre ACL, IDs cruzados, seleção e leitura simultânea à decisão.
+
+### Medição SQL no DEV pessoal
+
+PostgreSQL 17.6, base `a10189c`, 1.230 fichas. Executar o [ensaio](../../../tests/performance/satisfaction-queues.sql) com `docker exec -i gaucha-gestao-local-db-1 psql -XqAt -U postgres -d postgres -v legacy=0 < tests/performance/satisfaction-queues.sql`. A linha de base usou `legacy=1` antes de aplicar C1. O script cria uma sessão sintética de gestor com escopo unitário e uma pesquisa pequena dentro de transação desfeita. As pesquisas existentes foram somente lidas. A fixture “240” tinha 220 fichas. O controle de 12 foi medido separadamente na base anterior.
+
+O ensaio anterior soma o tempo SQL em série de páginas, documentos sem página, duas enumerações de fichas e detalhes, até o grupo de quatro com a primeira pendência ou até concluir. As duas filas compartilham a mesma sequência neste ensaio, pois as pesquisas só têm importadas. A aplicação real paraleliza quatro detalhes e intercala pausas. Não há transporte, montagem no navegador, abertura do editor, histórico ou recortes na medição. Bytes são o tamanho textual de JSONB. A primeira execução não implica cache frio do servidor. Não houve limpeza de caches. Testes locais também rodaram durante parte da linha de base.
+
+| Fichas | Marco anterior | Chamadas | Bytes | Primeira (ms) | Mediana (ms) | P95 e máximo (ms) |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 12 | Primeiro voto / comentário | 8 | 22.186 | 291 | 293 | 332 |
+| 12 | Integral | 16 | 40.955 | 666 | 666 | 742 |
+| 220 | Primeiro voto | 14 | 228.438 | 3.089 | 838 | 3.089 |
+| 220 | Primeiro comentário | 22 | 269.702 | 5.413 | 1.605 | 5.413 |
+| 220 | Integral | 232 | 1.264.897 | 24.669 | 19.523 | 24.669 |
+| 431 | Primeiro voto | 355 | 1.969.721 | 27.108 | 30.977 | 39.444 |
+| 431 | Primeiro comentário | 40 | 458.763 | 3.347 | 3.347 | 4.140 |
+| 431 | Integral | 451 | 2.397.571 | 33.228 | 40.348 | 49.806 |
+
+Cinco repetições por tamanho na base anterior, portanto P95 empírico igual ao máximo. Em C1, 21 por cenário e fila, percentil discreto. Cada linha abaixo mede **uma chamada**, incluindo totais e, quando pedida, localização e página correspondente. A seleção usa a primeira, a central ou a última pendência. A página posterior começa em 30. O filtro amplo traz todos os votos ou todos os comentários elegíveis. O seletivo restringe à ficha da última pendência.
+
+Em cada célula de tempo, a ordem é primeira execução do cenário / mediana / P95 / máximo. A escolha prévia dos alvos já aquece o plano.
+
+| Fichas | Cenário | Votos (ms) | Comentários (ms) | Bytes V / C |
+| ---: | --- | ---: | ---: | ---: |
+| 12 | inicial | 81.3 / 78.8 / 94.9 / 96.1 | 57.9 / 56.9 / 75.1 / 95.1 | 18475 / 2078 |
+| 220 | inicial | 103.3 / 104.2 / 115.3 / 116.6 | 69.8 / 68.1 / 75.1 / 80.2 | 23884 / 19797 |
+| 431 | ampla | 122.3 / 116.1 / 122.3 / 123.9 | 71.6 / 72.9 / 79.4 / 81.9 | 24295 / 20344 |
+| 431 | fim | 152.2 / 115.3 / 123.3 / 152.2 | 72.2 / 73.2 / 76.6 / 85.6 | 9600 / 11310 |
+| 431 | inicial | 121.4 / 116.9 / 123.8 / 128.4 | 73.2 / 73.5 / 81.5 / 86.1 | 23836 / 19786 |
+| 431 | início | 123.1 / 117.6 / 132.7 / 145.5 | 71.8 / 72.7 / 79.0 / 79.7 | 24614 / 20434 |
+| 431 | meio | 121.0 / 116.5 / 125.3 / 130.1 | 72.0 / 72.6 / 77.1 / 79.6 | 24627 / 20471 |
+| 431 | posterior | 125.1 / 118.0 / 130.7 / 133.4 | 71.8 / 73.5 / 82.5 / 101.9 | 8818 / 19821 |
+| 431 | seletiva | 99.2 / 95.3 / 99.2 / 115.2 | 65.4 / 65.3 / 67.4 / 73.1 | 912 / 798 |
+| 431 | fim sob carga | 126.4 / 125.8 / 156.1 / 169.5 | 78.0 / 75.2 / 101.5 / 103.4 | 9600 / 11310 |
+| 431 | inicial sob carga | 121.6 / 122.1 / 150.3 / 217.4 | 80.3 / 77.1 / 127.8 / 130.9 | 23836 / 19786 |
+
+Na carga concorrente, uma segunda sessão sintética leu quatro vezes as primeiras 100 fichas por `sat04_form`. Ambas as transações terminaram em rollback. A primeira tentativa de criar dois gestores em paralelo encontrou o lock de serialização de autoridade. A amostra válida usou a atribuição de teste já existente para a sessão de carga.
+
+### Planos e limites
+
+No ensaio inicial de 431 fichas com as políticas antigas, o plano de Votos gastou 855 ms na varredura das 367 revisões. Juntas, as duas consultas fizeram 460 chamadas de `in_scope` e 1.032 de `allowed`. Para inspecionar o plano interno, executar o corpo de cada RPC com os padrões e o UUID da pesquisa sob `satisfaction_domain_executor`, com a sessão sintética admitida, `track_functions=all`, `EXPLAIN (ANALYZE, BUFFERS)` e deltas de `pg_stat_xact_user_functions`. A chamada externa isolada oculta o plano interno.
+
+Após C1, os dois planos somaram 17 chamadas de `authorized_units` e 136 de `allowed` (153 ms inclusivos nesta amostra), sem `in_scope` por linha. Votos usou junções por hash, última leitura por indicador, ordenação em memória de 3.448 respostas (902 kB) e janela para posição. Foram 8.936 acertos de buffers compartilhados em 117,2 ms. Comentários numerou 431 fichas, com ordenação de 107 kB, 5.106 acertos em 67,2 ms. Sem leitura de disco ou temporários nesses planos aquecidos.
+
+A página limita a transferência, mas totais exatos e numeração ainda percorrem o conjunto autorizado. O custo de autorização depende das unidades. Entre 220 e 431 fichas a mediana inicial aumentou 12,7 ms em Votos e 5,4 ms em Comentários. Isso sustenta a integração experimental da C2 no volume testado. Não extrapolar para filas maiores, cache frio, mais operadores ou latência ponta a ponta na C30.

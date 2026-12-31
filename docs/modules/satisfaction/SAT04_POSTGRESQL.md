@@ -84,6 +84,8 @@ A [migration `20261229120000`](../../../supabase/migrations/20261229120000_sat_r
 
 O custo passa a crescer com o número de unidades, não com o de pesquisas.
 
+A [C1](SAT06_NATIVE_FRONTEND.md#c1--consultas-paginadas-das-filas) usa esse conjunto de pesquisas também na leitura de documentos e revisões de respostas pelo executor de domínio. A matriz compara a visibilidade das tabelas antes e depois da alteração.
+
 **Aplicação.** Uma transação, sem reescrita de dados nem índice. `ALTER POLICY` e `CREATE POLICY` pedem bloqueio exclusivo breve em `satisfaction.researches` e `core.units`, esta lida por todos os módulos. A migration usa `lock_timeout = '5s'`: se não obtiver o bloqueio, falha por inteiro e pode ser repetida. Aplique com a digitação da Satisfação pausada e sem transação longa aberta. Ambiente persistente exige GO próprio.
 
 **Verificação.** Executar o [catálogo de autoridade](../../../tests/integration/sat09-catalog.sql) e conferir o ledger, uma leitura autorizada e uma recusa de outra unidade. A [medição](../../../tests/performance/satisfaction-rls.sql) cria dados sintéticos e os descarta: use somente em DEV ou banco descartável.

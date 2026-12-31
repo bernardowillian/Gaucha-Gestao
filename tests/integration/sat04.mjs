@@ -493,7 +493,22 @@ try {
   expectSqlFailure(`insert into satisfaction.page_decisions(document_id,page_number,version,request_id,action,actor_id)
     values ('${doc}',2,2,'${requestId}','save','${global.id}')`, "23505");
   await parity(viewerA, researchA);
-  await expect(comment(global, recognized, 0, "dismissed"), 200);
+  // A leitura concorrente pode observar qualquer lado do commit, sempre como uma unidade.
+  const readPending = () => expect(sat06("comment_queue", viewerA, {
+    p_research: researchA, p_form: recognized, p_selected: recognized, p_state: "pending",
+  }), 200);
+  const assertSnapshot = (queue, pending) => {
+    assert.equal(queue.total, Number(pending));
+    assert.equal(queue.items.length, queue.total);
+    assert.equal(queue.totals.pending, queue.total);
+    assert.equal(queue.totals.dismissed, Number(!pending));
+    assert.equal(queue.selected.position, pending ? 0 : null);
+    assert.equal(queue.selected.state, pending ? "pending" : "dismissed");
+  };
+  assertSnapshot(await readPending(), true);
+  const [concurrent] = await Promise.all([readPending(), expect(comment(global, recognized, 0, "dismissed"), 200)]);
+  assertSnapshot(concurrent, concurrent.total === 1);
+  assertSnapshot(await readPending(), false);
   await parity(viewerA, researchA);
   await expect(vote(global, recognized, 1, "valid", "insatisfeito"), 200);
   await parity(viewerA, researchA);
@@ -619,7 +634,8 @@ try {
   await expect(close(global, empty, 1), 409);
   await expect(close(global, empty, 1, true), 200).then((version) => assert.equal(version, 2));
   phase = "projeções humanas SAT-06";
-  assert.equal(sql(`select count(*)=18 and count(*) filter (where p.proname in
+  assert.equal(sql(`select count(*)=20 and count(*) filter (where p.proname in ('sat06_vote_queue','sat06_comment_queue'))=2
+    and count(*) filter (where p.proname in
     ('sat06_delete_preview','sat06_begin_delete','sat06_delete_state','sat06_finish_delete'))=4 and bool_and(p.prosecdef and
     'search_path=""'=any(p.proconfig) and has_function_privilege('authenticated',p.oid,'execute')
     and not has_function_privilege('anon',p.oid,'execute')
@@ -631,6 +647,12 @@ try {
   for (const person of [sat06Manager, viewerA]) {
     assert.deepEqual((await expect(sat06("units", person), 200)).map(row => row.id), [unitA]);
     await parity(person, researchA);
+    for (const name of ["vote_queue", "comment_queue"]) {
+      const page = await expect(sat06(name, person, { p_research: researchA, p_selected: recognized,
+        ...(name === "vote_queue" ? { p_indicator: "pratos_dia", p_view: "all" } : { p_lookup: true }) }), 200);
+      assert.equal(page.selected?.form_id, recognized);
+      assert.equal(page.items[page.selected.position - page.offset].form_id, recognized);
+    }
     assert.deepEqual((await expect(sat06("overview", person), 200)).map(r => r.id).sort(), [researchA, empty].sort());
     const batches = await expect(sat06("batches", person, { p_research: researchA }), 200);
     assert.ok(batches.some(row => row.id === completed && row.version >= 4));
@@ -647,6 +669,13 @@ try {
   const guesses = { p_research: researchB, p_document: otherDoc, p_page: 1 };
   const unknown = { p_research: randomUUID(), p_document: randomUUID(), p_page: 1 };
   for (const target of [guesses, unknown]) {
+    for (const name of ["vote_queue", "comment_queue"]) {
+      const page = await expect(sat06(name, viewerA, { ...target, p_selected: recognized }), 200);
+      assert.deepEqual(page.items, []);
+      assert.equal(page.selected, null);
+      assert.equal(page.total, 0);
+      assert.ok(Object.values(page.totals).every(value => value === 0));
+    }
     for (const name of ["pages", "page_history", "evidence"]) {
       assert.deepEqual(await expect(sat06(name, viewerA, target), 200), []);
     }
