@@ -1,5 +1,5 @@
 import { FormIdentification, type FormNumbering } from './FormIdentification'
-import { PrivateCrop } from './PrivateMedia'
+import { PrivateCrop, type CropSource } from './PrivateMedia'
 import { PdfPageViewer, usePageView } from './PdfPageViewer'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { MessageSquareText } from 'lucide-react'
@@ -24,13 +24,13 @@ type Origin = {
 const decisionStates = { ...states, removed: 'Comentário removido' }
 type Decision = { state: keyof typeof decisionStates; text: string | null }
 type Item = Origin & Decision & { detected: boolean }
-type Details = Decision & { version: number;
+type Details = Decision & { version: number; source: CropSource;
   evidence: string | null; detected: boolean; updated_at: string | null; registered_at: string | null
   history: (Decision & { at: string })[]
 }
 type Page<T> = { items: T[]; more: boolean }
 // Enquanto a fila completa chega não há totais, e `loaded` informa quantos formulários já vieram.
-type Queue = Page<Item> & { loaded?: number; totals?: Record<State | 'detected', number> }
+type Queue = Page<Item> & { unreached?: boolean; loaded?: number; totals?: Record<State | 'detected', number> }
 
 function OriginLabel({ item }: { item: Origin }) {
   return <div className="comment-origin">
@@ -109,7 +109,8 @@ function CommentEditor({ view, item, details, busy, setBusy, input, snapshot, on
     {item.document_id && item.page && <PdfPageViewer view={view} document={item.document_id} page={item.page} transcription />}
     {details.evidence && <details className="comment-crop" open>
       <summary>Recorte do comentário</summary>
-      <PrivateCrop key={details.evidence} id={details.evidence} selector="comment" alt="Recorte original da área manuscrita" />
+      <PrivateCrop key={details.evidence} id={details.evidence} selector="comment" source={details.source}
+        alt="Recorte original da área manuscrita" />
     </details>}
     {outdated && dirty && <div className="notice notice-demo" role="alert">
       <p>Este comentário mudou no servidor · {decisionStates[details.state]}{details.text && ` · ${details.text}`}. Seu rascunho foi mantido.</p>
@@ -168,8 +169,6 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
   // O item aberto durante Atualizar fila permanece na tela, mesmo que saia do filtro.
   const [held, setHeld] = useState<Item | Origin>()
   const [refreshAsked, setRefreshAsked] = useState(false)
-  // Item que a releitura precisa alcançar antes de liberar a tela.
-  const [keep, setKeep] = useState('')
   const loadScopedBatches = useCallback((signal: AbortSignal) => fixedCampaign
     ? request<Awaited<ReturnType<typeof loadBatches>>>(`/imports?campaign_id=${fixedCampaign}`, { signal })
     : loadBatches(signal), [fixedCampaign])
@@ -190,7 +189,6 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
   const endpoint = lookup ? '/surveys' : '/imports/comments'
   const scope = `${endpoint}?${query}`
   query.set('offset', String(offset))
-  if (keep) query.set('keep', keep)
   const path = `${endpoint}?${query}`
   const load = useCallback((signal: AbortSignal) => request<Queue | Page<Origin>>(path, { signal, snapshot }), [path, snapshot])
   const results = useResource(path, load, scope)
@@ -213,7 +211,9 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
   const loadDetail = useCallback((signal: AbortSignal) =>
     detailPath ? request<Details>(detailPath, { signal }) : Promise.resolve(undefined), [detailPath])
   const details = useResource(detailPath, loadDetail, detailPath)
-  const viewport = useQueueViewport(selected && String(selected.survey_id),
+  // Sem a posição do item aberto na fila, não há anterior nem próximo confiáveis.
+  const unreached = !!held && !!results.data && 'unreached' in results.data && !!results.data.unreached
+  const viewport = useQueueViewport(selected && !unreached ? String(selected.survey_id) : undefined,
     results.refreshing || (!!selected && details.refreshing))
 
   useEffect(() => {
@@ -236,10 +236,10 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
   function refresh() {
     viewport.preserve()
     setHeld(selected)
-    setKeep(selected?.survey_id ?? '')
     setRefreshAsked(true)
     setMessage('')
     snapshot.clear()
+    snapshot.open = selected?.survey_id
     batches.reload()
     results.reload()
     details.reload()
@@ -248,13 +248,14 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
   function resetList() {
     viewport.reset()
     snapshot.clear()
-    setHeld(undefined); setRefreshAsked(false); setKeep('')
+    setHeld(undefined); setRefreshAsked(false)
     setPosition(0); setChosen(false); setMessage('')
     focusNext.current = undefined
   }
 
   function select(position: number, chosen = true) {
     viewport.preserve()
+    snapshot.open = undefined
     setHeld(undefined); setRefreshAsked(false)
     setPosition(position)
     setChosen(chosen)
@@ -265,6 +266,16 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
   function saved(next: boolean, decision: Decision) {
     if (!selected) return
     viewport.preserve()
+    const message = decision.state === 'dismissed' ? 'Falso positivo registrado.' : 'Comentário salvo.'
+    // O sucessor ainda é desconhecido: o item salvo permanece aberto.
+    if (unreached) {
+      setRefreshAsked(false)
+      details.reload()
+      results.reload()
+      setMessage(message)
+      return
+    }
+    snapshot.open = undefined
     const remains = !missing && (lookup || !state || state === decision.state)
     setHeld(undefined); setRefreshAsked(false)
     const advance = next && hasNext
@@ -272,7 +283,7 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
     setPosition(offset + current + (advance && remains ? 1 : 0))
     details.reload()
     results.reload()
-    setMessage(decision.state === 'dismissed' ? 'Falso positivo registrado.' : 'Comentário salvo.')
+    setMessage(message)
   }
 
   const working = busy || results.refreshing
@@ -318,7 +329,8 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
     </dl>}
     <div className="queue-toolbar">
       <p className="registry-hint queue-feedback" role="status">{message}{loading && !results.error &&
-        ` Carregando a fila completa: ${formatNumber(loaded)} formulários lidos.`}</p>
+        ` Carregando a fila completa: ${formatNumber(loaded)} formulários lidos.`}{unreached && !results.error &&
+        ' Anterior e próximo serão liberados quando a carga alcançar o item aberto.'}</p>
       <button type="button" className="button button-secondary" disabled={working || details.refreshing && !!selected} onClick={refresh}>
         {refreshAsked && results.refreshing ? 'Atualizando…' : 'Atualizar fila'}</button>
     </div>
@@ -351,8 +363,8 @@ export function Comments({ initialBatch = '', initialUnit = '', initialMonth = '
           {!details.error && !details.data && <p className="panel loading" role="status">Carregando transcrição…</p>}
           {details.data && <CommentEditor view={view} key={selected.survey_id} item={selected} details={details.data}
             input={input} busy={working || details.refreshing} setBusy={setBusy} snapshot={snapshot} onSaved={saved}
-            onPrevious={hasPrevious ? () => select(offset + current - 1) : undefined}
-            onNext={hasNext ? () => select(offset + following) : undefined} />}
+            onPrevious={!unreached && hasPrevious ? () => select(offset + current - 1) : undefined}
+            onNext={!unreached && hasNext ? () => select(offset + following) : undefined} />}
         </div>}
       </div>}
     </div>

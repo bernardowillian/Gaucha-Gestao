@@ -989,3 +989,23 @@ Este registro atualiza a linha "Homologação humana: NÃO EXECUTADA" da seção
 - [Testes](../../../tests/satisfaction-main-progressive.test.tsx): telas e adaptador reais, servidor sintético, até 240 formulários.
 - **Limites:** contadores, navegação além do que já chegou e filtros sem item no início da fila esperam a leitura correspondente, até o tempo da carga completa. O custo total cresce com o número de fichas. Sem medição na C30. **PROD NO-GO.**
 - **Dados criados no DEV:** pesquisa `Perf filas 240 sintética` e um usuário `sat-perf-…@example.test`, gestor da unidade sintética A, mantidos para a homologação.
+
+## Filas operacionais · Atualizar fila e recortes · 30/12/2026
+
+- **Causas:** **Atualizar fila** só liberava a tela quando a carga em ordem alcançava o item aberto. Cada recorte relia a ficha com `sat04_form` antes de `sat06_evidence`.
+- **Correção:** somente na [interface operacional](SAT06_NATIVE_FRONTEND.md#filas-operacionais-após-salvar--29122026), sem RPC, RLS, migration ou dependência nova.
+- **Método:** DEV pessoal, `main` em `c1570d4` contra a candidata, pesquisa sintética `Bench filas 431 sintética` (431 fichas, 9 PDFs), usuário gestor sintético, build de produção, Chromium sem interface em 1366×900, mesma origem, HTTP/1.1, sem latência adicionada. Duas repetições por versão.
+
+| Cenário | Antes | Depois |
+| --- | --- | --- |
+| Atualizar fila em Votos, formulário 333 aberto: item operável | 10,5–12,1 s | 1,1–1,4 s |
+| Idem: Anterior e próximo liberados | 10,5–12,1 s | 10,9–12,8 s |
+| Atualizar fila em Votos, formulário 5 | 1,1–1,3 s | 1,1–1,3 s |
+| Atualizar fila em Comentários, formulário 5 | 1,1 s | 1,2–1,3 s |
+| Recorte de voto ao pular ou voltar | 396–430 ms, 1 `sat04_form` | 313–350 ms, 0 |
+| Salvar e próximo em Votos, até o recorte | 679 ms, 2 `sat04_form` | 579–646 ms, 1 |
+| Recorte de comentário | 558–580 ms, 2 `sat04_form` | 444–579 ms, 1 |
+
+- **Abertura e carga completa:** sem mudança de caminho além de uma consulta a menos. Quatro aberturas alternadas por versão, com pendente tardio, ficaram entre 11,3 e 14,4 s na candidata e 13,0 e 14,7 s na base. A carga completa variou de 13 a 19 s nas duas, sem lado consistente.
+- [Testes de atualização](../../../tests/satisfaction-main-refresh.test.tsx) e [de recortes](../../../tests/satisfaction-main-crops.test.tsx): telas e adaptador reais, servidor sintético.
+- **Limites:** abrir Votos com o primeiro pendente no fim da ordem continua perto do tempo da carga completa. A navegação após **Atualizar fila** em item tardio espera a carga. O custo de autorização de `sat06_evidence` não mudou. Sem medição na C30, onde a causa da demora de cerca de 6 s por recorte segue sem confirmação. **PROD NO-GO.**

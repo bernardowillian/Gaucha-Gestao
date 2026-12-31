@@ -342,7 +342,7 @@ export async function records(
     for (const [index, key] of (await read('positions:' + c.id, () => formIds(c.id, signal))).entries())
       positions.set(key, index + 1)
   }
-  const items = list.map((f) => {
+  const describe = (f: FormDetail) => {
     const b = headers.find((b) => b.id === f.batch_id)
     const p = sheets.find((p) => p.form_id === f.id)
     return {
@@ -364,7 +364,35 @@ export async function records(
       blank: f.answers.filter((a) => a.state === 'blank').length,
       comments: f.body ? 1 : 0,
     }
-  })
+  }
+  // Atualizar fila: o item aberto volta a operar antes de a carga em ordem alcançá-lo.
+  const open = progressive?.open?.split('/')[0]
+  const at = open ? list.findIndex(f => f.id === open) : -1
+  const unreached = !!open && !complete && at < 0
+  let own: FormDetail | undefined
+  if (open && area === 'reviews') {
+    const key = 'open:' + open
+    if (unreached) {
+      // Releitura só dele, dentro do mesmo recorte da fila e também revalidada após salvar.
+      const load = async () => {
+        const f = await rpc('sat04_form', { p_form: open }, signal)
+        return f?.research_id === c.id && (!batchId || f.batch_id === batchId) && (!origin || f.origin === origin)
+          ? f : undefined
+      }
+      const rows = await read(key, async () => [await load()].filter(f => f !== undefined))
+      await snapshot!.renew(rows, f => f.id, signal, load, olderForm)
+      own = rows[0]
+      if (own && !positions.size) {
+        for (const [index, id] of (await read('positions:' + c.id, () => formIds(c.id, signal))).entries())
+          positions.set(id, index + 1)
+      }
+    } else if (at >= 0) {
+      // A carga em segundo plano não volta atrás do que a releitura do item aberto já trouxe.
+      const seen = snapshot!.peek<FormDetail[]>(key)?.[0]
+      if (seen && olderForm(list[at], seen)) list[at] = seen
+    }
+  }
+  const items = list.map(describe)
   if (manual) {
     if (kind) {
       const f = items.find((f) => f.id === kind)
@@ -482,24 +510,26 @@ export async function records(
       events,
     }
   }
-  const filtered = items.filter(
-    (f) =>
-      (!q.get('page') || f.page === Number(q.get('page'))) &&
-      (!q.get('file') || f.file?.includes(q.get('file')!)) &&
-      (!q.get('document_id') || f.document_id === q.get('document_id')),
-  )
+  const inFilters = (f: ReturnType<typeof describe>) =>
+    (!q.get('page') || f.page === Number(q.get('page'))) &&
+    (!q.get('file') || f.file?.includes(q.get('file')!)) &&
+    (!q.get('document_id') || f.document_id === q.get('document_id'))
+  const filtered = items.filter(inFilters)
   if (area === 'reviews') {
-    const all = filtered
+    const occurrences = (rows: typeof items) => rows
       .filter((f) => f.published)
       .flatMap((f) =>
         votes(f).map((v) => ({ ...f, ...v, detected: v.detected, multiple: !!v.rule })),
       )
+    const all = occurrences(filtered)
     const view = q.get('view')
     // O voto aberto é devolvido mesmo quando o filtro já não o alcança.
     const keep = q.get('keep')
-    const kept = keep ? all.find(v => `${v.survey_id}/${v.indicator}` === keep) ?? null : undefined
+    const reread = own ? occurrences([describe(own)].filter(inFilters)) : []
+    const kept = keep ? (unreached ? reread : all).find(v => `${v.survey_id}/${v.indicator}` === keep) ?? null : undefined
     const result = {
       kept,
+      unreached,
       ...slice(
         all.filter(
           (v) =>
@@ -519,11 +549,11 @@ export async function records(
         multiple: all.filter((v) => v.multiple).length,
       },
     }
-    // Sem o primeiro item da página, ou sem o voto aberto, ainda não há o que mostrar.
-    return follow(result.items.length > 0 && kept !== null, result)
+    // O voto aberto já basta para operar; sem ele, falta o primeiro item da página.
+    return follow(!!progressive?.open || result.items.length > 0, result)
   }
-  const keep = q.get('keep')
   const result = {
+    unreached,
     ...slice(
       filtered.filter(
         (f) =>
@@ -539,5 +569,6 @@ export async function records(
       ]),
     ),
   }
-  return follow(result.items.length > 0 && (!keep || items.some(f => f.survey_id === keep)), result)
+  // O comentário aberto é lido à parte pelo editor; a fila não o espera.
+  return follow(!!progressive?.open || result.items.length > 0, result)
 }

@@ -16,9 +16,11 @@ type Item = {
   unit: string; campaign: string; campaign_id: string; competence: string; file: string; batch_id: string; batch_number: number; batch_name: string | null
   page: number; detected: string[] | null; confirmed: string[] | null; reason: string; reason_code: string | null
   suggestion: string | null; version: string; rule: string | null; has_evidence: boolean
+  research_id: string; document_id: string | null; page_number: number | null
 }
 // Enquanto a fila completa chega não há totais, e `loaded` informa quantos formulários já vieram.
-type ReviewPage = { kept?: Item | null; items: Item[]; more: boolean; loaded?: number; totals?: Record<'pending' | 'reviewed' | 'multiple', number> }
+// `unreached`: a carga em ordem ainda não chegou ao voto aberto.
+type ReviewPage = { kept?: Item | null; unreached?: boolean; items: Item[]; more: boolean; loaded?: number; totals?: Record<'pending' | 'reviewed' | 'multiple', number> }
 const pageSize = 30
 const voteKey = (item: Item) => `${item.survey_id}/${item.indicator}`
 export const voteStates: Record<string, string> = {
@@ -116,6 +118,7 @@ function Occurrence({ item, gone, generation, busy, setBusy, snapshot, onSaved, 
       <p className="review-source"><FormIdentification id={item.survey_id} numbering={item.numbering} /> <a href={campaignHref(item.campaign_id, 'importar', new URLSearchParams({ lote: String(item.batch_id) }))}>{batchLabel({ number: item.batch_number, name: item.batch_name })}</a> · {item.file} · página {item.page}</p>
     </div><strong className="status-pill" role="status">{decisionLabel(item.state, optionLabel(item.option))}</strong></header>
     <PrivateCrop id={item.survey_id} selector={item.indicator}
+      source={{ research: item.research_id, document: item.document_id, page: item.page_number }}
       alt={`Recorte da marcação em ${item.label}`} />
     <div className="review-reading">
       <p><strong>Opções detectadas </strong>{item.detected ? item.detected.map(code => optionLabel(code)).join(', ') || 'Nenhuma' : 'Leitura indisponível'}</p>
@@ -214,7 +217,9 @@ export function Review({ campaign, params }: { campaign: string; params: URLSear
   const following = missing ? index : index + 1
   const hasNext = Boolean(data?.more || following < items.length || loading)
 
-  const viewport = useQueueViewport(selected && voteKey(selected), refreshing)
+  // Sem a posição do voto aberto na fila, não há anterior nem próximo confiáveis.
+  const unreached = !!held && !!data?.unreached
+  const viewport = useQueueViewport(selected && !unreached ? voteKey(selected) : undefined, refreshing)
 
   useEffect(() => {
     if (!refreshing && data && !loading && !data.items.length && offset) setPosition(offset - 1)
@@ -231,12 +236,14 @@ export function Review({ campaign, params }: { campaign: string; params: URLSear
     setKeep(selected ? voteKey(selected) : '')
     setGeneration(value => value + 1)
     snapshot.clear()
+    snapshot.open = selected && voteKey(selected)
     lots.reload()
     reload()
   }
 
   function select(position: number) {
     viewport.preserve()
+    snapshot.open = undefined
     setHeld(undefined); setRefreshAsked(false)
     setPosition(position)
     setMessage('')
@@ -252,6 +259,15 @@ export function Review({ campaign, params }: { campaign: string; params: URLSear
 
   function saved(nextState: string, advance: boolean) {
     if (!selected) return
+    // O sucessor ainda é desconhecido: o voto salvo permanece na tela com o estado novo.
+    if (unreached) {
+      viewport.preserve()
+      setRefreshAsked(false)
+      setMessage('Decisão salva.')
+      reload()
+      return
+    }
+    snapshot.open = undefined
     const stays = !missing && (!state || state === nextState)
       && (view !== 'occurrences' || selected.automatic_state === 'pending' || nextState === 'pending')
     // Quando o voto sai do filtro, seu sucessor ocupa a mesma posição na fila.
@@ -299,7 +315,8 @@ export function Review({ campaign, params }: { campaign: string; params: URLSear
     </dl>}
     <div className="queue-toolbar">
       <p className="registry-hint queue-feedback" role="status">{message}{loading && !error &&
-        ` Carregando a fila completa: ${formatNumber(data!.loaded!)} formulários lidos.`}</p>
+        ` Carregando a fila completa: ${formatNumber(data!.loaded!)} formulários lidos.`}{unreached && !error &&
+        ' Anterior e próximo serão liberados quando a carga alcançar o voto aberto.'}</p>
       <button type="button" className="button button-secondary" disabled={busy || refreshing} onClick={refresh}>
         {refreshAsked && refreshing ? 'Atualizando…' : 'Atualizar fila'}</button>
     </div>
@@ -333,8 +350,8 @@ export function Review({ campaign, params }: { campaign: string; params: URLSear
           </div>}
         </section>
         <Occurrence key={voteKey(selected)} item={selected} gone={gone} generation={generation} busy={busy || refreshing} setBusy={setBusy} snapshot={snapshot} onSaved={saved}
-          onPrevious={offset + index > 0 ? () => select(offset + index - 1) : undefined}
-          onNext={hasNext ? () => select(offset + following) : undefined} />
+          onPrevious={!unreached && offset + index > 0 ? () => select(offset + index - 1) : undefined}
+          onNext={!unreached && hasNext ? () => select(offset + following) : undefined} />
       </div>}
     </div>
   </>

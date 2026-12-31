@@ -314,6 +314,7 @@ export async function dispatch(path: string, init?: QueueRequest): Promise<unkno
     if (!f) unavailable()
     return {
       evidence: f.document_id ? f.id : null,
+      source: { research: f.research_id, document: f.document_id, page: f.page_number },
       state: f.comment_state,
       text: f.body,
       detected: f.detected,
